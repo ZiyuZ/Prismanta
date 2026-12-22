@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 574" width="1200" height="1148" role="img" aria-label="Prismanta">
+<title>Prismanta</title>
+<defs>
+<path id="manta" d="M281 56 C264 79 277 91 300 91 C323 91 336 79 319 56 C363 76 324 110 392 136 C469 165 539 184 566 257 C497 231 446 252 383 296 C335 330 306 329 306 368 Q306 409 300 451 Q294 409 294 368 C294 329 265 330 217 296 C154 252 103 231 34 257 C61 184 131 165 208 136 C276 110 237 76 281 56Z"/>
+<clipPath id="bounds"><use href="#manta"/></clipPath>
+</defs>
+<g id="emblem">
+<use href="#manta" fill="#0b1c32"/>
+<g clip-path="url(#bounds)">
+<path id="incident" d="M15 252 L277 211" fill="none" stroke="white" stroke-width="7"/>
+<g id="spectrum">
+<path fill="#ff443e" d="M328 208L588 219V257L328 211Z"/>
+<path fill="#21ca73" d="M328 211L588 239V280L328 214Z"/>
+<path fill="#357cff" d="M328 214L588 259V303L328 217Z"/>
+</g>
+</g>
+<path id="prism" d="M300 160L351 248H249Z" fill="white"/>
+</g>
+<g id="PRISMANTA" fill="none" stroke="#0b1c32" stroke-width="6.5" stroke-linejoin="round" transform="translate(75 481)">
+<path d="M0 34V0H24C38 0 38 19 24 19H0"/>
+<path d="M55 34V0H79C93 0 93 18 79 18H55M73 18L90 34"/>
+<path d="M111 -3V34"/>
+<path d="M166 2Q159 0 149 0Q132 0 132 8Q132 16 143 16L156 17Q168 17 168 25Q168 33 151 33Q139 33 132 30"/>
+<path d="M190 34V0L209 22L228 0V34"/>
+<path d="M248 34L267 0L286 34M255 23H279"/>
+<path d="M306 34V0L341 33V-2"/>
+<path d="M360 0H398M379 0V34"/>
+<path d="M412 34L431 0L450 34M419 23H443"/>
+</g></svg>
+
+

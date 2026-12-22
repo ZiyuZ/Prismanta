@@ -1,0 +1,32 @@
+# Persistent local files (untracked: reference repos, build targets, fixtures, firmware dumps)
+.local/
+
+# Ephemeral / disposable caches (untracked: smoke screenshots, temp files, logs)
+.cache/
+
+# Fallback build outputs if invoked outside workspace presets
+target/
+build/
+out/
+
+# Editor & OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.tmp
+*.log
+
+# Compiled binaries & firmware artifacts accidentally dropped in root
+*.bin
+*.BIN
+*.elf
+*.o
+*.a
+*.dll
+*.so
+*.dylib
+*.exe
+*.pdb
+*.su
+*.map

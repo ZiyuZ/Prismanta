@@ -1,0 +1,13 @@
+[package]
+name = "prismanta-studio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui-kit = "1.1.0"
+prismanta-flash = { path = "../prismanta-flash" }
+prismanta-lut = { path = "../prismanta-lut" }
+
+[lints]
+workspace = true

@@ -1,0 +1,51 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "sim-zig-cc",
+      "displayName": "Windows Simulator DLL (zig cc)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/.local/target/cmake/sim-zig-cc",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "zig",
+        "CMAKE_C_COMPILER_ARG1": "cc",
+        "CMAKE_C_FLAGS": "-target x86_64-windows-gnu",
+        "PRISMANTA_BUILD_SIM_DLL": "ON",
+        "PRISMANTA_ENABLE_SANITIZERS": "OFF"
+      }
+    },
+    {
+      "name": "test-asan",
+      "displayName": "Host Core Tests (ASan + UBSan)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/.local/target/cmake/test-asan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "PRISMANTA_BUILD_SIM_DLL": "ON",
+        "PRISMANTA_ENABLE_SANITIZERS": "ON"
+      }
+    },
+    {
+      "name": "g100d-arm-gcc",
+      "displayName": "LUMIX G100D Firmware (ARM GCC Cortex-A7)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/.local/target/cmake/g100d-arm-gcc",
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "Generic",
+        "CMAKE_SYSTEM_PROCESSOR": "arm",
+        "CMAKE_C_COMPILER": "arm-none-eabi-gcc",
+        "CMAKE_ASM_COMPILER": "arm-none-eabi-gcc",
+        "CMAKE_TRY_COMPILE_TARGET_TYPE": "STATIC_LIBRARY",
+        "CMAKE_C_FLAGS": "-mcpu=cortex-a7 -mthumb -Os -ffreestanding -nostdlib -ffunction-sections -fdata-sections -fno-builtin -fstack-usage",
+        "PRISMANTA_BUILD_SIM_DLL": "OFF",
+        "PRISMANTA_ENABLE_SANITIZERS": "OFF"
+      }
+    }
+  ]
+}
