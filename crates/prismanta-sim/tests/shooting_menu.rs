@@ -45,4 +45,45 @@ fn shoot_resume_and_cancel_without_touch() {
     );
     camera.send_key(Back);
     assert!(!camera.is_menu_open());
+
+    // The DLL owns one camera. Remount in the same test so scenarios cannot race.
+    let mut layout = layout;
+    layout.active = 0;
+    camera
+        .mount_preview(library::preview_card(&items, &layout).unwrap())
+        .unwrap();
+    for key in [Right, Set, FrontPrev, RearNext] {
+        camera.send_key(key);
+    }
+    assert!(
+        !camera.is_lut_active(),
+        "empty Custom must not skip to Creative"
+    );
+    camera.send_key(FrontPrev);
+    assert!(camera.is_lut_active(), "Creative is one step before Custom");
+    // Back from an empty group must cancel the preview, not exit a hidden tuner.
+    for key in [FrontNext, Fn1, Back] {
+        camera.send_key(key);
+    }
+    assert!(
+        !camera.is_lut_active(),
+        "empty Custom cannot tune a hidden LUT"
+    );
+
+    let mut items = items;
+    let mut custom = items.last().unwrap().record.clone();
+    custom.name = "Test Custom".into();
+    custom.group = 11;
+    items.push(library::Resource::lut(custom));
+    camera
+        .mount_preview(library::preview_card(&items, &layout).unwrap())
+        .unwrap();
+    for key in [Right, Set, FrontPrev] {
+        camera.send_key(key);
+    }
+    assert!(camera.is_lut_active(), "Custom includes unpinned imports");
+    camera.send_key(RearNext);
+    assert!(!camera.is_lut_active(), "one custom LUT wraps to No LUT");
+    camera.send_key(RearPrev);
+    assert!(camera.is_lut_active());
 }

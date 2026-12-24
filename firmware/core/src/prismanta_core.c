@@ -1679,8 +1679,11 @@ static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, p
     const uint16_t count = pm_visible(app);
     const uint8_t lang = app->lang_id;
     if (!count) {
+        const char *hint = pm_lib(app) && pm_lib(app)->filter == pm_group_for_lut(11u)
+            ? pm_tr(lang, "请用 Studio 添加自定义 LUT", "Import a .cube in Studio and sync to camera")
+            : pm_tr(lang, "空", "Empty");
         pm_draw_text_center(fb, CONTENT_X, CONTENT_Y, CONTENT_W, CONTENT_H,
-                            pm_tr(lang, "空", "Empty"), 0, 180, 180, 190, 255);
+                            hint, 0, 180, 180, 190, 255);
         return;
     }
 
@@ -2117,7 +2120,7 @@ static void pm_enter(prismanta_app_t *a) {
 }
 
 static void pm_tune(prismanta_app_t *a) {
-    if (!pm_picker(a) || !a->lut_index || pm_other_category_active(a)) return;
+    if (!pm_picker(a) || !pm_cursor(a) || !a->lut_index || pm_other_category_active(a)) return;
     a->original[0] = a->lut_strength;
     a->original[1] = (uint8_t)a->wb_warm;
     a->original[2] = (uint8_t)a->wb_tint;

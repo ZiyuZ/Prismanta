@@ -70,7 +70,9 @@ FW_THUMB_FN(void,     fw_irq_restore, 0x2FA68Cu, uint32_t state);
 #define G100D_LUT_SEC_NODES    0x00Cu
 #define G100D_LUT_SEC_SIG      0xB70u
 #define G100D_LUT_MODE_CUSTOM  7u
-#define G100D_LUT_FLAGS_CUSTOM 0x05u
+/* NLUT nodes carry absolute Y, Cb and Cr. 0x05 only applies chroma,
+ * dropping the tone curve from both film simulations and imported LUTs. */
+#define G100D_LUT_FLAGS_CUSTOM 0x07u
 
 #define PRISM_RUN_PATH         "a:\\PRISM.RUN"
 #define PRISM_STATE_MAGIC      0x4D535250u /* 'PRSM' */

@@ -68,13 +68,10 @@ static void pm_change_group(prismanta_app_t *a, int dir, int requested) {
     prismanta_library_t *l = pm_lib(a);
     if (!l) return;
     const int n = pm_group_count(a);
-    int group = requested;
-    for (int i = 0; i < n; ++i) {
-        if (dir) group = ((int)l->filter + dir + n) % n;
-        if (group < 0 || group >= n) return;
-        pm_filter(a, (uint8_t)group);
-        if (l->visible || !dir || group == 0) break;
-    }
+    /* Every visible heading is reachable by dial, even before the first import. */
+    const int group = dir ? ((int)l->filter + dir + n) % n : requested;
+    if (group < 0 || group >= n) return;
+    pm_filter(a, (uint8_t)group);
     l->groups[a->tab_index] = l->filter;
     if (l->visible && !l->cursor) pm_choose(a, 1u);
 }
