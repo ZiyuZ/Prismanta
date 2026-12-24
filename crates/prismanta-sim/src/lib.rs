@@ -59,6 +59,13 @@ fn render_canister(record: &str) -> Option<Vec<u8>> {
     Some(pixels)
 }
 
+/// Preserve the original lettering for large home previews.
+pub fn render_canister_full(record: &str) -> Option<image::RgbaImage> {
+    let mut pixels = render_canister(record)?;
+    to_straight_bgra(&mut pixels);
+    image::RgbaImage::from_raw(CANISTER_WIDTH, CANISTER_HEIGHT, pixels)
+}
+
 /// Prefilter in premultiplied space before the GPU samples small card/rail icons.
 /// Each cached size keeps about 1.5 pixels per logical pixel for scaled displays.
 pub fn render_canister_icon(record: &str, small: bool) -> Option<image::RgbaImage> {

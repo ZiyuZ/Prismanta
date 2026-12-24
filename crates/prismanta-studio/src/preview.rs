@@ -1,3 +1,7 @@
+use crate::{
+    PrismantaStudio,
+    state::{LutEntry, LutSource},
+};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -68,6 +72,121 @@ impl ReferencePhoto {
 pub enum Grade {
     Film(NlutRecord, FilmTuneParams),
     Cube(Arc<Lut3D>, f32, LutInputBase),
+}
+
+impl Grade {
+    pub fn for_lut(entry: &LutEntry) -> Self {
+        match &entry.source {
+            LutSource::Cube(lut) => Self::Cube(lut.clone(), entry.strength, entry.input_base),
+            LutSource::Nlut(rec) => Self::Film(
+                rec.clone(),
+                FilmTuneParams {
+                    strength: entry.strength,
+                    grain: prismanta_lut::GrainLevel::Off,
+                    ..Default::default()
+                },
+            ),
+        }
+    }
+}
+
+pub const HOME_ITEMS: usize = 4;
+
+#[derive(Default)]
+pub(crate) struct HomePreviews {
+    keys: Vec<(String, LutInputBase, f32)>,
+    pub images: Vec<Arc<RenderImage>>,
+    task: Option<Task<()>>,
+}
+
+impl HomePreviews {
+    #[cfg(feature = "snapshots")]
+    pub fn loading(&self) -> bool {
+        self.images.len() != self.keys.len()
+    }
+
+    pub fn invalidate(&mut self, cx: &mut App) {
+        self.task = None;
+        self.keys.clear();
+        for old in self.images.drain(..) {
+            cx.drop_image(old, None);
+        }
+    }
+}
+
+impl PrismantaStudio {
+    // Keep the home strip independent of the editor's choice of reference photo.
+    pub(crate) fn refresh_home_previews(&mut self, cx: &mut Context<Self>) {
+        let quick = self
+            .state
+            .luts
+            .iter()
+            .filter(|entry| entry.in_camera && entry.visible())
+            .take(HOME_ITEMS);
+        let previews = &mut self.home_previews;
+        if quick
+            .clone()
+            .map(|e| (e.id.as_str(), e.input_base, e.strength))
+            .eq(previews
+                .keys
+                .iter()
+                .map(|(id, base, strength)| (id.as_str(), *base, *strength)))
+        {
+            return;
+        }
+        previews.invalidate(cx);
+        previews.keys = quick
+            .clone()
+            .map(|e| (e.id.clone(), e.input_base, e.strength))
+            .collect();
+        if previews.keys.is_empty() {
+            return;
+        }
+        let grades = quick.map(Grade::for_lut).collect::<Vec<_>>();
+        let photo = self
+            .reference_photos
+            .get(1)
+            .unwrap_or(&self.reference_photos[0])
+            .clone();
+        previews.task = Some(cx.spawn(async move |view, cx| {
+            let images = cx
+                .background_executor()
+                .spawn(async move {
+                    let source = image::ImageBuffer::<image::Rgb<u8>, _>::from_raw(
+                        photo.width,
+                        photo.height,
+                        photo.rgb.as_ref(),
+                    )
+                    .expect("decoded reference photo");
+                    let small = image::imageops::thumbnail(
+                        &source,
+                        240,
+                        (240 * photo.height / photo.width).max(1),
+                    );
+                    let reference = ReferencePhoto::from_rgb(
+                        photo.name,
+                        small.width(),
+                        small.height(),
+                        small.into_raw(),
+                    );
+                    grades
+                        .into_iter()
+                        .map(|grade| {
+                            PreviewJob {
+                                photo: reference.clone(),
+                                grade,
+                            }
+                            .render()
+                        })
+                        .collect()
+                })
+                .await;
+            let _ = view.update(cx, |studio, cx| {
+                studio.home_previews.images = images;
+                cx.notify();
+            });
+        }));
+    }
 }
 
 pub struct PreviewJob {

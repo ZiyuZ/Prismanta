@@ -54,6 +54,12 @@ fn options() -> Option<Options> {
     if matches!(page.as_str(), "films-tune" | "films" | "all") {
         pages.push(("films-tune", StudioScreen::Films));
     }
+    if matches!(page.as_str(), "grain" | "all") {
+        pages.extend([
+            ("film-grain", StudioScreen::Films),
+            ("lut-grain", StudioScreen::Luts),
+        ]);
+    }
     if page == "apply" {
         pages.extend([
             ("pending", StudioScreen::Films),
@@ -126,14 +132,14 @@ fn options() -> Option<Options> {
 pub fn run() {
     let Some(options) = options() else {
         eprintln!(
-            "Usage: just snap [all|welcome|home|films|luts|apply|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
+            "Usage: just snap [all|welcome|home|films|luts|grain|apply|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
         );
         std::process::exit(2);
     };
     let bundled = options
         .pages
         .iter()
-        .any(|(_, s)| *s == StudioScreen::Install)
+        .any(|(_, s)| matches!(s, StudioScreen::Install | StudioScreen::Home))
         .then(prismanta_flash::install::LoaderImage::bundled)
         .and_then(Result::ok)
         .map(std::sync::Arc::new);
@@ -233,7 +239,18 @@ pub fn run() {
                         studio.state.ram_activating = false;
                         studio.usb_watch_stop = None;
                         studio.navigate_to(screen, cx);
-                        studio.state.slot_tweak_open = name == "films-tune";
+                        studio.state.slot_tweak_open = matches!(name, "films-tune" | "film-grain");
+                        studio.state.lut_tweak_open = name == "lut-grain";
+                        studio.state.preview_zoom = matches!(name, "film-grain" | "lut-grain");
+                        if studio.state.preview_zoom {
+                            if screen == StudioScreen::Films {
+                                studio.state.selected_slot_mut().params.grain =
+                                    prismanta_lut::GrainLevel::High;
+                            } else if let Some(entry) = studio.state.selected_lut_mut() {
+                                entry.grain = prismanta_lut::GrainLevel::High;
+                            }
+                            studio.request_preview(cx);
+                        }
                         studio.local_firmware = bundled
                             .as_ref()
                             .and_then(|image| image.version().map(str::to_owned));
@@ -269,9 +286,10 @@ pub fn run() {
                         studio.usb_observation = (name == "wizard-retry")
                             .then_some(prismanta_flash::usb_watch::Observation::Absent);
                         studio.state.luts_dirty = matches!(name, "pending" | "apply");
-                        studio.last_boot = (name == "recent-boot").then(|| {
-                            prismanta_flash::install::LastBoot::Loaded(Some("0.1.6".into()))
-                        });
+                        studio.last_boot =
+                            matches!(name, "recent-boot" | "home-connected").then(|| {
+                                prismanta_flash::install::LastBoot::Loaded(Some("0.1.6".into()))
+                            });
                         studio.storage = match name {
                             "apply" => StoragePhase::Preview(false),
                             "wizard-write" | "wizard-update" => StoragePhase::Preview(false),
@@ -335,14 +353,18 @@ pub fn run() {
                         .timer(Duration::from_millis(360))
                         .await;
                     for _ in 0..200 {
-                        if !view.read_with(cx, |studio, _| studio.preview_running) {
+                        if !view.read_with(cx, |studio, _| {
+                            studio.preview_running || studio.home_previews.loading()
+                        }) {
                             break;
                         }
                         cx.background_executor()
                             .timer(Duration::from_millis(25))
                             .await;
                     }
-                    if view.read_with(cx, |studio, _| studio.preview_running) {
+                    if view.read_with(cx, |studio, _| {
+                        studio.preview_running || studio.home_previews.loading()
+                    }) {
                         return Err(std::io::Error::new(
                             std::io::ErrorKind::TimedOut,
                             "preview timed out",

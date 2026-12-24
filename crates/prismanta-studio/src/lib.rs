@@ -193,6 +193,7 @@ impl AssetSource for StudioAssets {
 pub struct PrismantaStudio {
     pub state: StudioState,
     pub g100d_hero: Arc<RenderImage>,
+    home_previews: preview::HomePreviews,
     pub reference_photos: Vec<ReferencePhoto>,
     graded: Option<Arc<RenderImage>>,
     preview_running: bool,
@@ -343,6 +344,7 @@ impl PrismantaStudio {
         Self {
             state,
             g100d_hero,
+            home_previews: Default::default(),
             reference_photos,
             graded: None,
             pending_preview: None,
@@ -537,22 +539,7 @@ impl PrismantaStudio {
                 let preset = &self.state.film_presets[slot.preset_index];
                 Some(Grade::Film(preset.nlut.clone(), slot.params))
             }
-            StudioScreen::Luts => {
-                let entry = self.state.selected_lut()?;
-                Some(match &entry.source {
-                    LutSource::Cube(lut) => {
-                        Grade::Cube(lut.clone(), entry.strength, entry.input_base)
-                    }
-                    LutSource::Nlut(rec) => Grade::Film(
-                        rec.clone(),
-                        FilmTuneParams {
-                            strength: entry.strength,
-                            grain: GrainLevel::Off,
-                            ..Default::default()
-                        },
-                    ),
-                })
-            }
+            StudioScreen::Luts => self.state.selected_lut().map(Grade::for_lut),
             _ => None,
         }
     }
@@ -1209,6 +1196,7 @@ impl PrismantaStudio {
                                         source: LutSource::Nlut(rec),
                                         input_base: LutInputBase::Standard,
                                         strength: 100.0,
+                                        grain: GrainLevel::Off,
                                         in_camera: true,
                                     });
                                 }
@@ -1243,6 +1231,7 @@ impl PrismantaStudio {
                                 source: LutSource::Cube(Arc::new(lut)),
                                 input_base: LutInputBase::Standard,
                                 strength: 100.0,
+                                grain: GrainLevel::Off,
                                 in_camera: true,
                             });
                         }
@@ -1263,6 +1252,8 @@ impl PrismantaStudio {
             let _ = this.update_in(cx, |this, window, cx| {
                 this.state.lut_import_error = first_err;
                 if !imported.is_empty() {
+                    // A replacement .cube can have the same filename and strength.
+                    this.home_previews.invalidate(cx);
                     let new_idx = this.state.luts.len();
                     this.state.luts.extend(imported);
                     this.state.luts_dirty = true;
@@ -1317,7 +1308,11 @@ impl Render for PrismantaStudio {
                 StudioScreen::Welcome => {
                     views::welcome::render_welcome_view(self, cx).into_any_element()
                 }
-                StudioScreen::Home => views::home::render_home_view(self, cx).into_any_element(),
+                StudioScreen::Home => {
+                    self.refresh_home_previews(cx);
+                    views::home::render_home_view(self, window.viewport_size(), cx)
+                        .into_any_element()
+                }
                 StudioScreen::Films => {
                     views::films::render_films_view(self, window.viewport_size(), cx)
                         .into_any_element()

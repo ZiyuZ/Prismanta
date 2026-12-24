@@ -201,7 +201,7 @@ pub fn render_luts_view(
     let mut enabled = Vec::new();
     let mut matching = Vec::new();
     for (idx, entry) in studio.state.luts.iter().enumerate() {
-        if entry.group != 11 && prismanta_lut::library::is_diagnostic(&entry.name) {
+        if !entry.visible() {
             continue;
         }
         if entry.in_camera {
@@ -377,14 +377,17 @@ pub fn render_luts_view(
                                         .bg(p.surface)
                                         .px_3()
                                         .py_2()
-                                        .gap_4()
+                                        .gap_2()
+                                        .flex_wrap()
                                         .items_center()
-                                        .child(div().flex_1().min_w_0().child(tweak_slider_col(
-                                            t(lang, "预览强度", "Preview strength"),
-                                            format!("{:.0}%", entry.strength),
-                                            &studio.lut_strength_slider,
-                                            p,
-                                        )))
+                                        .child(div().flex_1().min_w(px(160.)).child(
+                                            tweak_slider_col(
+                                                t(lang, "强度", "Strength"),
+                                                format!("{:.0}%", entry.strength),
+                                                &studio.lut_strength_slider,
+                                                p,
+                                            ),
+                                        ))
                                         .when(matches!(entry.source, LutSource::Cube(_)), |el| {
                                             el.children(
                                                 [LutInputBase::Standard, LutInputBase::VLogL]
@@ -417,6 +420,7 @@ pub fn render_luts_view(
                                                     }),
                                             )
                                         })
+                                        .child(super::grain_control(entry.grain, studio, p, cx))
                                         .child(
                                             Button::new("reset-lut")
                                                 .ghost()
@@ -429,6 +433,8 @@ pub fn render_luts_view(
                                                             this.state.selected_lut_mut()
                                                         {
                                                             l.strength = 100.;
+                                                            l.grain =
+                                                                prismanta_lut::GrainLevel::Off;
                                                             l.input_base = LutInputBase::Standard;
                                                             this.state.luts_dirty = true;
                                                         }
@@ -481,7 +487,7 @@ pub fn render_luts_view(
                                 .child(
                                     div().w(px(150.)).child(
                                         Input::new(&studio.lut_search_input)
-                                            .xsmall()
+                                            .small()
                                             .cleanable(true)
                                             .prefix(
                                                 Icon::new(IconName::Search)
@@ -493,7 +499,7 @@ pub fn render_luts_view(
                                 .child(
                                     Button::new("import-lut")
                                         .outline()
-                                        .xsmall()
+                                        .small()
                                         .icon(Icon::new(IconName::Plus))
                                         .label(t(lang, "导入", "Import"))
                                         .on_click(cx.listener(|this, _, window, cx| {

@@ -8,13 +8,12 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use prismanta_lut::GrainLevel;
 
 use crate::PrismantaStudio;
 use crate::i18n::t;
 
 use crate::palette::StudioPalette;
-use crate::state::{FilmCategory, grain_label};
+use crate::state::FilmCategory;
 use crate::views::{editor_preview, render_sync_feedback_banner};
 
 #[derive(Clone)]
@@ -436,62 +435,12 @@ pub fn render_films_view(
                                             .items_center()
                                             .justify_between()
                                             .pt_1()
-                                            .child(
-                                                h_flex()
-                                                    .items_center()
-                                                    .gap_3()
-                                                    .child(
-                                                        div()
-                                                            .text_size(px(13.))
-                                                            .text_color(p.muted)
-                                                            .child(t(
-                                                                lang,
-                                                                "JPEG 颗粒",
-                                                                "JPEG grain",
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        h_flex()
-                                                            .p(px(2.0))
-                                                            .rounded(px(6.0))
-                                                            .bg(p.surface_2)
-                                                            .border_1()
-                                                            .border_color(p.border)
-                                                            .gap(px(2.0))
-                                                            .children(GrainLevel::ALL.iter().map(
-                                                                |&g| {
-                                                                    let active =
-                                                                        slot.params.grain == g;
-                                                                    div()
-.id(("grain-lvl", g.index()))
-.px_3()
-.py(px(3.0))
-.rounded(px(4.0))
-.cursor_pointer()
-.text_size(px(13.))
-.when(active, |el| {
-el.bg(p.surface)
-.text_color(p.fg)
-.font_weight(FontWeight::MEDIUM)
-})
-.when(!active, |el| {
-el.text_color(p.muted)
-.hover(move |s| s.text_color(p.fg))
-})
-.on_click(cx.listener(move |this, _, _, cx| {
-let s = this.state.selected_slot_mut();
-s.params.grain = g;
-s.modified = true;
-this.state.slots_dirty = true;
-this.save_prefs(cx);
-this.request_preview(cx);
-cx.notify();
-}))
-.child(grain_label(g, lang))
-                                                                },
-                                                            )),
-                                                    ),
-                                            )
+                                            .child(super::grain_control(
+                                                slot.params.grain,
+                                                studio,
+                                                p,
+                                                cx,
+                                            ))
                                             .when(slot.modified, |el| {
                                                 el.child(
                                                     Button::new("reset-slot-tweak")
@@ -564,8 +513,14 @@ pub(super) fn film_canister_icon(
 ) -> impl IntoElement + use<> {
     use prismanta_sim::{CANISTER_HEIGHT, CANISTER_WIDTH, render_canister_icon};
     let small = height <= 32.;
-    let icon = film.canister[usize::from(small)].get_or_init(|| {
-        let img = render_canister_icon(&film.nlut.name, small).expect("known built-in film");
+    let large = height >= 70.;
+    let icon = film.canister[if large { 2 } else { usize::from(small) }].get_or_init(|| {
+        let img = if large {
+            prismanta_sim::render_canister_full(&film.nlut.name)
+        } else {
+            render_canister_icon(&film.nlut.name, small)
+        }
+        .expect("known built-in film");
         crate::preview::bgra_to_render_image(img.width(), img.height(), img.into_raw())
     });
     img(icon.clone())

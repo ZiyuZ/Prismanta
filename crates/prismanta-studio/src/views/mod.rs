@@ -125,6 +125,7 @@ fn comparison(
     let graded = studio.graded.clone();
     let split = enabled && studio.state.split_compare;
     let ratio = studio.state.split_ratio;
+    let zoom = studio.state.preview_zoom;
     let measured = studio.preview_stage_bounds.clone();
     div()
         .id("grade-stage")
@@ -157,16 +158,25 @@ fn comparison(
         .child(
             canvas(
                 move |stage, _, _| {
-                    let bounds = photo_bounds(stage, width, rows);
+                    let fit = photo_bounds(stage, width, rows);
+                    let image = if zoom {
+                        Bounds::new(
+                            fit.origin - point(fit.size.width / 2., fit.size.height / 2.),
+                            size(fit.size.width * 2., fit.size.height * 2.),
+                        )
+                    } else {
+                        fit
+                    };
+                    let bounds = image.intersect(&stage);
                     measured.set(bounds);
-                    bounds
+                    (bounds, image)
                 },
-                move |_, bounds, window, _| {
+                move |_, (bounds, image), window, _| {
                     let x = bounds.left() + bounds.size.width * ratio;
                     if split || graded.is_none() {
                         let _ = window.paint_image(
-                            bounds,
-                            bounds,
+                            image,
+                            image,
                             Default::default(),
                             original,
                             0,
@@ -182,8 +192,8 @@ fn comparison(
                         });
                         window.with_content_mask(clip, |window| {
                             let _ = window.paint_image(
-                                bounds,
-                                bounds,
+                                image,
+                                image,
                                 Default::default(),
                                 graded,
                                 0,
@@ -216,6 +226,7 @@ pub(super) fn editor_preview(
         studio.state.lut_tweak_open
     };
     let split = enabled && studio.state.split_compare;
+    let zoom = studio.state.preview_zoom;
     let height = px((f32::from(viewport.height) * 0.38).clamp(195., 410.));
     v_flex()
         .w_full()
@@ -235,11 +246,11 @@ pub(super) fn editor_preview(
                         .child(photo_switcher_group("photo", active, lang, p, cx))
                         .child(
                             Button::new("open-photo")
-                                .xsmall()
+                                .small()
                                 .when(active < 3, |b| b.ghost())
                                 .when(active >= 3, |b| b.primary())
                                 .icon(Icon::new(IconName::FolderOpen))
-                                .label(t(lang, "本地图", "Local"))
+                                .label(t(lang, "打开照片", "Open photo"))
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.open_local_photo_dialog(cx)),
                                 ),
@@ -250,8 +261,20 @@ pub(super) fn editor_preview(
                         .items_center()
                         .gap_2()
                         .child(
+                            Button::new("zoom-photo")
+                                .small()
+                                .when(zoom, |b| b.primary())
+                                .when(!zoom, |b| b.outline())
+                                .label("2×")
+                                .tooltip(t(lang, "放大查看细节", "Zoom in for detail"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state.preview_zoom = !this.state.preview_zoom;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
                             Button::new("open-simulator")
-                                .xsmall()
+                                .small()
                                 .outline()
                                 .disabled(!film && !enabled)
                                 .label(t(lang, "模拟器", "Simulator"))
@@ -260,7 +283,7 @@ pub(super) fn editor_preview(
                         )
                         .child(
                             Button::new("compare")
-                                .xsmall()
+                                .small()
                                 .disabled(!enabled)
                                 .when(split, |b| b.primary())
                                 .when(!split, |b| b.outline())
@@ -276,7 +299,7 @@ pub(super) fn editor_preview(
                         )
                         .child(
                             Button::new("adjust")
-                                .xsmall()
+                                .small()
                                 .disabled(!enabled)
                                 .when(open && enabled, |b| b.primary())
                                 .when(!open || !enabled, |b| b.outline())
@@ -292,6 +315,86 @@ pub(super) fn editor_preview(
                                 })),
                         ),
                 ),
+        )
+}
+
+fn grain_control(
+    level: prismanta_lut::GrainLevel,
+    studio: &PrismantaStudio,
+    p: StudioPalette,
+    cx: &mut Context<PrismantaStudio>,
+) -> Div {
+    use crate::state::{StudioScreen, grain_label};
+    use gpui_kit::component::tooltip::Tooltip;
+    let lang = studio.state.lang;
+    h_flex()
+        .items_center()
+        .gap_2()
+        .child(
+            div()
+                .id("grain-help")
+                .text_sm()
+                .text_color(p.muted)
+                .tooltip(move |window, cx| {
+                    Tooltip::new(t(
+                        lang,
+                        "仅影响机内 JPEG，预览不显示颗粒",
+                        "Only affects in-camera JPEGs. Grain is not previewed.",
+                    ))
+                    .build(window, cx)
+                })
+                .child(t(lang, "颗粒（仅机内 JPEG）", "Grain (JPEG only)")),
+        )
+        .child(
+            h_flex()
+                .p(px(2.))
+                .rounded(px(6.))
+                .bg(p.surface_2)
+                .border_1()
+                .border_color(p.border)
+                .gap(px(2.))
+                .children(prismanta_lut::GrainLevel::ALL.into_iter().map(|g| {
+                    div()
+                        .id(("grain-lvl", g.index()))
+                        .px_2()
+                        .py(px(3.))
+                        .rounded(px(4.))
+                        .cursor_pointer()
+                        .text_sm()
+                        .when(level == g, |el| {
+                            el.bg(p.surface)
+                                .text_color(p.fg)
+                                .font_weight(FontWeight::MEDIUM)
+                        })
+                        .when(level != g, |el| {
+                            el.text_color(p.muted).hover(move |s| s.text_color(p.fg))
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if level == g {
+                                return;
+                            }
+                            match this.state.screen {
+                                StudioScreen::Films => {
+                                    let slot = this.state.selected_slot_mut();
+                                    slot.params.grain = g;
+                                    slot.modified = true;
+                                    this.state.slots_dirty = true;
+                                    this.save_prefs(cx);
+                                }
+                                StudioScreen::Luts => {
+                                    let Some(lut) = this.state.selected_lut_mut() else {
+                                        return;
+                                    };
+                                    lut.grain = g;
+                                    this.state.luts_dirty = true;
+                                }
+                                _ => return,
+                            }
+                            this.queue_simulator_update(cx);
+                            cx.notify();
+                        }))
+                        .child(grain_label(g, lang))
+                })),
         )
 }
 
@@ -322,7 +425,7 @@ pub fn photo_switcher_group(
                 .py(px(3.0))
                 .rounded(px(4.0))
                 .cursor_pointer()
-                .text_size(px(13.))
+                .text_sm()
                 .font_weight(FontWeight::MEDIUM)
                 .when(active, |el| el.bg(p.surface).text_color(p.fg))
                 .when(!active, |el| {

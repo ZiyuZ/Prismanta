@@ -165,7 +165,7 @@ pub struct FilmPreset {
     pub desc_zh: &'static str,
     pub desc_en: &'static str,
     pub category: FilmCategory,
-    pub canister: [std::cell::OnceCell<std::sync::Arc<gpui_kit::RenderImage>>; 2],
+    pub canister: [std::cell::OnceCell<std::sync::Arc<gpui_kit::RenderImage>>; 3],
     pub nlut: NlutRecord,
     pub default_params: FilmTuneParams,
 }
@@ -199,6 +199,13 @@ pub struct LutEntry {
     pub input_base: LutInputBase,
     pub strength: f32,
     pub in_camera: bool,
+    pub grain: GrainLevel,
+}
+
+impl LutEntry {
+    pub fn visible(&self) -> bool {
+        self.group == 11 || !library::is_diagnostic(&self.name)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -246,6 +253,7 @@ pub struct StudioState {
     // Shared reference photo & split compare state
     pub active_photo_idx: usize,
     pub split_compare: bool,
+    pub preview_zoom: bool,
     pub split_ratio: f32,
 
     // Camera Preferences
@@ -537,6 +545,7 @@ impl StudioState {
                 source: LutSource::Nlut(rec),
                 input_base: LutInputBase::Standard,
                 strength: 100.0,
+                grain: GrainLevel::Off,
                 in_camera: default_enabled,
             });
         }
@@ -580,6 +589,7 @@ impl StudioState {
             luts_dirty: false,
             active_photo_idx: 0,
             split_compare: true,
+            preview_zoom: false,
             split_ratio: 0.5,
             prefs: CameraPrefs {
                 osd_language: OsdLanguage::Chinese,
@@ -795,9 +805,8 @@ impl StudioState {
             let r = Self::resource(entry);
             // A camera selection need not be pinned to Quick. Keep its row and
             // per-resource tuning, remapping active/last by ID below.
-            if (entry.in_camera || old.iter().any(|s| s.id == r.id) || entry.strength != 100.)
-                && seen.insert(r.id)
-            {
+            let tuned = entry.strength != 100. || entry.grain != GrainLevel::Off;
+            if (entry.in_camera || old.iter().any(|s| s.id == r.id) || tuned) && seen.insert(r.id) {
                 let mut slot = old
                     .iter()
                     .find(|s| s.id == r.id)
@@ -805,7 +814,8 @@ impl StudioState {
                     .unwrap_or_else(|| r.slot());
                 slot.unlisted = !entry.in_camera;
                 slot.params.strength = entry.strength;
-                slot.modified |= entry.strength != 100.;
+                slot.params.grain = entry.grain;
+                slot.modified |= tuned;
                 layout.quick.push(slot);
             }
             if ids.insert(r.id) {
@@ -942,6 +952,9 @@ impl StudioState {
         for entry in &mut self.luts {
             let id = Self::resource(entry).id;
             entry.in_camera = quick.get(&id).is_some_and(|(_, s)| !s.unlisted);
+            entry.grain = quick
+                .get(&id)
+                .map_or(GrainLevel::Off, |(_, s)| s.params.grain);
             if let Some(&(i, s)) = quick.get(&id) {
                 entry.strength = s.params.strength;
                 order.insert(entry.id.clone(), i);
@@ -989,6 +1002,7 @@ impl StudioState {
                     source: LutSource::Nlut(r.record),
                     input_base: LutInputBase::Standard,
                     strength: 100.,
+                    grain: GrainLevel::Off,
                     in_camera: false,
                 });
             }
@@ -1398,5 +1412,23 @@ mod tests {
         assert!(!state.slots_dirty);
         assert_eq!(state.selected_slot_idx, 11);
         assert_eq!(films(&state), expected);
+    }
+
+    #[test]
+    fn grain_only_lut_edits_preserve_quick_status() {
+        let mut state = StudioState::new();
+        for pinned in [false, true] {
+            let entry = state
+                .luts
+                .iter_mut()
+                .find(|l| l.visible() && l.in_camera == pinned)
+                .unwrap();
+            entry.grain = GrainLevel::High;
+            let id = StudioState::resource(entry).id;
+            let (_, layout) = state.card_contents();
+            let slot = layout.quick.iter().find(|slot| slot.id == id).unwrap();
+            assert_eq!(slot.params.grain, GrainLevel::High);
+            assert_eq!(slot.unlisted, !pinned);
+        }
     }
 }
