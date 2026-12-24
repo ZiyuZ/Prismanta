@@ -495,6 +495,27 @@ static void test_fonts(void) {
     puts("Font: partial masks, fallback, async preload, duplicate and late replies verified");
 }
 
+static void test_update_marker(void) {
+    static const char ok[] =
+        "prism-update-v1\r\nversion=1.2.3\r\nsize=135152\r\ncrc32=0A1B2C3D\r\n";
+    static const char bad_magic[] =
+        "prism-update-v2\nsize=8\ncrc32=00000000\n";
+    static const char bad_size[] =
+        "prism-update-v1\nsize=abc\ncrc32=0\n";
+    static const char missing_crc[] =
+        "prism-update-v1\nsize=8\n";
+    g100d_update_marker_t marker;
+    assert(g100d_crc32((const uint8_t *)"123456789", 9u) == 0xCBF43926u);
+    assert(g100d_update_marker_parse(ok, strlen(ok), &marker));
+    assert(marker.present && marker.size == 135152u && marker.crc32 == 0x0A1B2C3Du);
+    assert(!strcmp(marker.version, "1.2.3"));
+    assert(!g100d_update_marker_parse(bad_magic, strlen(bad_magic), &marker));
+    assert(!g100d_update_marker_parse(bad_size, strlen(bad_size), &marker));
+    assert(!g100d_update_marker_parse(missing_crc, strlen(missing_crc), &marker));
+    assert(!g100d_update_marker_parse(ok, 0u, &marker));
+    puts("Update marker: CRC-32, version/size parsing and rejection verified");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     FILE *file = fopen(argv[1], "rb");
@@ -513,5 +534,6 @@ int main(int argc, char **argv) {
     test_jpeg(&app);
     test_display_hold();
     test_fonts();
+    test_update_marker();
     return 0;
 }

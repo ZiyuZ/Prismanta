@@ -23,6 +23,10 @@ typedef struct prismanta_library {
     uint16_t items, films, visible, cursor;
     uint8_t current, hand, pinned, filter, dirty, error, prefetch;
     uint8_t groups[2]; /* Last film and LUT categories for this session. */
+    uint16_t remembered[2][7]; /* Last chosen position in each category. */
+    uint8_t headings[7], heading_count, tune_pin, original_variant;
+    uint8_t batching;
+    int32_t pending_steps;
     pm_library_read_t read;
     pm_library_write_t write;
 } prismanta_library_t;
@@ -30,6 +34,8 @@ typedef struct prismanta_library {
 int prismanta_library_mount(prismanta_app_t *app, prismanta_library_t *lib, pm_library_read_t read,
                             pm_library_write_t write);
 int prismanta_library_save(prismanta_app_t *app);
+/* Combine adjacent picker turns already queued for a single display frame. */
+void prismanta_library_input_batch(prismanta_app_t *app, bool begin);
 void prismanta_library_idle(prismanta_app_t *app);
 /* Returns the source for default settings, caller storage for a graded table,
  * or NULL when the effect is off or storage is too small. */

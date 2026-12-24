@@ -19,7 +19,16 @@ extern "C" {
 #define G100D_BSS_HARD_CAP     0x053F0000u
 #define G100D_TASK_STACK_BYTES 12288u      /* 12 KiB ThreadX task stack */
 
-#define G100D_CFG_PATH         "a:\\PRISM.CFG"
+#define G100D_CFG_PATH         "a:\\PRISM\\BOOT.CFG"
+#define G100D_UPDATE_MARKER_PATH "a:\\PRISM\\UPD.REQ"
+#define G100D_UPDATE_STAGE_PATH  "a:\\PRISM\\FW.BIN"
+#define G100D_UPDATE_MARKER_MAGIC "prism-update-v1"
+/* Text marker written by Studio after PRISM/FW.BIN is verified:
+ *   prism-update-v1
+ *   version=<x.y.z>
+ *   size=<decimal bytes>
+ *   crc32=<8 hex digits, standard IEEE CRC-32 over PRISM/FW.BIN>
+ * A healthy boot overwrites a pending marker with "done\n". */
 
 /* =========================================================================
  * 9x9x9 Hardware 3D LUT Format
@@ -75,6 +84,16 @@ typedef struct {
     uint8_t half_shutter_exit; /* 0 = OFF, 1 = ON */
 } g100d_boot_cfg_t;
 
+typedef struct {
+    bool present;
+    uint32_t size;
+    uint32_t crc32;
+    char version[16];
+} g100d_update_marker_t;
+
+bool g100d_update_marker_parse(const char *buf, size_t len, g100d_update_marker_t *out);
+uint32_t g100d_crc32(const uint8_t *data, size_t len);
+
 /*
  * Pack 729 x 3-byte 6-bit {Y, Cb, Cr} entries (2187 bytes) into the G100D
  * ISP 1458 x u16 hardware node order (2916 bytes). Pure integer, zero heap.
@@ -88,7 +107,7 @@ prismanta_key_t g100d_translate_keys(uint32_t pressed_mask);
 void g100d_boot_cfg_defaults(g100d_boot_cfg_t *out);
 
 /*
- * Parse key=value lines from a PRISM.CFG buffer into *out (always initialized
+ * Parse key=value lines from a BOOT.CFG buffer into *out (always initialized
  * with safe defaults first). Zero heap allocation.
  * Supported keys: lang=, trigger=, auto_apply=, half_shutter_exit=
  * Returns the number of recognized entries applied (>= 0), or -1 if out is NULL.

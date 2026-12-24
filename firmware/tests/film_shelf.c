@@ -230,7 +230,16 @@ static int test_dials(prismanta_app_t *app) {
     prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_PREV);
     prismanta_app_on_key(app, PRISMANTA_KEY_SET);
     prismanta_app_on_key(app, PRISMANTA_KEY_UP);
-    if (app->tab_index != PRISMANTA_TAB_PREFS || app->row_index != 4u) return 40;
+    if (app->tab_index != PRISMANTA_TAB_PREFS || app->row_index != 6u) return 40;
+    prismanta_app_on_key(app, PRISMANTA_KEY_UP);
+    if (app->row_index != 5u) return 40;
+    const uint8_t update = app->update_mode;
+    prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
+    if (app->update_mode == update) return 60;
+    prismanta_app_on_key(app, PRISMANTA_KEY_LEFT);
+    if (app->update_mode != update) return 60;
+    prismanta_app_on_key(app, PRISMANTA_KEY_UP);
+    if (app->row_index != 4u) return 40;
     prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
     if (app->half_shutter_exit) return 41;
     const uint8_t accent = app->accent_mode, restore = app->auto_apply;

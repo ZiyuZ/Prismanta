@@ -1,6 +1,6 @@
 /* Storage for card-backed menus. Raw NLUT previews still use the memory-pack path. */
 /* A library-only LUT can be applied and tuned without pinning it to Quick. */
-enum { PM_UNLISTED = 4, PM_TOGGLE = 8 };
+enum { PM_UNLISTED = 4, PM_TOGGLE = 1 };
 static prismanta_library_t *pm_lib(const prismanta_app_t *a) {
     return a != NULL && a->lut_rec_size == 0u ? a->library : NULL;
 }
@@ -70,9 +70,25 @@ static uint32_t lib_valid(const uint8_t *p, int len, unsigned file) {
     return rev;
 }
 
+/* A film keeps its primary ID. The upper five flag bits select a scan in
+ * catalog order. Alternate scans have category zero and share a family tag. */
+static const uint8_t *lib_scan(prismanta_library_t *l, uint16_t pos, unsigned variant) {
+    const uint8_t *base = lib_item(l, pm_read_le16(lib_row(l, pos) + 10));
+    if (!variant) return base;
+    if (!base[7] || pos > l->films) return NULL;
+    for (uint16_t i = 0; i < l->items; ++i) {
+        const uint8_t *r = lib_item(l, i);
+        if (r[4] && !r[5] && r[7] == base[7] && !--variant) return r;
+    }
+    return NULL;
+}
+
 /* Load on selection only. Never evict the displayed record on a failed read. */
 static int lib_fetch(prismanta_library_t *l, uint16_t pos, int select) {
-    const uint32_t id = lib_u32(lib_row(l, pos));
+    const uint8_t *row = lib_row(l, pos);
+    const uint8_t *record = lib_scan(l, pos, row[9] >> 3);
+    if (!record) return 0;
+    const uint32_t id = lib_u32(record);
     if (!id)
         return 0;
     for (uint8_t i = 0; i < PM_CACHE_SIZE; ++i) {
@@ -92,12 +108,29 @@ static int lib_fetch(prismanta_library_t *l, uint16_t pos, int select) {
         return 0;
     do {
         l->hand = (uint8_t)((l->hand + 1u) % PM_CACHE_SIZE);
-    } while (l->hand == l->current || l->hand == l->pinned);
+    } while (l->hand == l->current || l->hand == l->pinned || l->hand == l->tune_pin);
     lib_copy(l->cache[l->hand], p, PM_RESOURCE_BYTES);
     l->cached[l->hand] = id;
     if (select)
         l->current = l->hand;
     return 1;
+}
+static void lib_step_scan(prismanta_app_t *a, int dir) {
+    prismanta_library_t *l = pm_lib(a);
+    if (!l || !a->lut_index || a->lut_index > l->films) return;
+    uint8_t *s = lib_row(l, a->lut_index);
+    const uint8_t old = s[9];
+    unsigned next = old >> 3;
+    if (dir == 0) next = 0;
+    else if (dir > 0) {
+        if (++next > 31u || !lib_scan(l, a->lut_index, next)) next = 0;
+    } else if (next) --next;
+    else while (next < 31u && lib_scan(l, a->lut_index, next + 1u)) ++next;
+    s[9] = (uint8_t)((old & 7u) | (next << 3));
+    if (!lib_fetch(l, a->lut_index, 1)) {
+        s[9] = old;
+        l->error = 1u;
+    } else if (l->error == 1u) l->error = 0;
 }
 static void lib_store_tuning(prismanta_app_t *a) {
     prismanta_library_t *l = pm_lib(a);
@@ -186,8 +219,9 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
         if (l->scratch[k]) return -4;
         l->scratch[k] = 1u;
         uint8_t *row = lib_row(l, i);
-        row[9] &= (uint8_t)(PM_UNLISTED | 2u);
+        row[9] &= (uint8_t)(i <= l->films ? 0xFAu : PM_UNLISTED | 2u);
         lib_put(row + 10, (uint32_t)k, 2u);
+        if (i <= l->films && (!r[5] || !lib_scan(l, i, row[9] >> 3))) return -4;
     }
     for (uint16_t i = 0; i < l->items; ++i) {
         const uint8_t *r = lib_item(l, i);
@@ -205,7 +239,12 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     l->write = write;
     l->groups[0] = l->groups[1] = l->filter = 0u;
     l->cursor = l->visible = 0u;
-    l->pinned = PM_CACHE_SIZE;
+    l->tune_pin = l->pinned = PM_CACHE_SIZE;
+    l->heading_count = 0u;
+    l->batching = 0u;
+    l->pending_steps = 0;
+    for (unsigned tab = 0; tab < 2u; ++tab)
+        for (unsigned g = 0; g < 7u; ++g) l->remembered[tab][g] = 0u;
     l->dirty = 0u;
     l->error = 0u;
     l->hand = 0u;
@@ -221,6 +260,7 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     a->accent_mode = p[20] % PRISMANTA_ACCENT_COUNT;
     a->auto_apply = p[19] & 1u;
     a->half_shutter_exit = (p[19] >> 1) & 1u;
+    a->update_mode = p[22] < PRISMANTA_UPDATE_COUNT ? p[22] : (uint8_t)PRISMANTA_UPDATE_PROMPT;
     a->home = true;
     a->last_lut_index = pm_read_le16(p + 16);
     if (a->last_lut_index > total) a->last_lut_index = 0u;
@@ -261,6 +301,8 @@ int prismanta_library_save(prismanta_app_t *a) {
     out[19] = (uint8_t)(a->auto_apply | (a->half_shutter_exit << 1));
     out[20] = a->accent_mode;
     out[21] = a->lang_id;
+    out[22] = a->update_mode;
+    out[23] = 0u;
     const size_t len = 24u + 12u * (size_t)count;
     const uint32_t sum = lib_sum(l->scratch + 12, len - 12u), old = lib_u32(p + 4);
     if (lib_u32(p + 8) == (sum ^ old)) {

@@ -185,7 +185,7 @@ prismanta_key_t g100d_translate_keys(uint32_t pressed_mask) {
 }
 
 /* =========================================================================
- * Lightweight PRISM.CFG Parser
+ * Lightweight BOOT.CFG Parser
  * ========================================================================= */
 
 void g100d_boot_cfg_defaults(g100d_boot_cfg_t *out) {
@@ -256,6 +256,104 @@ int g100d_parse_cfg(const char *buf, size_t len, g100d_boot_cfg_t *out) {
     }
 
     return applied;
+}
+
+/* =========================================================================
+ * Firmware Update Marker + Fallback CRC-32 (IEEE, bitwise, zero tables)
+ * ========================================================================= */
+
+uint32_t g100d_crc32(const uint8_t *data, size_t len) {
+    uint32_t crc = 0xFFFFFFFFu;
+    if (data == NULL) return 0u;
+    for (size_t i = 0u; i < len; ++i) {
+        crc ^= data[i];
+        for (unsigned b = 0u; b < 8u; ++b) {
+            crc = (crc & 1u) ? ((crc >> 1u) ^ 0xEDB88320u) : (crc >> 1u);
+        }
+    }
+    return ~crc;
+}
+
+static bool g100d_parse_u32_dec(const char *p, size_t n, uint32_t *out) {
+    if (n == 0u || n > 10u) return false;
+    uint32_t v = 0u;
+    for (size_t i = 0u; i < n; ++i) {
+        if (p[i] < '0' || p[i] > '9') return false;
+        const uint32_t d = (uint32_t)(p[i] - '0');
+        if (v > (UINT32_MAX - d) / 10u) return false;
+        v = v * 10u + d;
+    }
+    *out = v;
+    return true;
+}
+
+static bool g100d_parse_u32_hex(const char *p, size_t n, uint32_t *out) {
+    if (n > 2u && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+        p += 2u;
+        n -= 2u;
+    }
+    if (n == 0u || n > 8u) return false;
+    uint32_t v = 0u;
+    for (size_t i = 0u; i < n; ++i) {
+        const char c = g100d_to_lower(p[i]);
+        uint32_t d;
+        if (c >= '0' && c <= '9') d = (uint32_t)(c - '0');
+        else if (c >= 'a' && c <= 'f') d = (uint32_t)(c - 'a' + 10);
+        else return false;
+        v = (v << 4u) | d;
+    }
+    *out = v;
+    return true;
+}
+
+bool g100d_update_marker_parse(const char *buf, size_t len, g100d_update_marker_t *out) {
+    if (buf == NULL || out == NULL || len == 0u) return false;
+    for (size_t i = 0u; i < sizeof(out->version); ++i) out->version[i] = '\0';
+    out->present = false;
+    out->size = 0u;
+    out->crc32 = 0u;
+    bool header = false, have_size = false, have_crc = false;
+    size_t pos = 0u;
+    while (pos < len) {
+        size_t end = pos;
+        while (end < len && buf[end] != '\n' && buf[end] != '\r') ++end;
+        const char *line = buf + pos;
+        size_t ln = end - pos;
+        g100d_trim(&line, &ln);
+        if (ln > 0u) {
+            if (!header) {
+                if (!g100d_ieq(line, ln, G100D_UPDATE_MARKER_MAGIC)) return false;
+                header = true;
+            } else {
+                size_t eq = 0u;
+                while (eq < ln && line[eq] != '=') ++eq;
+                if (eq > 0u && eq < ln) {
+                    const char *key = line;
+                    size_t kn = eq;
+                    const char *val = line + eq + 1u;
+                    size_t vn = ln - eq - 1u;
+                    g100d_trim(&key, &kn);
+                    g100d_trim(&val, &vn);
+                    if (g100d_ieq(key, kn, "size")) {
+                        if (!g100d_parse_u32_dec(val, vn, &out->size)) return false;
+                        have_size = true;
+                    } else if (g100d_ieq(key, kn, "crc32")) {
+                        if (!g100d_parse_u32_hex(val, vn, &out->crc32)) return false;
+                        have_crc = true;
+                    } else if (g100d_ieq(key, kn, "version")) {
+                        const size_t n = vn < sizeof(out->version) - 1u ? vn : sizeof(out->version) - 1u;
+                        for (size_t i = 0u; i < n; ++i) out->version[i] = val[i];
+                        out->version[n] = '\0';
+                    }
+                }
+            }
+        }
+        pos = end;
+        while (pos < len && (buf[pos] == '\n' || buf[pos] == '\r')) ++pos;
+    }
+    if (!header || !have_size || !have_crc || out->size < 8u) return false;
+    out->present = true;
+    return true;
 }
 
 /* =========================================================================
