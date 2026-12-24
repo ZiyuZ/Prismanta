@@ -7,7 +7,7 @@
 适用于 Panasonic LUMIX G100D 的第三方固件，内置 24 款胶片模拟，支持自定义 LUT。
 
 <p>
-  <img src="docs/assets/badges/status-wip.svg" alt="开发中" />
+  <img src="docs/assets/badges/status-alpha.svg" alt="Alpha 测试版" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="固件 · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-gpui.svg" alt="Studio · Rust + GPUI Kit 1.1" />
