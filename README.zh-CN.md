@@ -2,19 +2,23 @@
 
 # Prismanta · LUMIX G100D 胶片模拟与 LUT 固件
 
-Prismanta 为 LUMIX G100D 提供 21 款胶片模拟，支持导入自定义 LUT 并在机身上实时预览效果。
+Prismanta 为 Panasonic LUMIX G100D 提供 21 款胶片模拟，支持导入自定义 LUT。
 
 [English](README.md) · **简体中文** · [下载与版本说明](https://github.com/ZiyuZ/Prismanta/releases)
 
-<img src="docs/assets/g100d-zh.jpg" alt="Prismanta 模拟器中的 G100D 胶片选择菜单" width="720" />
+<img src="docs/assets/g100d-zh.jpg" alt="G100D 模拟器中的胶片分类和选择菜单，当前选中 Classic Neg" width="720" />
 
-*模拟器画面 · 实机显示和成像效果可能有所不同*
+*模拟器画面，实机显示和成像效果可能有所不同。*
 
 </div>
 
+> **Alpha 测试版**　仅支持 Panasonic LUMIX **DC-G100D**，原厂固件 **V1.5 / MC3231**。安装需要 Windows x64 电脑、USB 数据线和机内 SD 卡，无需读卡器。
+
 ## 在相机上选色
 
-第一次按快捷键打开菜单，用拨轮选「胶片模拟」「LUT」或「设置」，按 MENU/SET 进入。确认效果并退出后，再按快捷键会回到上次的选色页面。按返回键可回到主菜单。
+默认短按 **Fn4** 打开 Prismanta。主菜单有「胶片模拟」「LUT」和「设置」三个入口。转动拨轮选择，按 **MENU/SET** 进入。
+
+例如，进入「胶片模拟」后，用前拨轮选「负片」，用后拨轮选 Portra 400，半按快门即可应用并回到拍摄画面。**关机前再次按快捷键，会直接回到刚才的分类和胶片。** 要切换到 LUT，按返回键回到主菜单。
 
 | 操作 | 选色 | 微调 |
 | --- | --- | --- |
@@ -22,33 +26,45 @@ Prismanta 为 LUMIX G100D 提供 21 款胶片模拟，支持导入自定义 LUT 
 | 后拨轮或左右键 | 预览效果 | 调整数值 |
 | Fn1 | 微调当前效果 | — |
 | Fn2 / Fn3 | 上一页 / 下一页 | — |
-| DISP | 暂时隐藏菜单 | 暂时隐藏菜单 |
+| DISP | 隐藏或显示菜单 | 隐藏或显示菜单 |
 | MENU/SET 或半按快门 | 应用并退出 | 应用并退出 |
-| 返回键 | 撤销预览，回到主菜单 | 撤销微调，回到选色页 |
+| 返回键（删除键） | 撤销预览，回到主菜单 | 撤销本次微调，回到选色页 |
 
-可在「设置」中关闭半按快门退出。选择「无胶片模拟」或「无 LUT」即可关闭对应效果。浏览 LUT 时，直接选用任意分类中的 LUT 即可。长按 MENU/SET 可将它加入或移出快捷列表，再按 MENU/SET 保存。
+- **胶片和 LUT** 每次只启用一种效果。要恢复原色，在当前效果所属的页面选「无胶片模拟」或「无 LUT」。
+- **快捷列表** 可直接选用任意分类中的 LUT。要把常用的 LUT 放到「快捷」分类，长按 MENU/SET，再短按保存。用同样的操作可将它移出快捷列表。
+- **微调** 每款胶片和 LUT 分别保存强度、色温、色调和对比度。在微调页按回放键可重置参数。
+- **设置** 可将快捷键设为 Fn1 至 Fn4、MENU/SET 或 DISP，选择短按或长按。也可以设置是否在开机时恢复上次使用的效果，以及是否允许半按快门退出菜单。
 
-- **胶片模拟**　从 Classic Neg、Portra 400 到 Acros 100，全部 21 款都能直接选。常用的可以排到最前面。
-- **自定义 LUT**　导入自己的 `.cube` 文件，保存到机内 SD 卡。胶片与 LUT 一次启用一种。
-- **微调**　调节强度、色温、色调和对比度。各款胶片和 LUT 分别保留自己的参数。
+## 首次安装
 
-## 第一次安装
+Prismanta 是第三方固件。请先备份 SD 卡，确保相机电量充足。写入和激活期间保持 USB 连接，等向导提示后再拔线。
 
-> **Alpha 测试阶段。** 仅适用于 Panasonic LUMIX **DC-G100D**，原厂固件 **V1.5 / MC3231**。这是第三方增强固件。请先备份 SD 卡，确保电量充足，写入期间保持连接。
+1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** 的 Windows x64 ZIP。安装包已包含 G100D 固件。完整解压到可写目录，运行 `prismanta-studio.exe`，选择「安装 Prismanta 固件」。
+2. 用 USB 数据线连接相机，在机身上选择 **PC (Storage)**。确认机型和版本后，点「写入固件和资源」。等 Studio 提示磁盘已安全弹出，再拔下 USB 线。
+3. 在拍摄模式下确认 **Fn4** 已设为 **AF/AE LOCK**。如果已显示 **AFL/AEL**，可直接继续。若长按 Fn4 没有打开设置，进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」手动修改。
+4. 关机，按住 **Fn4 + WB + DISP** 开机。开机后松开按键，重新连接 USB。工程模式可能仍显示正常拍摄画面，等 Studio 检测到相机后点「完成安装」。
+5. 向导提示安装完成后，拔线，正常关机再开机。看到「Prismanta 已加载」后，按设置的快捷键打开菜单。
 
-1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 选择 **Prismanta Studio** 的 Windows x64 压缩包。首次安装只需这一个包，里面已带 G100D 固件。若尚无安装包，请等待首个测试版。
-2. 将整个 ZIP 解压到可写目录，运行 `prismanta-studio.exe`，选择「安装固件」。
-3. 用 USB 数据线连接相机，选择 **PC (Storage)**。在向导中核对版本，确认写入，再按提示完成首次激活。SD 卡可以一直留在相机里。
+## 用 Studio 管理相机
 
-Studio 也可以用来预览效果、调整胶片顺序、管理 LUT 和设置机身快捷键。通过 USB 连接相机后，点标题栏的「应用到相机」，在当前页面确认写入。
+通过 USB 连接相机，选择 **PC (Storage)**。Studio 会读取机内配置。可以拖动调整胶片顺序、导入 `.cube` 文件、整理快捷 LUT 或修改机身偏好。
 
-## 更新
+有待应用的修改时，标题栏会显示「**应用到相机**」。点击后在当前页面确认写入。如果机内配置也有变化，Studio 会提示冲突。选择「放弃修改并读取相机」会丢弃尚未应用的本地修改。
 
-Studio 和 G100D 固件独立发布。Studio 启动时会检查两者的更新，也可以在「偏好」中手动检查。
+## 更新固件
 
-- **相机固件**　新版先下载到电脑。连接相机后，点标题栏的「更新固件」，确认写入，安全弹出后重启相机。SD 卡上的版本表示已写入的文件，重启后可在机身 Prismanta 设置页确认运行版本。
-- **Studio**　点「更新并重启」完成替换。更新前请先同步尚未保存的修改。
+**新固件在相机下次开机时生效。** Studio 将新版写入机内 SD 卡，当前运行的固件会一直保留到关机。
+
+1. 连接相机并选择 **PC (Storage)**，点 Studio 标题栏的「更新固件」，确认「更新固件和资源」。
+2. 等相机磁盘安全弹出后拔线，关闭相机再开机。正常更新无需按组合键、重新激活或取出电池。
+3. 打开机身上的 Prismanta「设置」，查看顶部的运行版本。如果重启后没有加载，可在向导中选择「重启后未加载？重新激活」。
+
+Studio 显示的「机内 SD 卡」版本指卡上的文件。「最近一次启动」来自相机留下的启动记录，下次连接时可在「偏好」中查看。
+
+Studio 与固件独立发布。Studio 启动时会检查两者的更新，也可以在「偏好」中手动检查。更新 Studio 前请先应用待保存的修改，再点「更新并重启」。
 
 ## 致谢
 
-Prismanta 自有代码采用 MIT 许可。胶片数据来自 t3mujinpack 和 [NOVA](https://github.com/frxncyyy/nova)。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](https://github.com/ZiyuZ/Prismanta/blob/main/third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考样片来自 Unsplash。
+Prismanta 自有代码采用 MIT 许可。胶片数据来自 t3mujinpack 和 NOVA。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考样片来自 Unsplash。
+
+特别感谢 [frxncyyy/nova](https://github.com/frxncyyy/nova) 和 [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) 两个项目的贡献者，前者开发了 NOVA 固件，后者将它移植到了 LUMIX G100D。
