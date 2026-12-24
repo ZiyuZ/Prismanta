@@ -9,6 +9,7 @@ pub struct CameraVolume {
     pub root: PathBuf,
     pub label: String,
     pub read_only: bool,
+    reader: bool,
     serial: u32,
     volume_path: PathBuf,
 }
@@ -28,14 +29,45 @@ impl CameraVolume {
         }
     }
 
+    /// Only manually selected card roots are considered. Never scan readers
+    /// as cameras or allow a generic folder to receive a firmware update.
+    pub fn from_reader(root: &std::path::Path) -> io::Result<Self> {
+        #[cfg(windows)]
+        {
+            let volume = win::reader(root)?;
+            if !crate::install::CardFirmware::inspect(volume.io_root()).is_update()
+                || !volume.io_root().join("PRISM/INDEX.PMI").is_file()
+            {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            Ok(volume)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = root;
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+
+    pub fn is_reader(&self) -> bool {
+        self.reader
+    }
+
     /// Compare the original selection with a new enumeration, including the volume serial.
     pub fn verify_writable(&self) -> io::Result<()> {
+        #[cfg(windows)]
+        if self.reader {
+            return self.verify_against(Some(&win::reader(&self.root)?));
+        }
         self.verify_against(detect()?.as_ref())
     }
 
     /// Ask Windows to safely remove this camera after all file handles are closed.
     /// Call from a worker. Windows may veto removal while a file is still open.
     pub fn eject(&self) -> io::Result<()> {
+        if self.reader {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
         #[cfg(windows)]
         {
             eject::safely_remove(self)
@@ -46,7 +78,10 @@ impl CameraVolume {
 
     fn verify_against(&self, current: Option<&Self>) -> io::Result<()> {
         let Some(volume) = current.filter(|v| {
-            v.root == self.root && v.serial == self.serial && v.volume_path == self.volume_path
+            v.reader == self.reader
+                && v.root == self.root
+                && v.serial == self.serial
+                && v.volume_path == self.volume_path
         }) else {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,
@@ -194,6 +229,24 @@ mod win {
         Some(mounted_volume(root, &wide))
     }
 
+    pub(super) fn reader(path: &std::path::Path) -> io::Result<CameraVolume> {
+        let path = path.to_string_lossy();
+        let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
+        if path.len() != 3 || !path.as_bytes()[0].is_ascii_alphabetic() || !path.ends_with(":\\") {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let letter = path.as_bytes()[0].to_ascii_uppercase();
+        let root = format!("{}:\\", letter as char);
+        let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+        // SAFETY: wide is NUL-terminated and lives through the call.
+        if unsafe { GetDriveTypeW(wide.as_ptr()) } != DRIVE_REMOVABLE || inspect(letter).is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut v = mounted_volume(root, &wide)?;
+        v.reader = true;
+        Ok(v)
+    }
+
     fn mounted_volume(root: String, wide: &[u16]) -> io::Result<CameraVolume> {
         let mut guid = [0u16; 64];
         // SAFETY: both buffers live for the call, lengths are UTF-16 units.
@@ -239,6 +292,7 @@ mod win {
             root: root.into(),
             volume_path: volume_path.into(),
             label: String::from_utf16_lossy(&label[..end]),
+            reader: false,
             serial,
             read_only: flags & FILE_READ_ONLY_VOLUME != 0,
         })
@@ -270,6 +324,7 @@ fn target_must_be_unique_unchanged_and_writable() {
     let volume = CameraVolume {
         root: PathBuf::from("G:\\"),
         label: "LUMIX".into(),
+        reader: false,
         serial: 12,
         volume_path: PathBuf::from("original"),
         read_only: false,

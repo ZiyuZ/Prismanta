@@ -1,4 +1,4 @@
-//! G100D menu shortcut. The binary layout and PRISM.CFG use the same wire IDs.
+//! G100D menu shortcut. The binary layout and BOOT.CFG use the same wire IDs.
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TriggerKey {

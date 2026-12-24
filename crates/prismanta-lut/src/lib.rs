@@ -1,6 +1,7 @@
 //! LUT parsing (.cube), 3D LUT trilinear interpolation, 9x9x9 camera table conversion,
 //! and Film Simulation preview math for Prismanta Studio.
 
+pub mod catalog;
 pub mod library;
 use std::fmt;
 
@@ -924,7 +925,7 @@ DOMAIN_MAX 1.0 1.0 1.0
         assert!((warm[2] - 80.0).abs() <= 3.0, "warm={warm:?}");
 
         let films = NlutPack::builtin_films();
-        assert_eq!(films.records.len(), library::SLOT_COUNT);
+        assert_eq!(films.records.len(), catalog::ORIGINAL);
         assert_eq!(films.records[0].name, "Classic Neg");
     }
 

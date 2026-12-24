@@ -96,6 +96,7 @@ fn options() -> Option<Options> {
             ("wizard-connect", StudioScreen::Install),
             ("wizard-write", StudioScreen::Install),
             ("wizard-update", StudioScreen::Install),
+            ("wizard-reactivate", StudioScreen::Install),
             ("wizard-writing", StudioScreen::Install),
             ("wizard-restart", StudioScreen::Install),
             ("wizard-eject", StudioScreen::Install),
@@ -154,17 +155,10 @@ pub fn run() {
         .then(prismanta_flash::install::LoaderImage::bundled)
         .and_then(Result::ok)
         .map(std::sync::Arc::new);
-    // Exercise the real version reader on the local build directory only.
-    let card_fixture = options
-        .pages
-        .iter()
-        .any(|(_, s)| *s == StudioScreen::Home)
-        .then(std::env::current_exe)
-        .and_then(Result::ok)
-        .and_then(|exe| {
-            exe.parent()
-                .map(prismanta_flash::install::CardFirmware::inspect)
-        });
+    let card_fixture = bundled
+        .as_ref()
+        .and_then(|image| image.version())
+        .map(|v| prismanta_flash::install::CardFirmware::Version(v.to_owned()));
     application().with_assets(StudioAssets).run(move |cx| {
         init(cx);
         Theme::change(options.mode, None, cx);
@@ -251,6 +245,10 @@ pub fn run() {
                         studio.usb_watch_stop = None;
                         studio.navigate_to(screen, cx);
                         studio.state.split_compare = !matches!(name, "film-remove" | "lut-drag");
+                        if name == "films-tune" {
+                            studio.state.selected_slot_idx = 1;
+                            studio.state.selected_slot_mut().variant = 1;
+                        }
                         studio.state.slot_tweak_open = matches!(name, "films-tune" | "film-grain");
                         studio.state.lut_tweak_open = name == "lut-grain";
                         studio.state.preview_zoom = matches!(name, "film-grain" | "lut-grain");
@@ -269,12 +267,13 @@ pub fn run() {
                         studio.loader = bundled.clone();
                         studio.card_firmware = match name {
                             "home-connected" => card_fixture.clone(),
+                            "wizard-reactivate" | "wizard-connection" => {
+                                Some(prismanta_flash::install::CardFirmware::ActivationRequired)
+                            }
                             "wizard-update" | "wizard-writing" | "wizard-restart" => Some(
                                 prismanta_flash::install::CardFirmware::Version("0.1.3".into()),
                             ),
-                            "wizard-write" => {
-                                Some(prismanta_flash::install::CardFirmware::Unversioned)
-                            }
+                            "wizard-write" => Some(prismanta_flash::install::CardFirmware::Missing),
                             _ => None,
                         };
                         studio.state.clear_sync_feedback();
@@ -306,7 +305,7 @@ pub fn run() {
                             });
                         studio.storage = match name {
                             "apply" => StoragePhase::Preview(false),
-                            "wizard-write" => StoragePhase::Preview(false),
+                            "wizard-write" | "wizard-reactivate" => StoragePhase::Preview(false),
                             "wizard-update" => {
                                 studio.state.prefs.osd_language = options.lang.toggle().into();
                                 StoragePhase::Preview(false)
@@ -314,10 +313,10 @@ pub fn run() {
                             "wizard-writing" => {
                                 StoragePhase::PreviewWrite(crate::state::WriteProgress::Library(
                                     prismanta_lut::library::LibraryProgress::Verifying(134),
-                                    studio.state.slots.len() + studio.state.luts.len(),
+                                    studio.state.card_contents().0.len(),
                                 ))
                             }
-                            "wizard-restart" => StoragePhase::Restart,
+                            "wizard-restart" => StoragePhase::LoadUpdate,
                             "wizard-eject" => StoragePhase::Ejecting,
                             "wizard-eject-retry" => StoragePhase::Preview(true),
                             "wizard-fn4" => StoragePhase::Ejected,

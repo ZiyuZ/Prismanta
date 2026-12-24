@@ -132,22 +132,6 @@ fn seed_card(name: &str, lang: SimLang) -> Result<(PathBuf, SimLang), SimError> 
                 library::save(&root, &items, &layout)?;
                 Ok(lang)
             }
-            Some(mut layout) if layout.films.len() < library::SLOT_COUNT => {
-                let mut items = library::builtin_resources();
-                let existing = library::load_catalog(&root, &items)?;
-                let previous = layout.films.len();
-                layout.extend_films(&items, &existing)?;
-                if layout.films.len() == previous {
-                    return Ok(SimLang::from_wire(layout.language));
-                }
-                for lut in existing {
-                    if !lut.film && !items.iter().any(|r| r.id == lut.id) {
-                        items.push(lut);
-                    }
-                }
-                library::save(&root, &items, &layout)?;
-                Ok(SimLang::from_wire(layout.language))
-            }
             Some(layout) => Ok(SimLang::from_wire(layout.language)),
         }
     })();

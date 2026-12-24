@@ -1,7 +1,7 @@
 //! Confirm an immutable loader image, then publish it last on the selected volume.
 use super::{
-    CFG_BACKUP_FILENAME, CFG_FILENAME, LOADER_BACKUP_FILENAME, LOADER_FILENAME, LOADER_MAGIC,
-    merged_cfg, ram_boot::LDR_WINDOW,
+    BOOT_RECORD, CARD_DIRECTORY, CARD_LOADER_PATH, CFG_BACKUP_FILENAME, CFG_FILENAME,
+    LOADER_BACKUP_FILENAME, LOADER_FILENAME, LOADER_MAGIC, merged_cfg, ram_boot::LDR_WINDOW,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -9,6 +9,23 @@ use std::{
     io::{self, Read, Write},
     path::Path,
 };
+
+pub const UPDATE_REQUEST: &str = "PRISM/UPD.REQ";
+const UPDATE_HEADER: &str = "prism-update-v1";
+
+/// A healthy boot replaces the request with "done". Never infer that a
+/// specific firmware is running just because the marker has disappeared.
+pub fn update_pending(root: &Path) -> io::Result<bool> {
+    let mut data = [0u8; 256];
+    let mut file = match fs::File::open(root.join(UPDATE_REQUEST)) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let n = file.read(&mut data)?;
+    let first = data[..n].split(|&b| b == b'\n').next().unwrap_or_default();
+    Ok(first.strip_suffix(b"\r").unwrap_or(first) == UPDATE_HEADER.as_bytes())
+}
 
 pub struct LoaderImage {
     bytes: Vec<u8>,
@@ -44,6 +61,7 @@ fn embedded_version(bytes: &[u8]) -> Option<&str> {
 pub enum CardFirmware {
     Version(String),
     Unversioned,
+    ActivationRequired,
     Missing,
     Unreadable,
 }
@@ -61,7 +79,7 @@ pub enum LastBoot {
 impl LastBoot {
     pub fn read(root: &Path) -> Option<Self> {
         let mut text = String::new();
-        fs::File::open(root.join("PRISM.RUN"))
+        fs::File::open(root.join(BOOT_RECORD))
             .ok()?
             .take(64)
             .read_to_string(&mut text)
@@ -86,12 +104,19 @@ impl CardFirmware {
         matches!(self, Self::Version(_))
     }
 
-    /// Only describes the file on the card. No inference about running code.
+    /// A staged file alone cannot establish that the camera has ever started
+    /// from this directory. The boot record is not proof of a running version.
     pub fn inspect(root: &Path) -> Self {
-        match LoaderImage::read_bytes(&root.join(LOADER_FILENAME)) {
+        match LoaderImage::read_bytes(&root.join(CARD_LOADER_PATH)) {
+            Ok(_) if LastBoot::read(root).is_none() => Self::ActivationRequired,
             Ok(bytes) => embedded_version(&bytes)
                 .map(|v| Self::Version(v.to_owned()))
                 .unwrap_or(Self::Unversioned),
+            Err(e)
+                if e.kind() == io::ErrorKind::NotFound && root.join(LOADER_FILENAME).is_file() =>
+            {
+                Self::ActivationRequired
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Self::Missing,
             Err(_) => Self::Unreadable,
         }
@@ -155,17 +180,19 @@ impl LoaderImage {
     }
 
     /// Verify the actual resource format marker independently of release metadata.
-    pub fn supports_pms2(&self) -> bool {
-        const MARKER: &[u8] = b"\0PRISM:PMS2F\0";
+    pub fn supports_library(&self) -> bool {
+        const MARKER: &[u8] = b"\0PRISM:LIB3\0";
         self.bytes.windows(MARKER.len()).any(|w| w == MARKER)
     }
 
     pub fn check_library_target(root: &Path, installing: Option<&Self>) -> io::Result<()> {
         let compatible = match installing {
-            Some(image) => image.supports_pms2(),
-            None => match Self::read(&root.join(LOADER_FILENAME)) {
-                Ok(image) => image.supports_pms2(),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Some(image) => image.supports_library(),
+            None => match Self::read(&root.join(CARD_LOADER_PATH)) {
+                Ok(image) => image.supports_library(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    !root.join(LOADER_FILENAME).is_file()
+                }
                 Err(e) => return Err(e),
             },
         };
@@ -191,6 +218,11 @@ impl LoaderImage {
         verify_target: impl Fn() -> io::Result<()>,
     ) -> io::Result<()> {
         verify_target()?;
+        let version = self
+            .version()
+            .filter(|s| valid_version(s))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "缺少有效的固件版本号"))?;
+        fs::create_dir_all(root.join(CARD_DIRECTORY))?;
         let config = merged_cfg(root, cfg).map_err(|err| match err {
             super::FlashError::Io { source, .. } => source,
             e => io::Error::other(e),
@@ -198,7 +230,7 @@ impl LoaderImage {
         for (name, bak, data) in [
             (CFG_FILENAME, CFG_BACKUP_FILENAME, config.as_slice()),
             (
-                LOADER_FILENAME,
+                CARD_LOADER_PATH,
                 LOADER_BACKUP_FILENAME,
                 self.bytes.as_slice(),
             ),
@@ -211,10 +243,15 @@ impl LoaderImage {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => (),
                 Err(e) => return Err(e),
             }
+            if name == CARD_LOADER_PATH && update_pending(root)? {
+                // A stale request must never authorize a different image.
+                verify_target()?;
+                fs::remove_file(root.join(UPDATE_REQUEST))?;
+            }
             publish(root, name, data, &verify_target)?;
         }
         verify_target()?;
-        if fs::read(root.join(LOADER_FILENAME))? != self.bytes
+        if fs::read(root.join(CARD_LOADER_PATH))? != self.bytes
             || fs::read(root.join(CFG_FILENAME))? != config
         {
             return Err(io::Error::new(
@@ -222,6 +259,13 @@ impl LoaderImage {
                 "固件或配置回读校验失败",
             ));
         }
+        // Publish last, even on a retry where the image was already present.
+        let request = format!(
+            "{UPDATE_HEADER}\nversion={version}\nsize={}\ncrc32={:08X}\n",
+            self.bytes.len(),
+            crc32fast::hash(&self.bytes)
+        );
+        publish(root, UPDATE_REQUEST, request.as_bytes(), &verify_target)?;
         verify_target()
     }
 }
@@ -233,7 +277,9 @@ fn publish(
     verify: &impl Fn() -> io::Result<()>,
 ) -> io::Result<()> {
     verify()?;
-    let tmp = root.join(format!(".{name}.{}.tmp", std::process::id()));
+    let tmp = root
+        .join(name)
+        .with_added_extension(format!("{}.tmp", std::process::id()));
     let mut file = fs::File::create_new(&tmp)?;
     let result = (|| {
         file.write_all(bytes)?;
@@ -271,6 +317,86 @@ mod tests {
     }
 
     #[test]
+    fn update_request_follows_verified_image_only() -> io::Result<()> {
+        assert_eq!(crc32fast::hash(b"123456789"), 0xCBF43926);
+        let root =
+            std::env::current_exe()?.with_file_name(format!("marker-{}", std::process::id()));
+        fs::create_dir_all(root.join(CARD_DIRECTORY))?;
+        let image = LoaderImage {
+            bytes: b"G100testPrismanta v0.1.8\0PRISM:LIB3\0".to_vec(),
+            version: Some("0.1.8".into()),
+        };
+        let loader = root.join(CARD_LOADER_PATH);
+        let marker = root.join(UPDATE_REQUEST);
+        fs::create_dir(&loader)?;
+        assert!(
+            image
+                .install_verified(&root, "lang=0\n", false, || Ok(()))
+                .is_err()
+        );
+        assert!(!marker.exists());
+        fs::remove_dir(&loader)?;
+        let corrupt = || {
+            if loader.is_file() {
+                fs::write(&loader, b"short")?;
+            }
+            Ok(())
+        };
+        assert!(
+            image
+                .install_verified(&root, "lang=0\n", false, corrupt)
+                .is_err()
+        );
+        assert!(!marker.exists());
+        for old in [
+            "done\n",
+            "prism-update-v1-old\n",
+            "prism-update-v1\nversion=0.1.7\n",
+        ] {
+            fs::write(&marker, old)?;
+            assert_eq!(update_pending(&root)?, old.starts_with("prism-update-v1\n"));
+            image.install_verified(&root, "lang=0\n", false, || Ok(()))?;
+            assert!(update_pending(&root)?);
+            assert_eq!(
+                fs::read_to_string(&marker)?,
+                format!(
+                    "prism-update-v1\nversion=0.1.8\nsize={}\ncrc32={:08X}\n",
+                    image.size(),
+                    crc32fast::hash(&image.bytes)
+                )
+            );
+        }
+        fs::remove_dir_all(root)
+    }
+
+    #[test]
+    fn card_paths_and_install_flow_agree() -> io::Result<()> {
+        let path = format!("A:\\{}\0", CARD_LOADER_PATH.replace('/', "\\"));
+        assert_eq!(super::super::ram_boot::PATH_BYTES, path.as_bytes());
+        let root =
+            std::env::current_exe()?.with_file_name(format!("card-install-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        fs::write(root.join(LOADER_FILENAME), b"G100testPrismanta v0.1.7\0")?;
+        assert_eq!(
+            CardFirmware::inspect(&root),
+            CardFirmware::ActivationRequired
+        );
+        assert!(LoaderImage::check_library_target(&root, None).is_err());
+        let image = LoaderImage {
+            bytes: b"G100testPrismanta v0.1.7\0PRISM:LIB3\0".to_vec(),
+            version: Some("0.1.7".into()),
+        };
+        image.install_verified(&root, "lang=1\n", true, || Ok(()))?;
+        assert!(!CardFirmware::inspect(&root).is_update());
+        assert!(root.join(CARD_LOADER_PATH).is_file());
+        assert!(root.join(CFG_FILENAME).is_file());
+        assert!(!root.join("PRISM.CFG").exists());
+        fs::write(root.join(BOOT_RECORD), b"ok 0.1.7\n")?;
+        assert!(CardFirmware::inspect(&root).is_update());
+        fs::remove_dir_all(root)
+    }
+
+    #[test]
     fn only_confirmed_loader_is_published_and_verified() -> io::Result<()> {
         let root = std::env::temp_dir().join(format!(
             "prismanta-install-{}-{}",
@@ -301,9 +427,15 @@ mod tests {
         assert_eq!(image.version(), Some("1.2.3"));
         fs::write(&source, b"G100next")?;
         assert!(LoaderImage::read(&source)?.version().is_none());
-        let dest = root.join(LOADER_FILENAME);
+        let dest = root.join(CARD_LOADER_PATH);
         assert_eq!(CardFirmware::inspect(&root), CardFirmware::Missing);
+        fs::create_dir(root.join(CARD_DIRECTORY))?;
         fs::write(&dest, b"G100testPrismanta v1.2.3\0")?;
+        assert_eq!(
+            CardFirmware::inspect(&root),
+            CardFirmware::ActivationRequired
+        );
+        fs::write(root.join(BOOT_RECORD), b"ok 1.2.3\n")?;
         assert_eq!(
             CardFirmware::inspect(&root),
             CardFirmware::Version("1.2.3".into())
@@ -321,9 +453,9 @@ mod tests {
         assert_eq!(fs::read(&dest)?, b"G100test");
         assert_eq!(CardFirmware::inspect(&root), CardFirmware::Unversioned);
         assert!(!CardFirmware::inspect(&root).is_update());
-        fs::write(root.join("PRISM.RUN"), "starting\n")?;
+        fs::write(root.join(BOOT_RECORD), "starting\n")?;
         assert!(!CardFirmware::inspect(&root).is_update());
-        fs::write(root.join("PRISM.RUN"), "ok\n")?;
+        fs::write(root.join(BOOT_RECORD), "ok\n")?;
         assert_eq!(CardFirmware::inspect(&root), CardFirmware::Unversioned);
         assert!(!CardFirmware::inspect(&root).is_update());
         assert_eq!(fs::read(root.join(LOADER_BACKUP_FILENAME))?, b"old");

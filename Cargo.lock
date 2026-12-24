@@ -5622,6 +5622,7 @@ dependencies = [
 name = "prismanta-flash"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "nusb",
  "sha2",
  "windows-sys 0.61.2",
@@ -5648,7 +5649,7 @@ dependencies = [
 
 [[package]]
 name = "prismanta-studio"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 dependencies = [
  "async-channel",
  "cc",

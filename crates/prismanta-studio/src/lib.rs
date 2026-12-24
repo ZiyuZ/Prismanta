@@ -208,10 +208,12 @@ pub struct PrismantaStudio {
     storage_watch: Option<Task<()>>,
     firmware_watch: Option<Task<()>>,
     updates: updates::Updates,
+    update_pending: bool,
     last_boot: Option<prismanta_flash::install::LastBoot>,
     local_firmware: Option<String>,
     card_firmware: Option<prismanta_flash::install::CardFirmware>,
     storage: StoragePhase,
+    reader_volume: Option<prismanta_flash::camera_volume::CameraVolume>,
     loader: Option<Arc<LoaderImage>>,
     lut_scroll: UniformListScrollHandle,
     enabled_scroll: UniformListScrollHandle,
@@ -362,11 +364,13 @@ impl PrismantaStudio {
             storage_watch: None,
             firmware_watch: None,
             updates: updates::Updates::default(),
+            update_pending: false,
             last_boot: None,
             local_firmware: None,
             card_firmware: None,
             loader: None,
             storage: StoragePhase::Idle,
+            reader_volume: None,
             lut_scroll: UniformListScrollHandle::new(),
             enabled_scroll: UniformListScrollHandle::new(),
             film_strength_slider,
@@ -528,7 +532,14 @@ impl PrismantaStudio {
             StudioScreen::Films => {
                 let slot = self.state.selected_slot();
                 let preset = &self.state.film_presets[slot.preset_index];
-                Some(Grade::Film(preset.nlut.clone(), slot.params))
+                Some(Grade::Film(
+                    prismanta_lut::library::film_record(
+                        slot.preset_index,
+                        slot.variant,
+                        &preset.nlut,
+                    ),
+                    slot.params,
+                ))
             }
             StudioScreen::Luts => self
                 .state

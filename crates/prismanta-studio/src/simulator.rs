@@ -13,13 +13,16 @@ pub(super) struct Link {
 
 impl StudioState {
     fn preview_layout(&self) -> Option<(Vec<Resource>, Layout)> {
-        let (items, mut layout) = self.card_contents();
+        let (mut items, mut layout) = self.card_contents();
         layout.auto_apply = true;
         layout.active = match self.screen {
             StudioScreen::Films => self.selected_slot_idx as u16 + 1,
             StudioScreen::Luts => {
                 let entry = self.selected_lut()?;
                 let r = Self::resource(entry);
+                if !items.iter().any(|item| item.id == r.id) {
+                    items.push(r.clone());
+                }
                 let index = layout
                     .quick
                     .iter()
@@ -147,7 +150,11 @@ mod tests {
         state.selected_slot_idx = 1;
         state.selected_slot_mut().params.wb_warm = -7.;
         let (items, l) = state.preview_layout().unwrap();
-        assert_eq!(items.len(), state.slots.len() + state.luts.len());
+        assert_eq!(items.iter().filter(|r| !r.film).count(), state.luts.len());
+        assert_eq!(
+            items.iter().filter(|r| r.film && r.category != 0).count(),
+            state.slots.len()
+        );
         assert_eq!(l.active, 2);
         assert_eq!(l.films[1].params.wb_warm, -7.);
         state.remove_film(0);

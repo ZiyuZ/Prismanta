@@ -257,7 +257,7 @@ fn version(image: &LoaderImage) -> Option<Version> {
 pub fn preferred_loader() -> Result<LoaderImage> {
     let bundled = LoaderImage::bundled()
         .ok()
-        .filter(LoaderImage::supports_pms2);
+        .filter(LoaderImage::supports_library);
     if let Ok(image) = cached(&location()?)
         && version(&image) > bundled.as_ref().and_then(version)
     {

@@ -8,6 +8,7 @@ use crate::state::{BootMode, FnShortcut};
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedSlot {
     pub film_id: String,
+    pub variant: u8,
     pub strength: f32,
     pub wb_warm: f32,
     pub wb_tint: f32,
@@ -115,8 +116,8 @@ fn format_prefs_json(prefs: &StudioPrefs) -> String {
             let film_json = format!("\"{}\"", json_escape(&slot.film_id));
             let comma = if i + 1 < slots.len() { "," } else { "" };
             out.push_str(&format!(
-                "    {{\"film_id\": {film_json}, \"strength\": {}, \"wb_warm\": {}, \"wb_tint\": {}, \"contrast\": {}, \"grain\": {}, \"modified\": {}, \"hidden\": {}}}{comma}\n",
-                slot.strength, slot.wb_warm, slot.wb_tint, slot.contrast, slot.grain, slot.modified, slot.hidden
+                "    {{\"film_id\": {film_json}, \"variant\": {}, \"strength\": {}, \"wb_warm\": {}, \"wb_tint\": {}, \"contrast\": {}, \"grain\": {}, \"modified\": {}, \"hidden\": {}}}{comma}\n",
+                slot.variant, slot.strength, slot.wb_warm, slot.wb_tint, slot.contrast, slot.grain, slot.modified, slot.hidden
             ));
         }
         out.push_str("  ]\n}\n");
@@ -220,6 +221,7 @@ fn parse_slots_json(raw: &str) -> Option<Vec<SavedSlot>> {
         let obj = elem.trim().strip_prefix('{')?.strip_suffix('}')?;
         let mut slot = SavedSlot {
             film_id: String::new(),
+            variant: 0,
             strength: 100.0,
             wb_warm: 0.0,
             wb_tint: 0.0,
@@ -234,6 +236,7 @@ fn parse_slots_json(raw: &str) -> Option<Vec<SavedSlot>> {
             };
             let key = raw_key.trim_matches('"');
             match key {
+                "variant" => slot.variant = val.parse().ok()?,
                 "film_id" => slot.film_id = unquote_json_string(val)?,
                 "strength" => {
                     if let Ok(v) = val.parse::<f32>() {

@@ -78,7 +78,11 @@ impl PrismantaStudio {
                             volume.as_ref().map(|v| {
                                 (
                                     CardFirmware::inspect(v.io_root()),
-                                    LastBoot::read(v.io_root()),
+                                    (
+                                        LastBoot::read(v.io_root()),
+                                        prismanta_flash::install::update_pending(v.io_root())
+                                            .unwrap_or(false),
+                                    ),
                                 )
                             })
                         });
@@ -94,7 +98,7 @@ impl PrismantaStudio {
                             }
                             let (firmware, boot) = version.unzip();
                             studio.card_firmware = firmware;
-                            studio.last_boot = boot.flatten();
+                            (studio.last_boot, studio.update_pending) = boot.unwrap_or_default();
                             // A late USB attachment needs the same background library
                             // read as startup. Never override an explicit folder or edits.
                             if previous.is_none() {
@@ -138,6 +142,12 @@ pub(crate) fn version_label(
                 lang,
                 "机内 SD 卡中的固件版本未知",
                 "Unknown firmware version on SD card",
+            )
+            .into(),
+            CardFirmware::ActivationRequired => t(
+                lang,
+                "需要重新激活，请完成全部安装步骤",
+                "Complete all installation steps to activate the firmware",
             )
             .into(),
             CardFirmware::Missing => t(
@@ -452,6 +462,45 @@ fn camera_preferences(
                 ),
         )
         .child(trigger_controls(studio, p, cx))
+        .child(
+            row(p)
+                .child(label(
+                    t(
+                        lang,
+                        "打开菜单时检查固件更新",
+                        "Check for firmware updates on menu open",
+                    ),
+                    p,
+                ))
+                .child(segments(p).children({
+                    use prismanta_lut::library::UpdateMode::*;
+                    [
+                        ("check-prompt", t(lang, "提示", "Prompt"), Prompt),
+                        ("check-auto", t(lang, "自动", "Auto"), Auto),
+                        ("check-off", t(lang, "关", "Off"), Off),
+                    ]
+                    .into_iter()
+                    .map(|(id, title, mode)| {
+                        seg_btn(
+                            id,
+                            title,
+                            prefs.update_mode == mode,
+                            p,
+                            cx.listener(move |this, _, _, cx| {
+                                if this.syncing_card {
+                                    return;
+                                }
+                                this.state.set_update_mode(mode);
+                                if let StoragePhase::Ready(_, plan) = &mut this.storage {
+                                    std::sync::Arc::make_mut(plan).layout.update_mode = mode;
+                                }
+                                this.queue_simulator_update(cx);
+                                cx.notify();
+                            }),
+                        )
+                    })
+                })),
+        )
         .child(switch_pref_row(
             "pref-auto-apply",
             t(
