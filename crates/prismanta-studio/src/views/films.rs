@@ -80,10 +80,9 @@ fn slot_row(
 ) -> impl IntoElement + use<> {
     let slot = &studio.state.slots[idx];
     let selected = studio.state.selected_slot_idx == idx;
-    let film = slot.film_id.and_then(|id| studio.state.find_film(id));
-    let filled = film.is_some();
+    let film = &studio.state.film_presets[slot.preset_index];
     let lang = studio.state.lang;
-    let name = film.map_or("", |f| f.name);
+    let name = film.name;
     let scroll = studio.slot_scroll.clone();
     h_flex()
         .id(("film-slot-row", idx))
@@ -101,13 +100,11 @@ fn slot_row(
         .when(selected, |el| el.bg(p.accent_soft).border_color(p.accent))
         .when(!selected, |el| el.hover(move |s| s.bg(p.hover)))
         .on_click(cx.listener(move |this, _, window, cx| this.select_slot(idx, window, cx)))
-        .when(filled, |el| {
-            el.cursor_grab()
-                .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
-                .on_drag(SlotDrag { from: idx, name }, move |drag, _, window, cx| {
-                    scroll_during_drag(scroll.clone(), window);
-                    cx.new(|_| drag.clone())
-                })
+        .cursor_grab()
+        .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
+        .on_drag(SlotDrag { from: idx, name }, move |drag, _, window, cx| {
+            scroll_during_drag(scroll.clone(), window);
+            cx.new(|_| drag.clone())
         })
         .drag_over::<SlotDrag>(move |style, drag, _, _| {
             if drag.from == idx {
@@ -143,10 +140,7 @@ fn slot_row(
                 .w(px(28.))
                 .h(px(31.))
                 .flex_none()
-                .when(!filled, |el| {
-                    el.rounded(px(5.)).border_1().border_color(p.border)
-                })
-                .when_some(film, |el, f| el.child(film_canister_icon(f, 31.))),
+                .child(film_canister_icon(film, 31.)),
         )
         .child(
             v_flex()
@@ -159,12 +153,12 @@ fn slot_row(
                         .truncate()
                         .text_size(px(13.))
                         .line_height(px(18.))
-                        .font_weight(if selected && filled {
+                        .font_weight(if selected {
                             FontWeight::SEMIBOLD
                         } else {
                             FontWeight::NORMAL
                         })
-                        .text_color(if filled { p.fg } else { p.dim })
+                        .text_color(p.fg)
                         .child(name),
                 )
                 .when(slot.modified, |el| {
@@ -178,24 +172,21 @@ fn slot_row(
                     )
                 }),
         )
-        .when(filled, |el| {
-            el.child(
-                div()
-                    .flex_none()
-                    .grid()
-                    .grid_cols(2)
-                    .gap(px(2.))
-                    .w(px(7.))
-                    .h(px(12.))
-                    .children((0..6).map(|_| {
-                        div().size(px(2.5)).rounded_full().bg(if selected {
-                            p.accent
-                        } else {
-                            p.dim
-                        })
-                    })),
-            )
-        })
+        .child(
+            div()
+                .flex_none()
+                .grid()
+                .grid_cols(2)
+                .gap(px(2.))
+                .w(px(7.))
+                .h(px(12.))
+                .children((0..6).map(|_| {
+                    div()
+                        .size(px(2.5))
+                        .rounded_full()
+                        .bg(if selected { p.accent } else { p.dim })
+                })),
+        )
 }
 
 pub fn render_films_view(
@@ -206,12 +197,11 @@ pub fn render_films_view(
     let p = StudioPalette::for_mode(cx.theme().mode.is_dark());
     let lang = studio.state.lang;
     let slot = studio.state.selected_slot().clone();
-    let active_film = slot.film_id.and_then(|id| studio.state.find_film(id));
+    let active_film = &studio.state.film_presets[slot.preset_index];
     let active_cat = studio.state.film_category;
     let tweak_open = studio.state.slot_tweak_open;
 
-    let used_count = studio.state.used_slot_count();
-    let slots_dirty = studio.state.slots_dirty;
+    let used_count = studio.state.slots.len();
 
     let slot_rows = (0..studio.state.slots.len())
         .map(|idx| slot_row(studio, idx, p, cx))
@@ -223,8 +213,15 @@ pub fn render_films_view(
         if active_cat != FilmCategory::All && preset.category != active_cat {
             continue;
         }
-        let is_assigned = slot.film_id == Some(preset.id);
-        let preset_id = preset.id;
+        let is_assigned = slot.preset_index == preset_idx;
+        let Some(slot_index) = studio
+            .state
+            .slots
+            .iter()
+            .position(|s| s.preset_index == preset_idx)
+        else {
+            continue;
+        };
         let brand = preset.brand;
         let iso = preset.iso;
         let name = preset.name;
@@ -254,7 +251,8 @@ pub fn render_films_view(
                         .hover(move |s| s.bg(p.surface_2).border_color(p.border_hi))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.assign_film_to_slot(preset_id, window, cx);
+                    this.select_slot(slot_index, window, cx);
+                    this.slot_scroll.scroll_to_item(slot_index);
                 }))
                 .child(
                     h_flex()
@@ -312,13 +310,13 @@ pub fn render_films_view(
                                 .text_size(px(13.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.fg)
-                                .child(t(lang, "机身槽位", "Camera Slots")),
+                                .child(t(lang, "机身顺序", "Camera order")),
                         )
                         .child(
                             div()
                                 .text_size(px(13.))
                                 .text_color(p.dim)
-                                .child(format!("{used_count}/12")),
+                                .child(used_count.to_string()),
                         ),
                 )
                 .child(
@@ -362,7 +360,7 @@ pub fn render_films_view(
                                         .text_color(p.fg)
                                         .child(format!(
                                             "{} {:02}",
-                                            t(lang, "槽位", "Slot"),
+                                            t(lang, "胶片", "Film"),
                                             slot.number
                                         )),
                                 )
@@ -370,53 +368,22 @@ pub fn render_films_view(
                                 .child(
                                     div()
                                         .text_sm()
-                                        .text_color(if active_film.is_some() {
-                                            p.fg
-                                        } else {
-                                            p.muted
-                                        })
+                                        .text_color(p.fg)
                                         .min_w_0()
                                         .truncate()
-                                        .child(active_film.as_ref().map(|f| f.name).unwrap_or(t(
-                                            lang,
-                                            "空槽位",
-                                            "Empty",
-                                        ))),
+                                        .child(active_film.name),
                                 ),
                         )
                         .child(
-                            h_flex()
-                                .items_center()
-                                .flex_none()
-                                .gap_2()
-                                .when(active_film.is_some(), |el| {
-                                    el.child(
-                                        Button::new("clear-slot-btn")
-                                            .ghost()
-                                            .small()
-                                            .label(t(lang, "清空", "Clear"))
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.state.clear_selected_slot();
-                                                this.save_prefs(cx);
-                                                this.sync_film_sliders(window, cx);
-                                                this.request_preview(cx);
-                                                cx.notify();
-                                            })),
-                                    )
-                                })
-                                .child(
-                                    Button::new("sync-slots-sd")
-                                        .primary()
-                                        .small()
-                                        .label(if slots_dirty {
-                                            t(lang, "写入 SD 卡", "Write to SD")
-                                        } else {
-                                            t(lang, "同步到相机", "Sync")
-                                        })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.perform_sd_sync(cx);
-                                        })),
-                                ),
+                            h_flex().items_center().flex_none().gap_2().child(
+                                Button::new("sync-slots-sd")
+                                    .primary()
+                                    .small()
+                                    .label(t(lang, "同步到相机", "Sync to camera"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.perform_sd_sync(cx);
+                                    })),
+                            ),
                         ),
                 )
                 .child(
@@ -429,8 +396,8 @@ pub fn render_films_view(
                         .pt_3()
                         .gap_2()
                         .children(feedback_banner)
-                        .child(editor_preview(studio, viewport, active_film.is_some(), cx))
-                        .when(tweak_open && active_film.is_some(), |el| {
+                        .child(editor_preview(studio, viewport, true, cx))
+                        .when(tweak_open, |el| {
                             el.child(
                                 v_flex()
                                     .w_full()
@@ -488,7 +455,11 @@ pub fn render_films_view(
                                                         div()
                                                             .text_size(px(13.))
                                                             .text_color(p.muted)
-                                                            .child(t(lang, "颗粒", "Grain")),
+                                                            .child(t(
+                                                                lang,
+                                                                "JPEG 颗粒",
+                                                                "JPEG grain",
+                                                            )),
                                                     )
                                                     .child(
                                                         h_flex()

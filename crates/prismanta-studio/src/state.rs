@@ -130,39 +130,15 @@ pub enum OsdLanguage {
     English,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FnShortcut {
-    ClickFn4,
-    HoldFn1,
-    HoldMenu,
-    HoldDisp,
-}
+pub use prismanta_flash::trigger::{Trigger as FnShortcut, TriggerKey};
 
-impl FnShortcut {
-    pub const ALL: [Self; 4] = [
-        Self::ClickFn4,
-        Self::HoldFn1,
-        Self::HoldMenu,
-        Self::HoldDisp,
-    ];
-
-    pub fn label(self, lang: UiLang) -> &'static str {
-        match self {
-            Self::ClickFn4 => t(lang, "单击 Fn4", "Click Fn4"),
-            Self::HoldFn1 => t(lang, "长按 Fn1", "Hold Fn1"),
-            Self::HoldMenu => t(lang, "长按 MENU", "Hold MENU"),
-            Self::HoldDisp => t(lang, "长按 DISP", "Hold DISP"),
-        }
-    }
-
-    pub fn cfg_key(self) -> &'static str {
-        match self {
-            Self::ClickFn4 => "fn4",
-            Self::HoldFn1 => "fn1_hold",
-            Self::HoldMenu => "menu_hold",
-            Self::HoldDisp => "disp_hold",
-        }
-    }
+pub fn shortcut_label(shortcut: FnShortcut, lang: UiLang) -> String {
+    let action = if shortcut.hold {
+        t(lang, "长按", "Hold")
+    } else {
+        t(lang, "短按", "Press")
+    };
+    format!("{action} {}", shortcut.key.label())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,8 +179,7 @@ impl FilmPreset {
 #[derive(Debug, Clone)]
 pub struct CameraSlot {
     pub number: usize,
-    pub favorite: bool,
-    pub film_id: Option<&'static str>,
+    pub preset_index: usize,
     pub params: FilmTuneParams,
     pub modified: bool,
 }
@@ -251,7 +226,7 @@ pub struct StudioState {
     pub firmware_version: &'static str,
     pub boot_mode: BootMode,
 
-    // Film Simulation (12 camera slots)
+    // Film order and per-film tuning
     pub film_presets: Vec<FilmPreset>,
     pub slots: Vec<CameraSlot>,
     pub selected_slot_idx: usize,
@@ -275,6 +250,7 @@ pub struct StudioState {
 
     // Camera Preferences
     pub prefs: CameraPrefs,
+    trigger_dirty: bool,
 }
 
 struct FilmMeta {
@@ -527,27 +503,19 @@ impl StudioState {
             })
             .collect();
 
-        let mut slots = Vec::with_capacity(12);
-        let initial_assignments = [
-            Some("classic-neg"),
-            Some("portra-400"),
-            Some("kodak-2383"),
-            Some("acros-100"),
-        ];
-        for i in 0..12 {
-            let film_id = initial_assignments.get(i).copied().flatten();
-            let params = film_id
-                .and_then(|id| film_presets.iter().find(|p| p.id == id))
-                .map(|p| p.default_params)
-                .unwrap_or_default();
-            slots.push(CameraSlot {
-                number: i + 1,
-                favorite: false,
-                film_id,
-                params,
-                modified: false,
-            });
-        }
+        let slots = library::FILM_ORDER
+            .iter()
+            .enumerate()
+            .map(|(i, &index)| {
+                let film = &film_presets[index];
+                CameraSlot {
+                    number: i + 1,
+                    preset_index: index,
+                    params: film.default_params,
+                    modified: false,
+                }
+            })
+            .collect();
 
         let lut_pack = NlutPack::builtin_luts();
         let mut luts: Vec<LutEntry> = Vec::with_capacity(lut_pack.records.len());
@@ -603,6 +571,7 @@ impl StudioState {
             slot_tweak_open: false,
             lut_tweak_open: false,
             slots_dirty: false,
+            trigger_dirty: false,
             luts,
             selected_lut_idx: initial_lut_idx,
             lut_group_filter: LutGroupFilter::All,
@@ -614,16 +583,12 @@ impl StudioState {
             split_ratio: 0.5,
             prefs: CameraPrefs {
                 osd_language: OsdLanguage::Chinese,
-                fn_shortcut: FnShortcut::ClickFn4,
+                fn_shortcut: FnShortcut::default(),
                 auto_apply_last: true,
                 half_shutter_exit: true,
                 backup_before_sync: true,
             },
         }
-    }
-
-    pub fn used_slot_count(&self) -> usize {
-        self.slots.iter().filter(|s| s.film_id.is_some()).count()
     }
 
     pub fn synced_lut_count(&self) -> usize {
@@ -643,69 +608,29 @@ impl StudioState {
         &mut self.slots[idx]
     }
 
-    pub fn find_film(&self, id: &str) -> Option<&FilmPreset> {
-        self.film_presets.iter().find(|p| p.id == id)
-    }
-
-    pub fn assign_film_to_selected_slot(&mut self, film_id: &'static str) {
-        let defaults = self
-            .find_film(film_id)
-            .map(|p| p.default_params)
-            .unwrap_or_default();
+    pub fn reset_selected_slot_params(&mut self) {
+        let defaults = self.film_presets[self.selected_slot().preset_index].default_params;
         let slot = self.selected_slot_mut();
-        slot.favorite = false;
-        slot.film_id = Some(film_id);
         slot.params = defaults;
         slot.modified = false;
         self.slots_dirty = true;
     }
 
-    pub fn clear_selected_slot(&mut self) {
-        let slot = self.selected_slot_mut();
-        slot.favorite = false;
-        slot.film_id = None;
-        slot.params = FilmTuneParams::default();
-        slot.modified = false;
-        self.slot_tweak_open = false;
-        self.slots_dirty = true;
-    }
-
-    pub fn reset_selected_slot_params(&mut self) {
-        let Some(film_id) = self.selected_slot().film_id else {
-            return;
-        };
-        if let Some(defaults) = self.find_film(film_id).map(|p| p.default_params) {
-            let slot = self.selected_slot_mut();
-            slot.params = defaults;
-            slot.modified = false;
-            self.slots_dirty = true;
-        }
-    }
-
-    /// Occupied destinations insert at the requested position. An empty camera
-    /// slot is a direct move, leaving the other numbered slots untouched.
     pub fn move_slot(&mut self, from: usize, to: usize) -> bool {
-        if from == to
-            || from >= self.slots.len()
-            || to >= self.slots.len()
-            || self.slots[from].film_id.is_none()
-        {
+        if from == to || from >= self.slots.len() || to >= self.slots.len() {
             return false;
         }
-        let empty = self.slots[to].film_id.is_none();
         for cursor in [&mut self.card_layout.active, &mut self.card_layout.last] {
             let index = *cursor as usize;
             if index == from + 1 {
                 *cursor = (to + 1) as u16;
-            } else if !empty && from < to && index > from + 1 && index <= to + 1 {
+            } else if from < to && index > from + 1 && index <= to + 1 {
                 *cursor -= 1;
-            } else if !empty && to < from && index > to && index <= from {
+            } else if to < from && index > to && index <= from {
                 *cursor += 1;
             }
         }
-        if empty {
-            self.slots.swap(from, to);
-        } else if from < to {
+        if from < to {
             self.slots[from..=to].rotate_left(1);
         } else {
             self.slots[to..=from].rotate_right(1);
@@ -760,25 +685,33 @@ impl StudioState {
     }
 
     pub fn restore_slots(&mut self, saved: &[SavedSlot]) {
-        for (slot, entry) in self.slots.iter_mut().zip(saved.iter()) {
-            if let Some(id) = entry.film_id.as_deref()
-                && let Some(preset) = self.film_presets.iter().find(|p| p.id == id)
-            {
-                slot.film_id = Some(preset.id);
-                slot.params = FilmTuneParams {
+        if saved.len() != self.slots.len() {
+            return;
+        }
+        // Apply the order atomically. Every film must appear exactly once.
+        let mut seen = HashSet::new();
+        let mut slots = Vec::with_capacity(saved.len());
+        for entry in saved {
+            let Some(index) = self.film_presets.iter().position(|p| p.id == entry.film_id) else {
+                return;
+            };
+            if !seen.insert(index) {
+                return;
+            }
+            slots.push(CameraSlot {
+                number: slots.len() + 1,
+                preset_index: index,
+                params: FilmTuneParams {
                     strength: entry.strength.clamp(0.0, 100.0),
                     wb_warm: entry.wb_warm.clamp(-12.0, 12.0),
                     wb_tint: entry.wb_tint.clamp(-12.0, 12.0),
                     contrast: entry.contrast.clamp(-20.0, 20.0),
                     grain: GrainLevel::from_index(entry.grain as usize),
-                };
-                slot.modified = entry.modified;
-                continue;
-            }
-            slot.film_id = None;
-            slot.params = FilmTuneParams::default();
-            slot.modified = false;
+                },
+                modified: entry.modified,
+            });
         }
+        self.slots = slots;
     }
 
     pub fn camera_display_name(&self) -> &'static str {
@@ -849,16 +782,12 @@ impl StudioState {
         let mut ids: HashSet<_> = items.iter().map(|r| r.id).collect();
         let mut layout = self.card_layout.clone();
         for (dst, slot) in layout.films.iter_mut().zip(&self.slots) {
-            *dst = slot
-                .film_id
-                .and_then(|fid| self.film_presets.iter().position(|p| p.id == fid))
-                .map(|i| Slot {
-                    id: items[i].id,
-                    params: slot.params,
-                    favorite: slot.favorite,
-                    modified: slot.modified,
-                })
-                .unwrap_or_default();
+            *dst = Slot {
+                id: items[slot.preset_index].id,
+                params: slot.params,
+                favorite: false,
+                modified: slot.modified,
+            };
         }
         let old = std::mem::take(&mut layout.quick);
         let mut seen = HashSet::new();
@@ -880,17 +809,15 @@ impl StudioState {
         }
         for cursor in [&mut layout.active, &mut layout.last] {
             let i = *cursor as usize;
-            if i > 12 {
+            if i > library::SLOT_COUNT {
                 *cursor = old
-                    .get(i - 13)
+                    .get(i - library::FIRST_QUICK as usize)
                     .and_then(|s| layout.quick.iter().position(|q| q.id == s.id))
-                    .map_or(0, |j| j as u16 + 13);
-            } else if i > 0 && layout.films[i - 1].id == 0 {
-                *cursor = 0;
+                    .map_or(0, |j| j as u16 + library::FIRST_QUICK);
             }
         }
         layout.language = self.prefs.osd_language as u8;
-        layout.trigger = self.prefs.fn_shortcut as u8;
+        layout.trigger = self.prefs.fn_shortcut.wire_id();
         layout.auto_apply = self.prefs.auto_apply_last;
         layout.half_exit = self.prefs.half_shutter_exit;
         (items, layout)
@@ -905,6 +832,7 @@ impl StudioState {
     }
 
     pub fn accept_sync(&mut self, root: &Path, layout: Layout, version: CardVersion) {
+        self.trigger_dirty = self.prefs.fn_shortcut.wire_id() != layout.trigger;
         self.card_version = version;
         self.card_layout = layout;
         self.card_root = Some(root.to_owned());
@@ -922,7 +850,16 @@ impl StudioState {
     }
 
     pub fn has_edits(&self) -> bool {
-        self.slots_dirty || self.luts_dirty
+        self.slots_dirty || self.luts_dirty || self.trigger_dirty
+    }
+
+    pub(crate) fn set_trigger(&mut self, shortcut: FnShortcut) {
+        self.prefs.fn_shortcut = shortcut;
+        self.trigger_dirty = self
+            .card_version
+            .layout
+            .as_ref()
+            .is_none_or(|layout| layout.trigger != shortcut.wire_id());
     }
 
     /// Only transfer library fields. Navigation and appearance can change during a read.
@@ -935,6 +872,7 @@ impl StudioState {
         self.selected_slot_idx = other.selected_slot_idx;
         self.selected_lut_idx = other.selected_lut_idx;
         self.slots_dirty = other.slots_dirty;
+        self.trigger_dirty = other.trigger_dirty;
         self.luts_dirty = other.luts_dirty;
         self.prefs = CameraPrefs {
             backup_before_sync: self.prefs.backup_before_sync,
@@ -960,10 +898,14 @@ impl StudioState {
             return Ok(false);
         }
         let layout = version.layout.as_ref().unwrap();
+        let trigger = FnShortcut::from_wire(layout.trigger).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "无法识别机身唤起按键配置")
+        })?;
         let films: HashMap<_, _> = builtins
             .iter()
-            .zip(&self.film_presets)
-            .map(|(r, p)| (r.id, p.id))
+            .take(library::SLOT_COUNT)
+            .enumerate()
+            .map(|(index, r)| (r.id, index))
             .collect();
         let quick: HashMap<_, _> = layout
             .quick
@@ -974,9 +916,10 @@ impl StudioState {
         let available: HashSet<_> = items.iter().map(|r| (r.id, r.film)).collect();
         if quick.len() != layout.quick.len()
             || items.iter().any(|r| r.film && !films.contains_key(&r.id))
-            || layout.films.iter().any(|s| {
-                s.id != 0 && (!films.contains_key(&s.id) || !available.contains(&(s.id, true)))
-            })
+            || layout
+                .films
+                .iter()
+                .any(|s| !films.contains_key(&s.id) || !available.contains(&(s.id, true)))
             || quick.keys().any(|id| !available.contains(&(*id, false)))
         {
             return Err(io::Error::new(
@@ -985,10 +928,9 @@ impl StudioState {
             ));
         }
         for (slot, s) in self.slots.iter_mut().zip(&layout.films) {
-            slot.film_id = films.get(&s.id).copied();
+            slot.preset_index = films[&s.id];
             slot.params = s.params;
             slot.modified = s.modified;
-            slot.favorite = s.favorite;
         }
         self.import_card_luts(items);
         let mut order = HashMap::new();
@@ -1002,23 +944,20 @@ impl StudioState {
         }
         self.luts
             .sort_by_key(|e| order.get(&e.id).copied().unwrap_or(usize::MAX));
-        self.selected_slot_idx = if (1..=12).contains(&layout.active) {
+        self.selected_slot_idx = if (1..library::FIRST_QUICK).contains(&layout.active) {
             layout.active as usize - 1
         } else {
             0
         };
         self.selected_lut_idx = (layout.active as usize)
-            .saturating_sub(13)
+            .saturating_sub(library::FIRST_QUICK as usize)
             .min(self.luts.len().saturating_sub(1));
         self.prefs.osd_language = if layout.language == 1 {
             OsdLanguage::English
         } else {
             OsdLanguage::Chinese
         };
-        self.prefs.fn_shortcut = FnShortcut::ALL
-            .get(layout.trigger as usize)
-            .copied()
-            .unwrap_or(FnShortcut::ClickFn4);
+        self.prefs.fn_shortcut = trigger;
         self.prefs.auto_apply_last = layout.auto_apply;
         self.prefs.half_shutter_exit = layout.half_exit;
         self.accept_sync(root, layout.clone(), version);
@@ -1052,7 +991,18 @@ impl StudioState {
         reload: Option<&CardVersion>,
     ) -> io::Result<Result<SyncPlan, CardVersion>> {
         let version = CardVersion::read(root)?;
-        if self.has_edits() && version.layout.is_some() && reload != Some(&version) {
+        // A shortcut chosen before the first connection can be applied on top
+        // of the actual camera slots. Once loaded, retain normal conflict checks.
+        if self.trigger_dirty
+            && !self.slots_dirty
+            && !self.luts_dirty
+            && self.card_root.is_none()
+            && reload.is_none()
+        {
+            let shortcut = self.prefs.fn_shortcut;
+            self.apply_card(root, version.clone())?;
+            self.set_trigger(shortcut);
+        } else if self.has_edits() && version.layout.is_some() && reload != Some(&version) {
             if self.card_version != version {
                 return Ok(Err(version));
             }
@@ -1062,15 +1012,16 @@ impl StudioState {
         let (items, mut layout) = self.card_contents();
         layout.revision = version.layout.as_ref().map_or(0, |l| l.revision);
         Ok(Ok(SyncPlan {
-            items,
+            items: std::sync::Arc::new(items),
             layout,
             version,
         }))
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct SyncPlan {
-    pub items: Vec<Resource>,
+    pub items: std::sync::Arc<Vec<Resource>>,
     pub layout: Layout,
     pub version: CardVersion,
 }
@@ -1087,23 +1038,65 @@ pub(crate) struct UsbCommit {
     pub firmware: io::Result<()>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WriteProgress {
+    Library(library::LibraryProgress, usize),
+    Firmware,
+}
+
 impl SyncPlan {
+    /// Invalidate confirmations for the previous choice without copying LUTs.
+    pub(crate) fn update_trigger(self: &mut std::sync::Arc<Self>, shortcut: FnShortcut) {
+        std::sync::Arc::make_mut(self).layout.trigger = shortcut.wire_id();
+    }
+
     /// Publish the loader only after the exact library preview is committed.
     /// Keep that revision for retries even if the final firmware write fails.
+    #[cfg(test)]
     pub(crate) fn commit(
         &self,
         root: &Path,
         firmware: Option<FirmwareWrite>,
         verify: impl Fn() -> io::Result<()>,
     ) -> io::Result<UsbCommit> {
+        self.commit_reporting(root, firmware, verify, |_| {})
+    }
+
+    pub(crate) fn commit_reporting(
+        &self,
+        root: &Path,
+        firmware: Option<FirmwareWrite>,
+        verify: impl Fn() -> io::Result<()>,
+        mut report: impl FnMut(WriteProgress),
+    ) -> io::Result<UsbCommit> {
+        verify()?;
+        prismanta_flash::install::LoaderImage::check_library_target(
+            root,
+            firmware.as_ref().map(|job| job.image.as_ref()),
+        )?;
         let mut layout = self.layout.clone();
-        layout.revision =
-            library::save_verified(root, &self.items, &layout, &self.version, &verify)?;
+        let total = self.items.len();
+        layout.revision = library::save_verified_with_progress(
+            root,
+            &self.items,
+            &layout,
+            &self.version,
+            &verify,
+            |progress| {
+                use library::LibraryProgress::{Verifying, Writing};
+                let (Writing(n) | Verifying(n)) = progress;
+                if n == total || n % (total / 80).max(1) == 0 {
+                    report(WriteProgress::Library(progress, total));
+                }
+            },
+        )?;
         let version = CardVersion::saved(&self.items, layout.clone());
         let firmware = match firmware {
-            Some(job) => job
-                .image
-                .install_verified(root, &job.cfg, job.backup, verify),
+            Some(job) => {
+                report(WriteProgress::Firmware);
+                job.image
+                    .install_verified(root, &job.cfg, job.backup, verify)
+            }
             None => Ok(()),
         };
         Ok(UsbCommit {
@@ -1135,6 +1128,104 @@ mod tests {
     use super::*;
 
     #[test]
+    fn full_shelf_ignores_incomplete_desktop_order() {
+        let mut state = StudioState::new();
+        let (_, layout) = state.card_contents();
+        let defaults = Layout::initial(&library::builtin_resources());
+        assert_eq!(layout.films, defaults.films);
+        let mut order: Vec<_> = state
+            .film_presets
+            .iter()
+            .map(|p| SavedSlot {
+                film_id: p.id.to_string(),
+                strength: 100.,
+                wb_warm: 0.,
+                wb_tint: 0.,
+                contrast: -6.,
+                grain: 0,
+                modified: true,
+            })
+            .collect();
+        state.restore_slots(&order[..12]);
+        assert_eq!(state.card_contents().1.films, defaults.films);
+        order[0] = order[1].clone();
+        state.restore_slots(&order);
+        assert_eq!(state.card_contents().1.films, defaults.films);
+        order[0].film_id = state.film_presets[0].id.to_string();
+        state.restore_slots(&order);
+        assert_eq!(state.slots[0].params.contrast, -6.);
+        assert!(state.slots[0].modified);
+    }
+
+    #[test]
+    fn last_minute_wizard_trigger_change() -> io::Result<()> {
+        use prismanta_flash::{CFG_FILENAME, install::LoaderImage};
+        use std::{fs, sync::Arc};
+        let root = std::env::current_exe()?
+            .with_file_name(format!("studio-trigger-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let cfg = root.join(CFG_FILENAME);
+        fs::write(&cfg, "custom=keep\n")?;
+        let mut state = StudioState::new();
+        state.luts_dirty = true;
+        let mut plan = state.prepare_usb(&root, None)?.ok().unwrap();
+        assert_eq!(plan.layout.trigger, FnShortcut::default().wire_id());
+        Arc::make_mut(&mut plan.items).truncate(21);
+        plan.layout.quick.clear();
+        let mut plan = Arc::new(plan);
+        let old_confirmation = plan.clone();
+        let trigger = FnShortcut {
+            key: TriggerKey::Fn3,
+            hold: true,
+        };
+        state.set_trigger(trigger);
+        plan.update_trigger(trigger);
+        assert!(!Arc::ptr_eq(&plan, &old_confirmation));
+        assert!(Arc::ptr_eq(&plan.items, &old_confirmation.items));
+        assert_eq!(
+            old_confirmation.layout.trigger,
+            FnShortcut::default().wire_id()
+        );
+        let src = root.join("source.bin");
+        fs::write(&src, b"G100test\0PRISM:PMS2\0")?;
+        let job = FirmwareWrite {
+            image: Arc::new(LoaderImage::read(&src)?),
+            cfg: state.camera_cfg().to_cfg_text(),
+            backup: false,
+        };
+        let mut progress = Vec::new();
+        plan.commit_reporting(&root, Some(job), || Ok(()), |p| progress.push(p))?
+            .firmware?;
+        use library::LibraryProgress::{Verifying, Writing};
+        let expected = (1..=21)
+            .map(Writing)
+            .chain((0..=21).map(Verifying))
+            .map(|p| WriteProgress::Library(p, 21))
+            .chain([WriteProgress::Firmware]);
+        assert_eq!(progress, expected.collect::<Vec<_>>());
+        let text = fs::read_to_string(&cfg)?;
+        assert!(text.contains("trigger=fn3_hold\n") && text.contains("custom=keep"));
+        assert_eq!(text.matches("trigger").count(), 1);
+        let saved = Layout::read(&root)?.unwrap();
+        assert_eq!(saved.trigger, 10);
+        // An explicit pre-connection choice must leave the camera library intact.
+        let mut desktop = StudioState::new();
+        desktop.set_trigger(FnShortcut::from_wire(5).unwrap());
+        let edit = desktop.prepare_usb(&root, None)?.ok().unwrap();
+        assert_eq!(edit.layout.trigger, 5);
+        assert_eq!(edit.layout.films, saved.films);
+        // A camera-side edit wins over the older boot file and invalidates our plan.
+        let mut camera = saved;
+        camera.trigger = 11;
+        library::save(&root, &plan.items, &camera)?;
+        assert!(desktop.prepare_usb(&root, None)?.is_err());
+        let mut reopened = StudioState::new();
+        reopened.read_card(&root)?;
+        assert_eq!(reopened.prefs.fn_shortcut.wire_id(), 11);
+        fs::remove_dir_all(root)
+    }
+
+    #[test]
     fn resource_sync_and_conflicts_do_not_publish_firmware() -> io::Result<()> {
         use prismanta_flash::{CFG_FILENAME, LOADER_FILENAME, install::LoaderImage};
         use std::{fs, sync::Arc};
@@ -1142,11 +1233,11 @@ mod tests {
             .with_file_name(format!("studio-install-{}", std::process::id()));
         fs::create_dir(&root)?;
         let src = root.join("source.bin");
-        fs::write(&src, b"G100test")?;
+        fs::write(&src, b"G100test\0PRISM:PMS2\0")?;
         let image = Arc::new(LoaderImage::read(&src)?);
         let mut state = StudioState::new();
         let mut plan = state.prepare_usb(&root, None)?.ok().unwrap();
-        plan.items.truncate(21);
+        Arc::make_mut(&mut plan.items).truncate(21);
         plan.layout.quick.clear();
         let loader = root.join(LOADER_FILENAME);
         let cfg = root.join(CFG_FILENAME);
@@ -1157,6 +1248,10 @@ mod tests {
                 backup: true,
             })
         };
+        fs::write(&loader, b"G100test")?;
+        assert!(plan.commit(&root, None, || Ok(())).is_err());
+        assert!(!root.join("PRISM").exists());
+        fs::remove_file(&loader)?;
         let saved = plan.commit(&root, None, || Ok(()))?;
         saved.firmware?;
         assert!(!loader.exists() && !cfg.exists());
@@ -1166,7 +1261,7 @@ mod tests {
         plan.layout = saved.layout;
         let saved = plan.commit(&root, install(), || Ok(()))?;
         saved.firmware?;
-        assert_eq!(fs::read(loader)?, b"G100test");
+        assert_eq!(fs::read(loader)?, b"G100test\0PRISM:PMS2\0");
         assert_eq!(fs::read(cfg)?, b"lang=0\n");
         assert_eq!(CardVersion::read(&root)?, saved.version);
         fs::remove_dir_all(root)
@@ -1194,7 +1289,7 @@ mod tests {
         camera.revision = library::save(&root, items, &camera).unwrap();
         let conflict = desktop.prepare_usb(&root, None).unwrap().err().unwrap();
         assert!(desktop.has_edits());
-        assert!(desktop.slots[9].film_id.is_some());
+        assert_eq!(desktop.slots[9].preset_index, library::FILM_ORDER[0]);
         camera.films[0].params.strength = 42.;
         camera.revision = library::save(&root, items, &camera).unwrap();
         let newer = desktop
@@ -1224,10 +1319,9 @@ mod tests {
         assert_eq!(state.save_card(&root).unwrap(), 347);
         let mut l = Layout::read(&root).unwrap().unwrap();
         let items = library::load_resources(&root).unwrap();
-        l.films[11] = l.films[0];
+        l.films.swap(11, 0);
         l.films[11].params.wb_warm = 9.;
-        l.films[11].favorite = true;
-        l.films[1] = Slot::default();
+        l.films[11].modified = true;
         l.quick.reverse();
         l.quick[0].params.strength = 43.;
         l.active = 12;
@@ -1240,9 +1334,9 @@ mod tests {
         state.save_card(&root).unwrap();
         let updated = Layout::read(&root).unwrap().unwrap();
         assert_eq!(updated.active, 2);
-        assert!(updated.films[1].favorite);
+        assert!(updated.films[1].modified);
         assert_eq!(updated.films[1].params.wb_warm, 9.);
-        assert_eq!(updated.films[11].id, 0);
+        assert_eq!(updated.films[11], l.films[10]);
         assert_eq!(updated.quick[2].id, l.quick[0].id);
         let (saved, layout) = state.card_snapshot(&root);
         library::verify_saved(&root, &saved, &layout, updated.revision).unwrap();
@@ -1257,7 +1351,13 @@ mod tests {
         let mut state = StudioState::new();
         state.slots[2].params.contrast = -8.;
         state.slots[2].modified = true;
-        let films = |state: &StudioState| state.slots.iter().map(|s| s.film_id).collect::<Vec<_>>();
+        let films = |state: &StudioState| {
+            state
+                .slots
+                .iter()
+                .map(|s| s.preset_index)
+                .collect::<Vec<_>>()
+        };
         let before = films(&state);
         assert!(state.move_slot(2, 0));
         assert_eq!(&films(&state)[..3], &[before[2], before[0], before[1]]);
@@ -1268,7 +1368,7 @@ mod tests {
         assert_eq!(films(&state), before);
         assert!(state.move_slot(2, 11));
         let mut expected = before;
-        expected.swap(2, 11);
+        expected[2..=11].rotate_left(1);
         assert_eq!(films(&state), expected);
         assert_eq!(state.selected_slot().number, 12);
         assert_eq!(state.selected_slot().params.contrast, -8.);
@@ -1280,7 +1380,7 @@ mod tests {
                 .all(|(i, s)| s.number == i + 1)
         );
         state.slots_dirty = false;
-        for (from, to) in [(2, 0), (11, 11), (12, 1), (0, 12)] {
+        for (from, to) in [(11, 11), (library::SLOT_COUNT, 1), (0, library::SLOT_COUNT)] {
             assert!(!state.move_slot(from, to));
         }
         assert!(!state.slots_dirty);

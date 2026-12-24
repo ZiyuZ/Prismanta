@@ -33,14 +33,12 @@ Measured from the LUMIX G100D V1.5 RAM layout baseline:
 
 ## 3. Simulator C ABI Contract
 
-The camera UI/color core compiles into a host shared library (`prismanta_sim.dll` / `g100d_v9_sim.dll`) exposing a minimal C ABI rendered into a `960x640` RGBA framebuffer:
+The camera UI and colour core compile into `prismanta_sim.dll`. The host loads the full `prismanta_sim_*` interface at startup. The framebuffer is 960 × 640 pixels.
 
-- `init(lut_pack_path)`
-- `open()` / `is_open()`
-- `set_lang(lang_id)`
-- `key(key_code)`
-- `touch(x, y, phase)`
-- `render(dt_ms, rgba_out_ptr)`
+- `init_pack`, `card`, `idle` and `select` manage the preview and SD card data.
+- `open`, `is_open`, `set_lang`, `key` and `touch` drive the shared tabbed menu.
+- `lut_active`, `set_hud_demo` and `set_bg_rgb` control the viewfinder.
+- `render`, `ready` and `lcd` render the preview, startup notice and timed LCD frames.
 
 `crates/prismanta-sim` wraps this C ABI via `libloading`, and `crates/prismanta-studio` blits the RGBA buffer directly onto a GPUI Canvas/texture.
 

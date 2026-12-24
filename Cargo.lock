@@ -5602,6 +5602,7 @@ name = "prismanta-flash"
 version = "0.1.0"
 dependencies = [
  "nusb",
+ "sha2",
  "windows-sys 0.61.2",
 ]
 
@@ -5620,6 +5621,7 @@ dependencies = [
  "libloading",
  "prismanta-lut",
  "resvg",
+ "swash",
 ]
 
 [[package]]

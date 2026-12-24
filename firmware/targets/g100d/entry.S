@@ -132,3 +132,10 @@ orig_key_scan:
     .word 0x04D20AE9
 orig_touch_dispatch:
     .word 0x04E8C105
+
+    /* Keep the existing warm-restart entry points fixed. Both still builders
+     * use the same ABI, including the original return address. */
+    .thumb_func
+    .global prismanta_jpeg_tramp
+prismanta_jpeg_tramp:
+    b.w prismanta_jpeg_select

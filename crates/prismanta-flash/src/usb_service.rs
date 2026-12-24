@@ -183,6 +183,13 @@ impl RamStatus {
     }
 }
 
+/// Transient UI feedback. Sent data is not proof of installation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivationProgress {
+    Writing { done: usize, total: usize },
+    Verifying,
+}
+
 /// Outcome of a single safe RAM activation session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RamStepResult {
@@ -658,6 +665,22 @@ impl UsbService {
         budget: usize,
         write_delay: Duration,
     ) -> Result<RamStepResult, FlashError> {
+        self.activate_with_progress(budget, write_delay, &mut |_| {})
+    }
+
+    pub fn activate_ram_session_with_progress(
+        &self,
+        mut report: impl FnMut(ActivationProgress),
+    ) -> Result<RamStepResult, FlashError> {
+        self.activate_with_progress(SESSION_COMMAND_BUDGET, DEFAULT_WRITE_DELAY, &mut report)
+    }
+
+    fn activate_with_progress(
+        &self,
+        budget: usize,
+        write_delay: Duration,
+        report: &mut dyn FnMut(ActivationProgress),
+    ) -> Result<RamStepResult, FlashError> {
         let plan = RamPlan::g100d_v1_5()?;
         let (status, _cblk) = self.inspect_with_plan(&plan)?;
         let total = status.total_halfwords;
@@ -678,6 +701,7 @@ impl UsbService {
                     "服务会话命令预算不足，未写入挂载钩子。".to_string(),
                 ));
             }
+            report(ActivationProgress::Verifying);
             return self.write_hook_and_verify(&plan, total, write_delay);
         }
 
@@ -687,7 +711,7 @@ impl UsbService {
                 "服务会话命令预算不足，未写入任何字节。".to_string(),
             ));
         }
-        self.write_stage1_batch(&plan, &status, batch_len, write_delay)
+        self.write_stage1_batch(&plan, &status, batch_len, write_delay, report)
     }
 
     fn write_stage1_batch(
@@ -696,6 +720,7 @@ impl UsbService {
         status: &RamStatus,
         batch_len: usize,
         write_delay: Duration,
+        report: &mut dyn FnMut(ActivationProgress),
     ) -> Result<RamStepResult, FlashError> {
         let total = status.total_halfwords;
         let mut written = 0usize;
@@ -711,7 +736,13 @@ impl UsbService {
                 }
             };
             match result {
-                Ok(count) => written += count,
+                Ok(count) => {
+                    written += count;
+                    report(ActivationProgress::Writing {
+                        done: status.done_halfwords + written,
+                        total,
+                    });
+                }
                 Err(err) => {
                     if written == 0 {
                         return Err(err);
@@ -724,6 +755,7 @@ impl UsbService {
             }
         }
 
+        report(ActivationProgress::Verifying);
         let post_cblk = match self.read_block(CAVE_BLK) {
             Ok(blk) => blk,
             Err(err) => return Ok(status.interrupted(written, err)),

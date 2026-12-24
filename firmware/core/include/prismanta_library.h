@@ -4,7 +4,7 @@
 
 /* Mirrors prismanta-lut/src/library.rs. All reads are relative to PRISM/. */
 #define PM_LIB_ITEMS 4096u
-#define PM_FILM_SLOTS 12u
+#define PM_FILM_SLOTS 21u
 #define PM_INDEX_BYTES (12u + 28u * PM_LIB_ITEMS)
 #define PM_LAYOUT_BYTES (24u + 12u * (PM_FILM_SLOTS + PM_LIB_ITEMS))
 #define PM_RESOURCE_BYTES (PRISMANTA_NLUT_HEADER_LEN + PRISMANTA_NLUT_REC_SIZE)

@@ -18,18 +18,22 @@ pub fn render_home_view(
 ) -> impl IntoElement {
     let p = StudioPalette::for_mode(cx.theme().mode.is_dark());
     let lang = studio.state.lang;
-    let connected = studio.state.sd_card.is_some();
-    let used_slots = studio.state.used_slot_count();
+    let usb = studio.card_firmware.is_some() || studio.storage.volume().is_some();
+    let connected = usb || (studio.state.sd_card.is_some() && studio.auto_volume.is_none());
+    let used_slots = studio.state.slots.len();
     let synced_luts = studio.state.synced_lut_count();
     let total_luts = studio.state.luts.len();
     let hero_image = studio.g100d_hero.clone();
+    let versions = super::firmware::version_label(
+        lang,
+        studio.local_firmware.as_deref(),
+        studio.card_firmware.as_ref(),
+    );
 
-    let mut slot_tiles = Vec::with_capacity(12);
-    for idx in 0..12 {
-        let slot = &studio.state.slots[idx];
-        let film = slot.film_id.and_then(|id| studio.state.find_film(id));
+    let mut slot_tiles = Vec::with_capacity(studio.state.slots.len());
+    for (idx, slot) in studio.state.slots.iter().enumerate() {
+        let film = &studio.state.film_presets[slot.preset_index];
         let number = slot.number;
-        let is_filled = film.is_some();
 
         slot_tiles.push(
             v_flex()
@@ -41,16 +45,9 @@ pub fn render_home_view(
                 .border_1()
                 .cursor_pointer()
                 .gap(px(5.0))
-                .when(is_filled, |el| {
-                    el.bg(p.surface_2)
-                        .border_color(p.border_hi)
-                        .hover(move |s| s.border_color(p.accent))
-                })
-                .when(!is_filled, |el| {
-                    el.bg(p.bg)
-                        .border_color(p.border)
-                        .hover(move |s| s.border_color(p.border_hi))
-                })
+                .bg(p.surface_2)
+                .border_color(p.border_hi)
+                .hover(move |s| s.border_color(p.accent))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.select_slot(idx, window, cx);
                     this.navigate_to(StudioScreen::Films, cx);
@@ -64,17 +61,11 @@ pub fn render_home_view(
                         .child(
                             div()
                                 .text_size(px(13.))
-                                .font_weight(if is_filled {
-                                    FontWeight::MEDIUM
-                                } else {
-                                    FontWeight::NORMAL
-                                })
-                                .text_color(if is_filled { p.muted } else { p.dim })
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.muted)
                                 .child(format!("{:02}", number)),
                         )
-                        .when_some(film, |el, f| {
-                            el.child(super::films::film_canister_icon(f, 29.0))
-                        })
+                        .child(super::films::film_canister_icon(film, 29.0))
                         .when(slot.modified, |el| {
                             el.child(div().size(px(5.0)).rounded_full().bg(p.accent))
                         }),
@@ -84,14 +75,10 @@ pub fn render_home_view(
                         .w_full()
                         .min_w_0()
                         .text_size(px(13.))
-                        .font_weight(if is_filled {
-                            FontWeight::MEDIUM
-                        } else {
-                            FontWeight::NORMAL
-                        })
-                        .text_color(if is_filled { p.fg } else { p.dim })
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.fg)
                         .truncate()
-                        .child(film.map_or("", |f| f.name)),
+                        .child(film.name),
                 ),
         );
     }
@@ -100,11 +87,12 @@ pub fn render_home_view(
         OsdLanguage::Chinese => "简体中文",
         OsdLanguage::English => "English",
     };
-    let shortcut_label = studio.state.prefs.fn_shortcut.label(lang);
+    let shortcut_label = crate::state::shortcut_label(studio.state.prefs.fn_shortcut, lang);
     let sd_badge_text = match &studio.state.sd_card {
-        Some(card) => format!("● {}", card.label),
-        None if studio.sd_scan.is_some() => t(lang, "正在扫描…", "Scanning…").to_string(),
-        None => t(lang, "未选择存储位置", "No storage selected").to_string(),
+        _ if usb => t(lang, "USB 存储", "USB storage").to_string(),
+        Some(card) if connected => format!("● {}", card.label),
+        _ if studio.sd_scan.is_some() => t(lang, "正在扫描…", "Scanning…").to_string(),
+        _ => t(lang, "未选择存储位置", "No storage selected").to_string(),
     };
     let feedback_banner = render_sync_feedback_banner(studio, cx);
 
@@ -197,6 +185,14 @@ pub fn render_home_view(
                                                         .child(sd_badge_text),
                                                 ),
                                         )
+                                        .when(!versions.is_empty(), |el| {
+                                            el.child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(p.muted)
+                                                    .child(format!("Prismanta  ·  {versions}")),
+                                            )
+                                        })
                                         .child(
                                             div()
                                                 .w_full()
@@ -205,7 +201,7 @@ pub fn render_home_view(
                                                 .grid_cols(4)
                                                 .gap_2()
                                                 .child(telemetry_box(
-                                                    t(lang, "固件版本", "Firmware"),
+                                                    t(lang, "原厂固件", "Stock firmware"),
                                                     studio.state.firmware_version.to_string(),
                                                     p,
                                                 ))
@@ -215,8 +211,8 @@ pub fn render_home_view(
                                                     p,
                                                 ))
                                                 .child(telemetry_box(
-                                                    t(lang, "胶片槽位", "Film Slots"),
-                                                    format!("{used_slots} / 12"),
+                                                    t(lang, "胶片模拟", "Films"),
+                                                    used_slots.to_string(),
                                                     p,
                                                 ))
                                                 .child(telemetry_box(
@@ -225,29 +221,32 @@ pub fn render_home_view(
                                                     p,
                                                 )),
                                         )
-                                        .when_some(studio.state.sd_card.as_ref(), |el, card| {
-                                            el.child(
-                                                h_flex()
-                                                    .items_center()
-                                                    .flex_wrap()
-                                                    .gap_2()
-                                                    .child(sd_file_pill(
-                                                        "G100DLDR.BIN",
-                                                        card.has_loader,
-                                                        p,
-                                                    ))
-                                                    .child(sd_file_pill(
-                                                        t(lang, "资源库", "Library"),
-                                                        card.has_luts,
-                                                        p,
-                                                    ))
-                                                    .child(sd_file_pill(
-                                                        t(lang, "槽位", "Slots"),
-                                                        card.has_cfg,
-                                                        p,
-                                                    )),
-                                            )
-                                        })
+                                        .when_some(
+                                            studio.state.sd_card.as_ref().filter(|_| connected),
+                                            |el, card| {
+                                                el.child(
+                                                    h_flex()
+                                                        .items_center()
+                                                        .flex_wrap()
+                                                        .gap_2()
+                                                        .child(sd_file_pill(
+                                                            "G100DLDR.BIN",
+                                                            card.has_loader,
+                                                            p,
+                                                        ))
+                                                        .child(sd_file_pill(
+                                                            t(lang, "资源库", "Library"),
+                                                            card.has_luts,
+                                                            p,
+                                                        ))
+                                                        .child(sd_file_pill(
+                                                            t(lang, "槽位", "Slots"),
+                                                            card.has_cfg,
+                                                            p,
+                                                        )),
+                                                )
+                                            },
+                                        )
                                         .child(
                                             h_flex()
                                                 .items_center()
@@ -317,7 +316,7 @@ pub fn render_home_view(
                                                         .text_sm()
                                                         .font_weight(FontWeight::SEMIBOLD)
                                                         .text_color(p.fg)
-                                                        .child(t(lang, "胶片槽位", "Film Slots")),
+                                                        .child(t(lang, "胶片顺序", "Film order")),
                                                 )
                                                 .child(
                                                     Button::new("home-edit-all-slots")
@@ -470,7 +469,7 @@ fn sd_file_pill(name: &'static str, present: bool, p: StudioPalette) -> impl Int
 
 fn quick_info_row(
     label: &'static str,
-    value: &'static str,
+    value: impl IntoElement,
     val_color: Rgba,
     p: StudioPalette,
 ) -> impl IntoElement {

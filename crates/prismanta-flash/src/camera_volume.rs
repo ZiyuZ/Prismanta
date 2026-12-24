@@ -1,6 +1,9 @@
 //! Match an OS-mounted camera volume. No vendor protocol or raw disk writes.
 use std::{io, path::PathBuf};
 
+#[cfg(windows)]
+mod eject;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CameraVolume {
     pub root: PathBuf,
@@ -28,6 +31,17 @@ impl CameraVolume {
     /// Compare the original selection with a new enumeration, including the volume serial.
     pub fn verify_writable(&self) -> io::Result<()> {
         self.verify_against(detect()?.as_ref())
+    }
+
+    /// Ask Windows to safely remove this camera after all file handles are closed.
+    /// Call from a worker. Windows may veto removal while a file is still open.
+    pub fn eject(&self) -> io::Result<()> {
+        #[cfg(windows)]
+        {
+            eject::safely_remove(self)
+        }
+        #[cfg(not(windows))]
+        Err(io::ErrorKind::Unsupported.into())
     }
 
     fn verify_against(&self, current: Option<&Self>) -> io::Result<()> {

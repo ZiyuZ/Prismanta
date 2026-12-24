@@ -7,14 +7,15 @@ Platform adaptation layer for Panasonic DC-G100D (MC3231, fw V1.5) implementing 
 - `g100d_hal.h` / `g100d_hal.c` — Target HAL adapter static library (`prismanta_g100d`):
   - `g100d_lut3d_pack()` — Pure-integer `9×9×9` YCbCr6 (`2,187 B`) to ISP hardware node (`1,458 × u16` / `2,916 B`) packer across the 8 parity sub-lattices and 8 core/face/edge/corner groups.
   - `g100d_translate_keys()` maps the known directional and button masks. Half-shutter identification remains provisional.
-  - `PRISM/INDEX.PMI` holds the catalog. The runtime reads individual `PRISM/<ID>.LUT` files on demand and caches up to five tables. `PRISM/USER0.DAT` and `USER1.DAT` alternate when saving the 12 film slots, quick LUTs, tuning and camera preferences. The latest valid revision takes precedence over `PRISM.CFG`.
+  - `PRISM/INDEX.PMI` holds the catalog. The runtime reads individual `PRISM/<ID>.LUT` files on demand and caches up to five tables. `PRISM/USER0.DAT` and `USER1.DAT` alternate when saving the 21 film slots, quick LUTs, tuning and camera preferences. The latest valid revision takes precedence over `PRISM.CFG`. The layout format is PMS2.
   - `g100d_verify_original_words()` — Pre-patch live RAM instruction word verifier required before installing any hook.
   - `g100d_target_hal()` — Static `prismanta_hal_t` table ready to bind to `prismanta_app_init()` (zero `.bss`/`.data` footprint).
 
 - `g100d_events.c` queues key transitions and touch samples. The UI task consumes them in order. When the queue overflows or the display disappears, stock controls take precedence.
-- `g100d_input.c` handles trigger timing, short and long SET, touch scaling and the shared dial. Hold SET and turn for tabs or categories. Turn alone to navigate the focused level. Independent physical dials still need verification.
+- `g100d_input.c` handles trigger timing, short and long SET, touch scaling and the shared dial. The menu opens directly on the last panel. Turn to browse, hold SET and turn to switch tabs, or press Back to close. Independent physical dials still need verification.
 - `g100d_lcd.c` converts premultiplied RGBA to 0xRRGGBBAA words on a 960 × 640 plane with a stride of 1024 words. Each 12-row pass reuses the library's SD scratch space on the same task. The worker checks surface ownership between passes and restores the stock layer on exit.
-- `g100d_main.c` starts the UI task and stages the selected color table. Strength, white balance and contrast are baked into 729 nodes. Spatial grain is preview-only.
+- `g100d_main.c` stages one film or quick LUT at a time. Strength, white balance and contrast are baked into 729 nodes.
+- Still JPEG grain uses the native MC3231 per-photo effect selector. Both caller sites must match before enabling grain. Existing effects, recording, an open menu, inactive grading and expired input heartbeat leave the stock request untouched. Studio and the simulator approximate grain. Live view, RAW and video do not receive it. Physical JPEG encoding and saving still require camera verification.
 - After the LCD manager becomes available, the UI task checks the V1.5 swap call before enabling menu input. While the menu is open the display callback keeps the current surface index. The worker renews the hold every iteration, paints only on changes and restores the stock surface before releasing the hold. Display loss, invalid indices and a stalled worker allow stock swaps. This path still needs a camera test.
 - `just sim-test` checks clipping, pixel order, alpha, row padding, screen changes and input timing under ASan and UBSan. On Windows without a native GCC or Clang toolchain the recipe uses GCC in the default WSL distribution.
 

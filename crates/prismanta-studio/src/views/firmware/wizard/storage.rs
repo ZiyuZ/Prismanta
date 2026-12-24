@@ -3,7 +3,7 @@ use crate::{
     PrismantaStudio,
     i18n::{UiLang, t},
     palette::StudioPalette,
-    state::{FirmwareWrite, StudioScreen, SyncPlan},
+    state::{FirmwareWrite, StudioScreen, SyncPlan, WriteProgress},
 };
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, IconName, Sizable,
@@ -13,8 +13,11 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use prismanta_flash::camera_volume::{self, CameraVolume};
-use prismanta_flash::{LOADER_FILENAME, install::LoaderImage, usb_watch::ProgressState};
-use prismanta_lut::library::CardVersion;
+use prismanta_flash::{
+    install::{CardFirmware, LoaderImage},
+    usb_watch::ProgressState,
+};
+use prismanta_lut::library::{CardVersion, LibraryProgress};
 use std::{io, sync::Arc, time::Duration};
 
 fn battery() -> Div {
@@ -137,13 +140,19 @@ pub(crate) enum StoragePhase<V = CameraVolume> {
     Failed(Option<V>),
     Ready(V, Arc<SyncPlan>),
     Conflict(V, Box<CardVersion>),
-    Writing(V),
+    Writing(V, WriteProgress),
     Done(V),
+    Ejecting,
+    EjectBlocked(V),
+    Ejected,
+    Restart,
     Fn4,
     Connection,
     Progress,
     #[cfg(feature = "snapshots")]
     Preview(bool),
+    #[cfg(feature = "snapshots")]
+    PreviewWrite(WriteProgress),
 }
 
 impl<V> StoragePhase<V> {
@@ -154,28 +163,27 @@ impl<V> StoragePhase<V> {
     fn step(&self) -> usize {
         match self {
             Self::Idle | Self::Waiting | Self::Failed(None) => 0,
-            Self::Ready(..) | Self::Writing(_) | Self::Conflict(..) | Self::Failed(Some(_)) => 1,
-            Self::Done(_) => 2,
-            Self::Fn4 => 3,
-            Self::Connection => 4,
-            Self::Progress => 5,
+            Self::Ready(..)
+            | Self::Writing(..)
+            | Self::Conflict(..)
+            | Self::Failed(Some(_))
+            | Self::Done(_)
+            | Self::Ejecting
+            | Self::EjectBlocked(_) => 1,
+            Self::Fn4 | Self::Ejected | Self::Restart => 2,
+            Self::Connection => 3,
+            Self::Progress => 4,
             #[cfg(feature = "snapshots")]
-            Self::Preview(done) => {
-                if *done {
-                    2
-                } else {
-                    1
-                }
-            }
+            Self::Preview(_) | Self::PreviewWrite(_) => 1,
         }
     }
 
-    fn ready_size(&self, loader: Option<&LoaderImage>) -> Option<usize> {
+    fn has_loader(&self, loader: Option<&LoaderImage>) -> bool {
         #[cfg(feature = "snapshots")]
         if matches!(self, Self::Preview(false)) {
-            return Some(67928);
+            return true;
         }
-        loader.map(LoaderImage::size)
+        loader.is_some()
     }
 
     fn ready(&self) -> bool {
@@ -189,24 +197,67 @@ impl<V> StoragePhase<V> {
 
     pub(crate) fn volume(&self) -> Option<&V> {
         match self {
-            Self::Idle | Self::Waiting | Self::Fn4 | Self::Connection | Self::Progress => None,
+            Self::Idle
+            | Self::Waiting
+            | Self::Ejecting
+            | Self::Ejected
+            | Self::Restart
+            | Self::Fn4
+            | Self::Connection
+            | Self::Progress => None,
             #[cfg(feature = "snapshots")]
-            Self::Preview(_) => None,
+            Self::Preview(_) | Self::PreviewWrite(_) => None,
             Self::Failed(v) => v.as_ref(),
-            Self::Ready(v, _) | Self::Conflict(v, _) | Self::Writing(v) | Self::Done(v) => Some(v),
+            Self::Ready(v, _)
+            | Self::Conflict(v, _)
+            | Self::Writing(v, _)
+            | Self::Done(v)
+            | Self::EjectBlocked(v) => Some(v),
         }
     }
 
-    /// A failed write remains visible until a new scan. All confirmations
-    /// and completion screens expire as soon as the device disappears.
-    fn disconnect(&mut self, installing: bool) -> bool {
+    fn after_write(
+        volume: V,
+        installing: bool,
+        result: io::Result<()>,
+    ) -> (Self, Option<io::Error>) {
+        match result {
+            Err(error) => (Self::Failed(Some(volume)), Some(error)),
+            Ok(()) if installing => (Self::Ejecting, None),
+            Ok(()) => (Self::Done(volume), None),
+        }
+    }
+
+    fn finish_eject(&mut self, volume: V, result: io::Result<()>, update: bool) {
+        if matches!(self, Self::Ejecting) {
+            *self = if result.is_ok() && update {
+                Self::Restart
+            } else if result.is_ok() {
+                Self::Ejected
+            } else {
+                Self::EjectBlocked(volume)
+            };
+        }
+    }
+
+    fn eject_blocked(&self) -> bool {
+        #[cfg(feature = "snapshots")]
+        if matches!(self, Self::Preview(true)) {
+            return true;
+        }
+        matches!(self, Self::EjectBlocked(_))
+    }
+
+    /// Manual removal can advance verified setup, but cannot prove a safe eject.
+    fn disconnect(&mut self, update: bool) -> bool {
         if matches!(self, Self::Failed(_)) {
             *self = Self::Failed(None);
             true
+        } else if matches!(self, Self::EjectBlocked(_)) {
+            *self = if update { Self::Restart } else { Self::Fn4 };
+            false
         } else if matches!(self, Self::Done(_)) {
-            // After verified sync the user is expected to eject the volume.
-            // Camera settings are now available without a USB connection.
-            *self = if installing { Self::Fn4 } else { Self::Idle };
+            *self = Self::Idle;
             false
         } else {
             *self = Self::Waiting;
@@ -233,6 +284,11 @@ fn storage_error(lang: UiLang, err: &io::Error) -> String {
         ),
         io::ErrorKind::StorageFull => t(lang, "相机存储空间不足", "Camera storage is full."),
         io::ErrorKind::InvalidData if lang == UiLang::Zh => return err.to_string(),
+        io::ErrorKind::InvalidData
+            if err.to_string() == prismanta_flash::install::INVALID_TARGET_MESSAGE =>
+        {
+            "Install Prismanta firmware before syncing this library."
+        }
         io::ErrorKind::InvalidData => t(
             lang,
             "请重新读取机内配置",
@@ -248,6 +304,18 @@ fn storage_error(lang: UiLang, err: &io::Error) -> String {
 }
 
 impl PrismantaStudio {
+    fn updating_firmware(&self) -> bool {
+        self.state.screen == StudioScreen::Install
+            && self
+                .card_firmware
+                .as_ref()
+                .is_some_and(CardFirmware::is_update)
+            && !matches!(
+                self.storage,
+                StoragePhase::Fn4 | StoragePhase::Connection | StoragePhase::Progress
+            )
+    }
+
     pub(crate) fn close_storage(&mut self) {
         self.storage_watch = None;
         self.storage = StoragePhase::Idle;
@@ -272,6 +340,7 @@ impl PrismantaStudio {
             return;
         }
         self.storage = StoragePhase::Waiting;
+        self.card_firmware = None;
         self.sd_scan = None;
         self.state.sd_card = None;
         self.auto_volume = None;
@@ -290,8 +359,12 @@ impl PrismantaStudio {
             loop {
                 let scan = cx.background_executor().spawn(async { camera_volume::detect() }).await;
                 let Ok(next) = view.update(cx, |this, cx| {
-                    if !this.storage.active() || this.syncing_card || this.storage.step() > 2 {
+                    if !this.storage.active() || this.syncing_card || this.storage.step() > 1 {
                         return None;
+                    }
+                    // A veto must never restart the installation or retarget a retry.
+                    if this.storage.eject_blocked() && !matches!(scan, Ok(None)) {
+                        return Some(None);
                     }
                     let lang = this.state.lang;
                     let error = match scan {
@@ -300,6 +373,7 @@ impl PrismantaStudio {
                         Ok(Some(v)) => {
                             // Remove the previous confirmation before a potentially slow card read.
                             this.storage = StoragePhase::Waiting;
+                            this.card_firmware = None;
                             this.state.clear_sync_feedback();
                             cx.notify();
                             this.loader = None;
@@ -307,13 +381,18 @@ impl PrismantaStudio {
                         }
                         Ok(None) => {
                             let was_connected = this.storage.volume().is_some();
-                            if !this.storage.disconnect(this.state.screen == StudioScreen::Install) && this.state.sync_feedback.is_some() {
+                            let update = this.updating_firmware();
+                            let keep_error = this.storage.disconnect(update);
+                            if matches!(this.storage, StoragePhase::Waiting) {
+                                this.card_firmware = None;
+                            }
+                            if !keep_error && this.state.sync_feedback.is_some() {
                                 this.state.clear_sync_feedback();
                                 cx.notify();
                             } else if was_connected {
                                 cx.notify();
                             }
-                            if matches!(this.storage, StoragePhase::Idle | StoragePhase::Fn4) {
+                            if matches!(this.storage, StoragePhase::Idle | StoragePhase::Fn4 | StoragePhase::Restart) {
                                 return None;
                             }
                             return Some(None);
@@ -335,23 +414,28 @@ impl PrismantaStudio {
                         let version = choice.filter(|(v, _)| v == &volume).map(|(_, version)| version);
                         let plan = state.prepare_usb(volume.io_root(), version.as_deref())?;
                         let loader = if installing {
-                            std::env::current_exe().ok().and_then(|path| LoaderImage::read(&path.with_file_name(LOADER_FILENAME)).ok()).map(Arc::new)
+                            LoaderImage::bundled().ok().filter(LoaderImage::supports_pms2).map(Arc::new)
                         } else {None};
+                        if !installing {
+                            LoaderImage::check_library_target(volume.io_root(), None)?;
+                        }
+                        let card_firmware = installing.then(|| CardFirmware::inspect(volume.io_root()));
                         volume.verify_writable()?;
-                        Ok::<_, io::Error>((volume, state, plan, loader))
+                        Ok::<_, io::Error>((volume, state, plan, loader, card_firmware))
                     }).await;
                     let keep = view.update(cx, |this, cx| {
                         if !this.storage.active() || this.syncing_card {
                             return false;
                         }
                         match result {
-                            Ok((volume, state, Ok(plan), loader)) => {
+                            Ok((volume, state, Ok(plan), loader, card_firmware)) => {
                                 this.loader = loader;
+                                this.card_firmware = card_firmware;
                                 this.state.adopt_card(state);
                                 this.card_loaded(cx);
                                 this.storage = StoragePhase::Ready(volume, Arc::new(plan));
                             }
-                            Ok((volume, _, Err(version), _)) => {
+                            Ok((volume, _, Err(version), _, _)) => {
                                 this.storage = StoragePhase::Conflict(volume, Box::new(version));
                                 this.state.set_sync_feedback(t(this.state.lang,
                                     "机内配置与桌面修改冲突。重新读取将放弃本地槽位和偏好修改。",
@@ -398,11 +482,11 @@ impl PrismantaStudio {
                 if matches!(&this.storage,StoragePhase::Ready(_,plan) if Arc::ptr_eq(plan,&current))
                 {
                     match loader {
-                        Ok(image) => {
+                        Ok(image) if image.supports_pms2() => {
                             this.loader = Some(Arc::new(image));
                             this.state.clear_sync_feedback();
                         }
-                        Err(_) => this.state.set_sync_feedback(
+                        _ => this.state.set_sync_feedback(
                             t(
                                 this.state.lang,
                                 "无法读取有效的 G100D 固件，请重新选择",
@@ -423,7 +507,20 @@ impl PrismantaStudio {
         let StoragePhase::Ready(volume, plan) = &self.storage else {
             return;
         };
-        if self.syncing_card || !Arc::ptr_eq(confirmed, plan) {
+        if self.syncing_card {
+            return;
+        }
+        if !Arc::ptr_eq(confirmed, plan) {
+            self.state.set_sync_feedback(
+                t(
+                    self.state.lang,
+                    "配置已变化，请重新确认。",
+                    "Settings changed. Confirm again.",
+                )
+                .into(),
+                true,
+            );
+            cx.notify();
             return;
         }
         let install = match self.state.screen {
@@ -442,37 +539,90 @@ impl PrismantaStudio {
         };
         let volume = volume.clone();
         let plan = plan.clone();
-        let failed = volume.clone();
+        let installing = install.is_some();
+        let target = volume.clone();
         self.storage_watch = None;
-        self.storage = StoragePhase::Writing(volume.clone());
+        self.state.clear_sync_feedback();
+        self.storage = StoragePhase::Writing(
+            volume.clone(),
+            WriteProgress::Library(LibraryProgress::Writing(0), plan.items.len()),
+        );
         self.syncing_card = true;
         cx.notify();
         cx.spawn(async move |view, cx| {
-            let result = cx
+            let (tx, rx) = async_channel::unbounded();
+            let commit = cx.background_executor().spawn(async move {
+                let result = plan.commit_reporting(
+                    volume.io_root(),
+                    install,
+                    || volume.verify_writable(),
+                    |p| {
+                        let _ = tx.try_send(p);
+                    },
+                );
+                drop(tx);
+                result
+            });
+            while let Ok(mut progress) = rx.recv().await {
+                while let Ok(newer) = rx.try_recv() {
+                    progress = newer;
+                }
+                let _ = view.update(cx, |this, cx| {
+                    if let StoragePhase::Writing(_, current) = &mut this.storage {
+                        *current = progress;
+                        cx.notify();
+                    }
+                });
+            }
+            let result = commit.await;
+            let _ = view.update(cx, |this, cx| {
+                this.syncing_card = false;
+                let saved = result.and_then(|commit| {
+                    this.state
+                        .accept_sync(&target.root, commit.layout, commit.version);
+                    this.state.slots_dirty = false;
+                    this.state.luts_dirty = false;
+                    this.save_prefs(cx);
+                    commit.firmware
+                });
+                let (phase, error) = StoragePhase::after_write(target.clone(), installing, saved);
+                this.storage = phase;
+                if matches!(this.storage, StoragePhase::Ejecting) {
+                    this.eject_camera(target, cx);
+                    return;
+                }
+                if let Some(e) = error {
+                    this.state
+                        .set_sync_feedback(storage_error(this.state.lang, &e), true);
+                }
+                this.monitor_storage(None, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn eject_camera(&mut self, volume: CameraVolume, cx: &mut Context<Self>) {
+        self.storage_watch = None;
+        self.storage = StoragePhase::Ejecting;
+        self.syncing_card = true;
+        self.state.clear_sync_feedback();
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let (volume, result) = cx
                 .background_executor()
                 .spawn(async move {
-                    plan.commit(volume.io_root(), install, || volume.verify_writable())
-                        .map(|commit| (volume, commit))
+                    let result = volume.eject();
+                    (volume, result)
                 })
                 .await;
             let _ = view.update(cx, |this, cx| {
                 this.syncing_card = false;
-                let saved = result.and_then(|(volume, commit)| {
-                    this.state
-                        .accept_sync(&volume.root, commit.layout, commit.version);
-                    this.state.slots_dirty = false;
-                    this.state.luts_dirty = false;
-                    commit.firmware.map(|_| volume)
-                });
-                match saved {
-                    Ok(volume) => this.storage = StoragePhase::Done(volume),
-                    Err(e) => {
-                        this.storage = StoragePhase::Failed(Some(failed));
-                        this.state
-                            .set_sync_feedback(storage_error(this.state.lang, &e), true);
-                    }
+                let update = this.updating_firmware();
+                this.storage.finish_eject(volume, result, update);
+                if this.storage.eject_blocked() {
+                    this.monitor_storage(None, cx);
                 }
-                this.monitor_storage(None, cx);
                 cx.notify();
             });
         })
@@ -488,7 +638,7 @@ mod tests {
     #[test]
     fn unplug_invalidates_confirmation_and_success_but_keeps_write_errors() {
         let plan = Arc::new(SyncPlan {
-            items: Vec::new(),
+            items: Arc::default(),
             layout: library::Layout::default(),
             version: library::CardVersion::default(),
         });
@@ -497,15 +647,15 @@ mod tests {
             StoragePhase::Conflict(7, Box::default()),
         ] {
             assert_eq!(phase.volume(), Some(&7));
-            assert!(!phase.disconnect(true));
+            assert!(!phase.disconnect(false));
             assert!(matches!(phase, StoragePhase::Waiting));
         }
         let mut failed = StoragePhase::Failed(Some(7));
-        assert!(failed.disconnect(true) && failed.disconnect(true));
+        assert!(failed.disconnect(false) && failed.disconnect(false));
         assert_eq!(failed.volume(), None);
         assert!(matches!(failed, StoragePhase::Failed(None)));
-        let mut verified = StoragePhase::Done(7);
-        assert!(!verified.disconnect(true));
+        let mut verified = StoragePhase::EjectBlocked(7);
+        assert!(!verified.disconnect(false));
         assert!(matches!(verified, StoragePhase::Fn4));
         assert_eq!(verified.volume(), None);
         let mut sync = StoragePhase::Done(7);
@@ -517,14 +667,82 @@ mod tests {
     fn installation_steps_follow_the_verified_write() {
         let steps = [
             StoragePhase::Waiting,
-            StoragePhase::Writing(1),
-            StoragePhase::Done(1),
-            StoragePhase::Fn4,
+            StoragePhase::Writing(1, super::WriteProgress::Firmware),
+            StoragePhase::Ejecting,
+            StoragePhase::Ejected,
             StoragePhase::Connection,
             StoragePhase::Progress,
         ];
-        assert_eq!(steps.map(|s| s.step()), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(steps.map(|s| s.step()), [0, 1, 1, 2, 3, 4]);
+        assert_eq!(StoragePhase::EjectBlocked(1).step(), 1);
     }
+
+    #[test]
+    fn empty_groups_are_hidden() {
+        use super::{UiLang, resource_summary};
+        assert_eq!(
+            resource_summary(UiLang::Zh, 4, 0, 0),
+            "4 款胶片  ·  机身偏好"
+        );
+        assert_eq!(resource_summary(UiLang::En, 0, 0, 0), "Preferences");
+        assert_eq!(
+            resource_summary(UiLang::En, 1, 2, 1),
+            "1 film  ·  2 LUTs  ·  1 quick LUT  ·  Preferences"
+        );
+    }
+
+    #[test]
+    fn only_verified_installations_eject_and_a_veto_keeps_the_verified_target() {
+        let (sync, _) = StoragePhase::after_write(7, false, Ok(()));
+        assert!(matches!(sync, StoragePhase::Done(7)));
+        let (failed, error) =
+            StoragePhase::after_write(7, true, Err(std::io::ErrorKind::InvalidData.into()));
+        assert!(error.is_some() && matches!(failed, StoragePhase::Failed(Some(7))));
+        let (mut state, _) = StoragePhase::after_write(7, true, Ok(()));
+        assert!(matches!(state, StoragePhase::Ejecting));
+        state.finish_eject(7, Err(std::io::ErrorKind::PermissionDenied.into()), false);
+        assert!(state.eject_blocked());
+        assert_eq!(state.volume(), Some(&7));
+        state.finish_eject(8, Ok(()), false);
+        assert_eq!(state.volume(), Some(&7));
+        state = StoragePhase::Ejecting;
+        state.finish_eject(7, Ok(()), false);
+        assert!(matches!(state, StoragePhase::Ejected));
+    }
+
+    #[test]
+    fn update_ends_at_restart_after_eject_or_manual_removal() {
+        let (mut phase, _) = StoragePhase::after_write(7, true, Ok(()));
+        phase.finish_eject(7, Ok(()), true);
+        assert!(matches!(phase, StoragePhase::Restart));
+        let mut phase = StoragePhase::Ejecting;
+        phase.finish_eject(7, Err(std::io::ErrorKind::PermissionDenied.into()), true);
+        assert!(phase.eject_blocked());
+        assert!(!phase.disconnect(true));
+        assert!(matches!(phase, StoragePhase::Restart));
+        let (mut failed, _) =
+            StoragePhase::after_write(7, true, Err(std::io::ErrorKind::NotConnected.into()));
+        assert!(failed.disconnect(true));
+        assert!(matches!(failed, StoragePhase::Failed(None)));
+    }
+}
+
+fn resource_summary(lang: UiLang, films: usize, luts: usize, quick: usize) -> String {
+    let mut groups = Vec::new();
+    for (count, zh, en) in [
+        (films, "款胶片", "film"),
+        (luts, "条 LUT", "LUT"),
+        (quick, "个快捷 LUT", "quick LUT"),
+    ] {
+        if count > 0 {
+            groups.push(match lang {
+                UiLang::Zh => format!("{count} {zh}"),
+                UiLang::En => format!("{count} {en}{}", if count == 1 { "" } else { "s" }),
+            });
+        }
+    }
+    groups.push(t(lang, "机身偏好", "Preferences").into());
+    groups.join("  ·  ")
 }
 
 fn summary(
@@ -533,13 +751,14 @@ fn summary(
     p: StudioPalette,
     cx: &mut Context<PrismantaStudio>,
 ) -> Div {
-    let done = studio.storage.step() == 2;
+    let blocked = studio.storage.eject_blocked();
+    let done = blocked || matches!(studio.storage, StoragePhase::Done(_));
     let installing = studio.state.screen == StudioScreen::Install;
-    let size = studio.storage.ready_size(studio.loader.as_deref());
+    let loader = studio.loader.as_deref();
     let ready = studio.storage.ready();
     let state = &studio.state;
     let lang = state.lang;
-    let films = state.used_slot_count();
+    let films = state.slots.len();
     let (lut_count, quick) = match &studio.storage {
         StoragePhase::Ready(_, plan) => (
             plan.items.iter().filter(|r| !r.film).count(),
@@ -571,14 +790,7 @@ fn summary(
         )
         .to_string()
     } else {
-        match lang {
-            UiLang::Zh => format!(
-                "{films} 个胶片槽位  ·  {lut_count} 条 LUT  ·  {quick} 个快捷 LUT  ·  机身偏好"
-            ),
-            UiLang::En => format!(
-                "{films} film slots  ·  {lut_count} LUTs  ·  {quick} quick LUTs  ·  Preferences"
-            ),
-        }
+        resource_summary(lang, films, lut_count, quick)
     };
     v_flex()
         .w_full()
@@ -586,14 +798,17 @@ fn summary(
         .items_center()
         .justify_center()
         .gap_4()
+        .when(installing && ready, |el| el.gap_2())
         .child(
-            Icon::new(if done {
+            Icon::new(if blocked {
+                IconName::TriangleAlert
+            } else if done {
                 IconName::CircleCheck
             } else {
                 IconName::Settings
             })
             .size(px(32.))
-            .text_color(if done { p.green } else { p.accent }),
+            .text_color(if done && !blocked { p.green } else { p.accent }),
         )
         .child(
             div()
@@ -602,11 +817,16 @@ fn summary(
                 .child(format!("DC-G100D  ·  {name}")),
         )
         .when(installing && ready, |el| {
-            if let Some(size) = size {
-                el.child(div().text_base().child(format!(
-                    "{LOADER_FILENAME}  ·  {:.1} KiB",
-                    size as f32 / 1024.
-                )))
+            if studio.storage.has_loader(loader) {
+                let product = t(lang, "Prismanta 固件", "Prismanta firmware");
+                let label = match loader.and_then(LoaderImage::version) {
+                    Some(version) => format!("{product} v{version}"),
+                    None => product.to_string(),
+                };
+                let card = studio.card_firmware.as_ref().filter(|v| !matches!(v, CardFirmware::Missing));
+                el.child(div().text_base().child(label))
+                    .when_some(card, |el, v| el.child(div().text_sm().text_color(p.muted)
+                        .child(super::super::version_label(lang, None, Some(v)))))
             } else {
                 el.child(
                     Button::new("pick-loader")
@@ -619,11 +839,21 @@ fn summary(
         .when(!text.is_empty(), |el| {
             el.child(div().text_sm().text_color(p.muted).child(text))
         })
-        .when(done, |el| {
+        .when(ready && installing, |el| {
+            el.child(super::super::trigger_controls(studio, p, cx))
+        })
+        .when(blocked, |el| {
+            el.child(div().text_sm().child(t(
+                lang,
+                "未能自动弹出。请关闭占用相机磁盘的文件后重试，或在 Windows 中安全弹出。",
+                "Couldn’t eject the camera. Close open files and retry, or safely eject it in Windows.",
+            )))
+        })
+        .when(done && !installing, |el| {
             el.child(div().text_sm().text_color(p.muted).child(t(
                 lang,
-                "请在电脑上安全弹出相机磁盘，再拔下 USB 线。",
-                "Safely eject the camera drive, then unplug USB.",
+                "如需拔线，请先在电脑上安全弹出相机磁盘。",
+                "Safely eject the camera drive before unplugging USB.",
             )))
         })
 }
@@ -631,10 +861,49 @@ fn summary(
 fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div {
     let lang = studio.state.lang;
     let install = studio.state.screen == StudioScreen::Install;
-    let busy = studio.syncing_card || studio.state.ram_activating;
+    let busy = studio.syncing_card
+        || studio.state.ram_activating
+        || matches!(studio.storage, StoragePhase::Ejecting);
     let installed = studio
         .usb_progress
         .is_some_and(|p| p.state == ProgressState::Installed);
+    if install && matches!(studio.storage, StoragePhase::Restart) {
+        return h_flex()
+            .w_full()
+            .justify_between()
+            .child(
+                Button::new("repair-activation")
+                    .ghost()
+                    .small()
+                    .label(t(
+                        lang,
+                        "重启后未加载？重新激活",
+                        "Didn't load after restart? Reactivate",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if matches!(this.storage, StoragePhase::Restart) {
+                            this.storage = StoragePhase::Fn4;
+                            cx.notify();
+                        }
+                    })),
+            )
+            .child(
+                Button::new("update-finish")
+                    .primary()
+                    .label(t(lang, "完成", "Finish"))
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.navigate_to(StudioScreen::Home, cx)),
+                    ),
+            );
+    }
+    if install && matches!(studio.storage, StoragePhase::Progress) && installed {
+        return h_flex().w_full().justify_end().child(
+            Button::new("install-finish")
+                .primary()
+                .label(t(lang, "完成", "Finish"))
+                .on_click(cx.listener(|this, _, _, cx| this.navigate_to(StudioScreen::Home, cx))),
+        );
+    }
     let mut controls = h_flex().items_center().w_full().justify_between().child(
         Button::new("storage-exit")
             .ghost()
@@ -658,7 +927,20 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
                 }
             })),
     );
-    if let StoragePhase::Conflict(volume, version) = &studio.storage {
+    if let Some(stage) = write_progress(&studio.storage) {
+        controls = controls.child(
+            Button::new("storage-busy")
+                .primary()
+                .loading(true)
+                .disabled(true)
+                .label(match stage {
+                    WriteProgress::Library(LibraryProgress::Verifying(_), _) => {
+                        t(lang, "正在校验", "Verifying")
+                    }
+                    _ => t(lang, "正在写入", "Writing"),
+                }),
+        );
+    } else if let StoragePhase::Conflict(volume, version) = &studio.storage {
         let choice = (volume.clone(), version.clone());
         controls = controls.child(
             Button::new("storage-reload")
@@ -676,6 +958,20 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
                     }
                 })),
         );
+    } else if studio.storage.eject_blocked() {
+        controls = controls.child(
+            Button::new("retry-eject")
+                .primary()
+                .disabled(busy)
+                .label(t(lang, "重试弹出", "Retry eject"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let StoragePhase::EjectBlocked(volume) = &this.storage
+                        && !this.syncing_card
+                    {
+                        this.eject_camera(volume.clone(), cx);
+                    }
+                })),
+        );
     } else if matches!(studio.storage, StoragePhase::Failed(_))
         || (matches!(studio.storage, StoragePhase::Waiting) && studio.state.sync_feedback_is_error)
     {
@@ -685,49 +981,89 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
                 .label(t(lang, "重新识别", "Rescan"))
                 .on_click(cx.listener(|this, _, _, cx| this.watch_storage(cx))),
         );
-    } else if matches!(studio.storage, StoragePhase::Fn4) {
+    } else if matches!(studio.storage, StoragePhase::Fn4 | StoragePhase::Ejected) {
         controls = controls.child(
             Button::new("fn4-confirm")
                 .primary()
                 .label(t(lang, "下一步", "Next"))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    if matches!(this.storage, StoragePhase::Fn4) {
+                    if matches!(this.storage, StoragePhase::Fn4 | StoragePhase::Ejected) {
                         this.storage = StoragePhase::Connection;
-                        this.toggle_usb_watch(cx);
+                        this.start_service_check(cx);
+                        cx.notify();
                     }
                 })),
-        );
-    } else if matches!(studio.storage, StoragePhase::Progress) && installed {
-        controls = controls.child(
-            Button::new("install-finish")
-                .primary()
-                .label(t(lang, "完成", "Finish"))
-                .on_click(cx.listener(|this, _, _, cx| this.navigate_to(StudioScreen::Home, cx))),
         );
     } else if matches!(
         studio.storage,
         StoragePhase::Connection | StoragePhase::Progress
     ) {
-        controls = controls.child(
-            Button::new("install-back")
-                .outline()
-                .disabled(busy || studio.usb_watch_stop.is_some())
-                .label(t(lang, "上一步", "Back"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if this.state.ram_activating || this.usb_watch_stop.is_some() {
-                        return;
-                    }
-                    match this.storage {
-                        StoragePhase::Connection => this.storage = StoragePhase::Fn4,
-                        StoragePhase::Progress => {
+        let checking = studio.usb_watch_stop.is_some();
+        let back = Button::new("install-back")
+            .outline()
+            .disabled(busy)
+            .label(t(lang, "上一步", "Back"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.state.ram_activating {
+                    return;
+                }
+                match this.storage {
+                    StoragePhase::Connection => this.storage = StoragePhase::Fn4,
+                    StoragePhase::Progress => this.storage = StoragePhase::Connection,
+                    _ => return,
+                }
+                this.stop_service_check();
+                this.state.clear_sync_feedback();
+                cx.notify();
+            }));
+        let mut actions = h_flex().gap_2().items_center();
+        if matches!(studio.storage, StoragePhase::Progress) && studio.state.sync_feedback_is_error {
+            actions = actions.child(
+                Button::new("retry-service")
+                    .primary()
+                    .label(t(lang, "重新检测工程模式", "Check service mode again"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if matches!(this.storage, StoragePhase::Progress)
+                            && this.state.sync_feedback_is_error
+                            && !this.state.ram_activating
+                        {
                             this.storage = StoragePhase::Connection;
-                            this.toggle_usb_watch(cx);
+                            this.start_service_check(cx);
                         }
-                        _ => return,
-                    }
-                    cx.notify();
-                })),
-        );
+                    })),
+            );
+        } else if matches!(studio.storage, StoragePhase::Progress) {
+            let resume = studio.usb_progress.is_some();
+            actions = actions.child(back);
+            actions = actions.child(
+                Button::new("fw-ram-activate")
+                    .primary()
+                    .disabled(busy || checking)
+                    .loading(busy)
+                    .label(if busy {
+                        t(lang, "正在安装…", "Installing…")
+                    } else if resume {
+                        t(lang, "继续安装", "Resume setup")
+                    } else {
+                        t(lang, "完成安装", "Finish installation")
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.perform_activate_ram_usb(cx))),
+            );
+        } else if !checking {
+            actions = actions.child(back).child(
+                Button::new("check-service")
+                    .primary()
+                    .label(if studio.usb_observation.is_some() {
+                        t(lang, "重试", "Try again")
+                    } else {
+                        t(lang, "重新检测", "Check again")
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.start_service_check(cx))),
+            );
+        } else {
+            actions = actions.child(back);
+        }
+        controls = controls.child(actions);
     } else if studio.storage.ready() {
         let confirmed = match &studio.storage {
             StoragePhase::Ready(_, plan) => Some(plan.clone()),
@@ -736,14 +1072,10 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
         controls = controls.child(
             Button::new("storage-confirm")
                 .primary()
-                .disabled(
-                    install
-                        && studio
-                            .storage
-                            .ready_size(studio.loader.as_deref())
-                            .is_none(),
-                )
-                .label(if install {
+                .disabled(install && !studio.storage.has_loader(studio.loader.as_deref()))
+                .label(if studio.updating_firmware() {
+                    t(lang, "更新固件和资源", "Update firmware and library")
+                } else if install {
                     t(lang, "写入固件和资源", "Write firmware and library")
                 } else {
                     t(lang, "确认同步", "Confirm sync")
@@ -758,6 +1090,54 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
     controls.h(px(32.))
 }
 
+fn write_progress<V>(phase: &StoragePhase<V>) -> Option<WriteProgress> {
+    match phase {
+        StoragePhase::Writing(_, stage) => Some(*stage),
+        #[cfg(feature = "snapshots")]
+        StoragePhase::PreviewWrite(stage) => Some(*stage),
+        _ => None,
+    }
+}
+
+fn write_pane(stage: WriteProgress, lang: UiLang, p: StudioPalette) -> Div {
+    use gpui_kit::component::progress::Progress;
+    let bar = Progress::new("storage-progress");
+    let (label, bar) = match stage {
+        WriteProgress::Library(file, total) => {
+            let (verb, done) = match file {
+                LibraryProgress::Writing(n) => (t(lang, "正在同步资源", "Syncing library"), n),
+                LibraryProgress::Verifying(n) => (t(lang, "正在回读校验", "Verifying library"), n),
+            };
+            (
+                format!("{verb}  {done} / {total}"),
+                bar.value(done as f32 * 100. / total.max(1) as f32),
+            )
+        }
+        WriteProgress::Firmware => (
+            t(lang, "正在写入并校验固件", "Writing and verifying firmware").to_owned(),
+            bar.loading(true),
+        ),
+    };
+    v_flex()
+        .w_full()
+        .min_h(px(226.))
+        .items_center()
+        .justify_center()
+        .gap_4()
+        .child(
+            div()
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(label),
+        )
+        .child(div().w(px(320.)).child(bar))
+        .child(div().text_sm().text_color(p.muted).child(t(
+            lang,
+            "请保持 USB 连接，不要关闭相机。",
+            "Keep the camera on and connected.",
+        )))
+}
+
 fn storage_pane(
     studio: &PrismantaStudio,
     p: StudioPalette,
@@ -765,6 +1145,9 @@ fn storage_pane(
 ) -> Div {
     let lang = studio.state.lang;
     let problem = studio.state.sync_feedback_is_error;
+    if let Some(stage) = write_progress(&studio.storage) {
+        return write_pane(stage, lang, p);
+    }
     let pane = match &studio.storage {
         #[cfg(feature = "snapshots")]
         StoragePhase::Preview(_) => summary(studio, "LUMIX".into(), p, cx),
@@ -806,16 +1189,40 @@ pub(crate) fn render(
     let labels = [
         t(lang, "连接相机", "Connect"),
         t(lang, "写入固件", "Write firmware"),
-        t(lang, "安全弹出", "Eject"),
         t(lang, "确认 Fn4", "Check Fn4"),
         t(lang, "工程模式", "Service mode"),
-        t(lang, "激活 RAM", "Activate RAM"),
+        t(lang, "完成安装", "Finish setup"),
     ];
     let step = studio.storage.step();
+    let updating = studio.updating_firmware();
     let pane = match studio.storage {
-        StoragePhase::Fn4 => fn4::page(lang, p).into_any_element(),
-        StoragePhase::Connection => connection_page(studio, p, cx).into_any_element(),
-        StoragePhase::Progress => progress_page(studio, p, cx).into_any_element(),
+        StoragePhase::Restart => super::completed_page(studio, p, true).into_any_element(),
+        StoragePhase::Ejecting => v_flex()
+            .min_h(px(226.))
+            .items_center()
+            .justify_center()
+            .gap_4()
+            .child(
+                Icon::new(IconName::CircleCheck)
+                    .size(px(32.))
+                    .text_color(p.green),
+            )
+            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(t(
+                lang,
+                "固件与资源已通过校验",
+                "Firmware and library verified",
+            )))
+            .child(div().text_sm().text_color(p.muted).child(t(
+                lang,
+                "正在安全弹出相机磁盘，请保持连接…",
+                "Ejecting the camera drive. Keep USB connected…",
+            )))
+            .into_any_element(),
+        StoragePhase::Fn4 | StoragePhase::Ejected => {
+            fn4::page(lang, p, matches!(studio.storage, StoragePhase::Ejected)).into_any_element()
+        }
+        StoragePhase::Connection => connection_page(studio, p).into_any_element(),
+        StoragePhase::Progress => progress_page(studio, p).into_any_element(),
         _ => storage_pane(studio, p, cx).into_any_element(),
     };
     let content = v_flex()
@@ -831,7 +1238,11 @@ pub(crate) fn render(
                     div()
                         .text_2xl()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(lang.install_firmware()),
+                        .child(if updating {
+                            t(lang, "更新 Prismanta 固件", "Update Prismanta firmware")
+                        } else {
+                            lang.install_firmware()
+                        }),
                 )
                 .child(
                     div()
@@ -840,10 +1251,33 @@ pub(crate) fn render(
                         .child(studio.state.camera_display_name()),
                 ),
         )
-        .child(stepper(step, p, labels))
-        .child(panel(p).p_5().gap_3().child(pane).when(step == 5, |el| {
-            el.children(crate::views::render_sync_feedback_banner(studio, cx))
-        }))
+        .child(if updating || step == 0 {
+            stepper(
+                step,
+                p,
+                [
+                    labels[0],
+                    labels[1],
+                    if updating {
+                        t(lang, "重启相机", "Restart camera")
+                    } else {
+                        labels[4]
+                    },
+                ],
+            )
+        } else {
+            let current = if matches!(studio.storage, StoragePhase::Progress)
+                && studio
+                    .usb_progress
+                    .is_some_and(|item| item.state == ProgressState::Installed)
+            {
+                labels.len()
+            } else {
+                step
+            };
+            stepper(current, p, labels)
+        })
+        .child(panel(p).p_5().gap_3().child(pane))
         .child(controls(studio, cx));
     div()
         .id("usb-storage-scroll")

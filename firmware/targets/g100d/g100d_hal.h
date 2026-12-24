@@ -1,7 +1,7 @@
 #ifndef PRISMANTA_G100D_HAL_H
 #define PRISMANTA_G100D_HAL_H
 
-#include "hal.h"
+#include "prismanta_core.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,6 +55,11 @@ extern "C" {
 #define G100D_KEY_DIAL_L 0x04000000u
 #define G100D_KEY_DIAL_R 0x08000000u
 
+/* Front dial pulse flags live in the key-state struct byte at offset 0x14
+ * (bits 0/1 map to stock key events 0x1e/0x1f: front dial left/right). */
+#define G100D_FRONT_DIAL_PREV 0x01u
+#define G100D_FRONT_DIAL_NEXT 0x02u
+
 /*
  * Provisional half-shutter (S1) bitmask.
  * Override at compile time if confirmed differently against key table 0x05165AB8.
@@ -63,15 +68,9 @@ extern "C" {
 #define G100D_KEY_S1     0x00000100u
 #endif
 
-/* Trigger modes matching prismanta_trigger_mode_t. */
-#define G100D_TRIGGER_FN4_CLICK 0u
-#define G100D_TRIGGER_FN1_HOLD  1u
-#define G100D_TRIGGER_MENU_HOLD 2u
-#define G100D_TRIGGER_DISP_HOLD 3u
-
 typedef struct {
     uint8_t lang_id;           /* 0 = ZH (default), 1 = EN */
-    uint8_t trigger_mode;      /* G100D_TRIGGER_* */
+    uint8_t trigger_mode;      /* prismanta_trigger_mode_t */
     uint8_t auto_apply;        /* 0 = OFF, 1 = ON */
     uint8_t half_shutter_exit; /* 0 = OFF, 1 = ON */
 } g100d_boot_cfg_t;
@@ -82,20 +81,8 @@ typedef struct {
  */
 void g100d_lut3d_pack(uint16_t *packed_out, const uint8_t *ycbcr6_2187);
 
-/*
- * Translate raw G100D key edge/held masks into a logical prismanta_key_t.
- * - When menu_open != 0: S1 half-shutter immediately yields PRISMANTA_KEY_BACK
- *   to exit back to Live View; otherwise maps standard LUMIX D-pad/buttons.
- * - When menu_open == 0: recognizes the configured trigger_mode (single-click
- *   Fn4 edge on mode 0, or held Fn1/MENU/DISP on modes 1..3) and yields
- *   PRISMANTA_KEY_FN1 to open the menu.
- */
-prismanta_key_t g100d_translate_keys(
-    uint32_t pressed_mask,
-    uint32_t held_mask,
-    uint8_t trigger_mode,
-    uint8_t menu_open
-);
+/* Menu bindings only. Opening gestures are timed in g100d_input.c. */
+prismanta_key_t g100d_translate_keys(uint32_t pressed_mask);
 
 /* Populate safe default boot configuration values. */
 void g100d_boot_cfg_defaults(g100d_boot_cfg_t *out);

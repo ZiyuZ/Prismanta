@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::{
     SIM_HEIGHT, SIM_RGBA_BYTES, SIM_WIDTH, SimEngine, SimKey, SimLang, TouchPhase, resolve_dll_path,
@@ -13,6 +13,18 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
+
+const SIM_ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.png"));
+
+fn simulator_icon() -> Arc<RenderImage> {
+    let mut pixels = image::load_from_memory(SIM_ICON)
+        .expect("built-in simulator icon")
+        .into_rgba8();
+    for pixel in pixels.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Arc::new(RenderImage::new(vec![Frame::new(pixels)]))
+}
 
 const SAMPLE_STREET_JPG: &[u8] = include_bytes!("../../prismanta-studio/assets/samples/street.jpg");
 const SAMPLE_PORTRAIT_JPG: &[u8] =
@@ -95,13 +107,24 @@ impl DialScroll {
     }
 }
 
+enum Paint {
+    Ready,
+    Frame(u32),
+    Lcd { budget: u32, elapsed: u32 },
+}
+
 pub struct SimulatorApp {
     linked: bool,
     preview_loaded: bool,
     engine: Option<SimEngine>,
     timer: Option<Task<()>>,
+    refresh_ms: u32,
+    refresh_task: Option<Task<()>>,
+    refresh_queued: bool,
+    small_screen: bool,
     prefetch: Option<Task<()>>,
     hold_set: Option<Task<()>>,
+    app_icon: Arc<RenderImage>,
     frame_image: Arc<RenderImage>,
     live_bg: Option<(Arc<[u8]>, u32, u32)>,
     active_sample: Option<usize>,
@@ -170,8 +193,13 @@ impl SimulatorApp {
             preview_loaded: false,
             engine: None,
             timer: None,
+            refresh_ms: 0,
+            refresh_task: None,
+            refresh_queued: false,
+            small_screen: false,
             prefetch: None,
             hold_set: None,
+            app_icon: simulator_icon(),
             frame_image: placeholder,
             live_bg: initial_bg.map(|(v, w, h)| (v.into(), w, h)),
             active_sample,
@@ -209,24 +237,7 @@ impl SimulatorApp {
         };
         match result {
             Ok(mut eng) => {
-                self.timer = eng.needs_timer().then(|| {
-                    cx.spawn(async move |this, cx| {
-                        loop {
-                            cx.background_executor()
-                                .timer(Duration::from_millis(33))
-                                .await;
-                            if this
-                                .update(cx, |this, cx| {
-                                    this.tick_frame(33, cx);
-                                    cx.notify();
-                                })
-                                .is_err()
-                            {
-                                break;
-                            }
-                        }
-                    })
-                });
+                self.timer.take();
                 self.touch_down = false;
                 self.lut_pack_path = pack;
                 if !card {
@@ -236,9 +247,37 @@ impl SimulatorApp {
                     let _ = eng.set_live_bg_rgb(rgb, *w, *h);
                 }
                 self.status_msg.clear();
+                self.refresh_task = None;
+                self.refresh_queued = false;
                 self.engine = Some(eng);
+                if self.refresh_ms > 0 {
+                    self.paint_frame(
+                        Paint::Lcd {
+                            budget: 0,
+                            elapsed: 0,
+                        },
+                        cx,
+                    );
+                }
                 self.schedule_prefetch(cx);
-                self.tick_frame(16, cx);
+                if card && !self.linked {
+                    let ms = self.paint_frame(Paint::Ready, cx);
+                    if ms > 0 {
+                        self.timer = Some(cx.spawn(async move |this, cx| {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(ms.into()))
+                                .await;
+                            let _ = this.update(cx, |app, cx| {
+                                if app.refresh_task.is_none() {
+                                    app.paint_frame(Paint::Frame(0), cx);
+                                }
+                                cx.notify();
+                            });
+                        }));
+                    }
+                } else {
+                    self.tick_frame(16, cx);
+                }
             }
             Err(e) => {
                 self.status_msg = e.to_string();
@@ -248,16 +287,78 @@ impl SimulatorApp {
     }
 
     fn tick_frame(&mut self, dt_ms: u32, cx: &mut Context<Self>) {
-        let Some(eng) = self.engine.as_mut() else {
-            return;
-        };
-        let mut pixels = vec![0; SIM_RGBA_BYTES];
-        if let Err(err) = eng.render_bgra(dt_ms, &mut pixels) {
-            self.status_msg = err.to_string();
+        if self.refresh_ms == 0 {
+            self.paint_frame(Paint::Frame(dt_ms), cx);
             return;
         }
+        if self.refresh_task.is_some() {
+            self.refresh_queued = true;
+            return;
+        }
+        let budget = self.refresh_ms;
+        let mut start = Instant::now();
+        if self.paint_frame(Paint::Lcd { budget, elapsed: 0 }, cx) == 0 {
+            return;
+        }
+        self.refresh_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let elapsed = start.elapsed().as_millis().clamp(1, u32::MAX as u128) as u32;
+                let keep_going = this.update(cx, |app, cx| {
+                    cx.notify();
+                    if app.paint_frame(Paint::Lcd { budget, elapsed }, cx) > 0 {
+                        return true;
+                    }
+                    // Coalesce rapid dial inputs while the previous LCD update is in flight.
+                    if std::mem::take(&mut app.refresh_queued) {
+                        start = Instant::now();
+                        if app.paint_frame(Paint::Lcd { budget, elapsed: 0 }, cx) > 0 {
+                            return true;
+                        }
+                    }
+                    app.refresh_task = None;
+                    false
+                });
+                if !matches!(keep_going, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    #[cfg(feature = "snapshots")]
+    pub fn snapshot_startup(&mut self, show: bool, small: bool, cx: &mut Context<Self>) {
+        self.small_screen = small;
+        self.paint_frame(if show { Paint::Ready } else { Paint::Frame(0) }, cx);
+        cx.notify();
+    }
+
+    fn paint_frame(&mut self, paint: Paint, cx: &mut Context<Self>) -> u32 {
+        if !matches!(paint, Paint::Ready) {
+            // An input or preview change dismisses the one-shot startup notice.
+            self.timer.take();
+        }
+        let Some(eng) = self.engine.as_mut() else {
+            return 0;
+        };
+        let mut pixels = vec![0; SIM_RGBA_BYTES];
+        let result = match paint {
+            Paint::Ready => eng.render_startup_bgra(&mut pixels),
+            Paint::Frame(dt) => eng.render_bgra(dt, &mut pixels).map(|_| 0),
+            Paint::Lcd { budget, elapsed } => eng.render_lcd_bgra(&mut pixels, budget, elapsed),
+        };
+        let duration = match result {
+            Ok(ms) => ms,
+            Err(err) => {
+                self.status_msg = err.to_string();
+                return 0;
+            }
+        };
         let frame = bgra_to_render_image(pixels);
         cx.drop_image(std::mem::replace(&mut self.frame_image, frame), None);
+        duration
     }
 
     fn schedule_prefetch(&mut self, cx: &mut Context<Self>) {
@@ -319,7 +420,7 @@ impl SimulatorApp {
         }
     }
 
-    fn set_lang(&mut self, lang: SimLang, cx: &mut Context<Self>) {
+    pub fn set_lang(&mut self, lang: SimLang, cx: &mut Context<Self>) {
         self.lang = lang;
         if let Some(eng) = self.engine.as_mut() {
             eng.set_lang(lang);
@@ -507,6 +608,7 @@ impl SimulatorApp {
             "escape" | "backspace" => self.send_key(SimKey::Back, cx),
             "d" => self.send_key(SimKey::Disp, cx),
             "p" => self.send_key(SimKey::Play, cx),
+            "f2" => self.send_key(SimKey::Fn2, cx),
             "o" | "f4" => self.open_menu(cx),
             _ => {}
         }
@@ -539,9 +641,7 @@ impl Render for SimulatorApp {
 
 impl SimulatorApp {
     fn title_bar(&self, cx: &App) -> impl IntoElement + use<> {
-        let loaded = self.engine.is_some();
         let muted = cx.theme().muted_foreground;
-        let green = rgb(0x4ADE80);
         let surface = cx.theme().title_bar;
         let status_msg = self.status_msg.clone();
         TitleBar::new().h(px(40.0)).bg(surface).child(
@@ -555,11 +655,7 @@ impl SimulatorApp {
                     h_flex()
                         .items_center()
                         .gap_2()
-                        .child(div().size(px(8.0)).rounded_full().bg(if loaded {
-                            green.into()
-                        } else {
-                            muted
-                        }))
+                        .child(img(ImageSource::Render(self.app_icon.clone())).size(px(22.)))
                         .child(
                             div()
                                 .text_size(px(13.))
@@ -593,7 +689,7 @@ impl SimulatorApp {
             .min((f32::from(view.height) - 88.0) / SIM_HEIGHT as f32)
             .max(0.1);
         // Prefer one physical display pixel per camera pixel.
-        let scale = available.min(1.0 / dpi);
+        let scale = available.min(if self.small_screen { 0.5 } else { 1.0 } / dpi);
         div()
             .flex_1()
             .h_full()
@@ -858,7 +954,7 @@ impl SimulatorApp {
         let actions = [
             ("key-disp", "DISP", "取景 · D", SimKey::Disp),
             ("key-back", "BACK", "返回 · Esc", SimKey::Back),
-            ("key-play", "PLAY", "收藏 · P", SimKey::Play),
+            ("key-play", "PLAY", "收藏 LUT · P", SimKey::Play),
         ];
         let keys = div()
             .w_full()
@@ -878,7 +974,7 @@ impl SimulatorApp {
                 Button::new("key-fn4")
                     .outline()
                     .xsmall()
-                    .label("Fn4")
+                    .label("打开菜单")
                     .tooltip("菜单 · F4")
                     .on_click(cx.listener(|this, _, _, cx| this.open_menu(cx))),
             );
@@ -901,11 +997,59 @@ impl SimulatorApp {
                     .when(self.lang != lang, |b| b.ghost())
                     .on_click(cx.listener(move |this, _, _, cx| this.set_lang(lang, cx)))
             }));
+        let screen = h_flex().gap_1().children(
+            [("sim-full", "100%", false), ("sim-small", "50%", true)]
+                .into_iter()
+                .map(|(id, label, small)| {
+                    Button::new(id)
+                        .xsmall()
+                        .label(label)
+                        .when(self.small_screen == small, |b| b.primary())
+                        .when(self.small_screen != small, |b| b.ghost())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.small_screen = small;
+                            cx.notify();
+                        }))
+                }),
+        );
+        let refresh = h_flex().gap_1().children(
+            [
+                ("lcd-off", "即时", 0u32),
+                ("lcd-mid", "120 ms", 120),
+                ("lcd-slow", "300 ms", 300),
+            ]
+            .into_iter()
+            .map(|(id, label, budget)| {
+                Button::new(id)
+                    .xsmall()
+                    .label(label)
+                    .tooltip("假设的整屏刷新时间，局部更新按实际分段数折算")
+                    .when(self.refresh_ms == budget, |b| b.primary())
+                    .when(self.refresh_ms != budget, |b| b.ghost())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.refresh_task = None;
+                        this.refresh_queued = false;
+                        this.refresh_ms = budget;
+                        this.paint_frame(
+                            if budget > 0 {
+                                Paint::Lcd {
+                                    budget: 0,
+                                    elapsed: 0,
+                                }
+                            } else {
+                                Paint::Frame(0)
+                            },
+                            cx,
+                        );
+                        cx.notify();
+                    }))
+            }),
+        );
         let ratios = [
             ("hud-off", "关闭", 0),
             ("hud-239", "2.39:1", 1),
             ("hud-169", "16:9", 4),
-            ("hud-11", "1:1", 6),
+            ("hud-11", "1:1", 5),
         ];
         let guides = div()
             .w_full()
@@ -934,6 +1078,26 @@ impl SimulatorApp {
                     .child(div().text_size(px(13.)).text_color(muted).child("菜单语言"))
                     .child(languages),
             )
+            .child(
+                h_flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_size(px(13.)).text_color(muted).child("屏幕缩放"))
+                    .child(screen),
+            )
+            .when(self.engine.is_some(), |el| {
+                el.child(
+                    v_flex()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(muted)
+                                .child("整屏刷新（估算）"),
+                        )
+                        .child(refresh),
+                )
+            })
             .child(
                 v_flex()
                     .gap_2()
@@ -1088,6 +1252,17 @@ pub fn open_simulator(
 #[cfg(test)]
 mod tests {
     use super::{Dial, DialScroll, ScrollDelta, SimKey, point, px};
+
+    #[test]
+    fn simulator_icon_includes_play_badge() {
+        let icon = image::load_from_memory(super::SIM_ICON)
+            .unwrap()
+            .into_rgba8();
+        assert_eq!(icon.dimensions(), (96, 96));
+        assert_eq!(icon.get_pixel(0, 0)[3], 0);
+        assert_eq!(icon.get_pixel(75, 75).0, [255; 4]);
+        assert_eq!(icon.get_pixel(63, 75).0, [32, 99, 223, 255]);
+    }
 
     #[test]
     fn wheel_routes_one_detent_and_respects_explicit_dial() {

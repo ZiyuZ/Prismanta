@@ -32,6 +32,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fs::write(out.join("g100d-fn4.png"), pixmap.encode_png()?)?;
     }
     let symbol = include_str!("../../docs/assets/Prismanta-symbol.svg");
+    let badge = if env!("CARGO_PKG_NAME") == "prismanta-sim" {
+        r##"<circle cx="940" cy="940" r="234" fill="#2063df" stroke="white" stroke-width="46"/>
+        <path d="M868 819 L1065 940 L868 1061 Z" fill="white" stroke="white"
+              stroke-width="20" stroke-linejoin="round"/>"##
+    } else {
+        ""
+    };
     // Keep the original full-colour mark legible on both light and dark desktops.
     let svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200" width="1200" height="1200">
@@ -41,6 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
       <rect x="12" y="12" width="1176" height="1176" rx="282"
             fill="url(#tile)" stroke="#91afcd" stroke-width="12"/>
       <g transform="translate(0 126)">{symbol}</g>
+      {badge}
     </svg>"##
     );
     let tree = usvg::Tree::from_str(&svg, &usvg::Options::default())?;

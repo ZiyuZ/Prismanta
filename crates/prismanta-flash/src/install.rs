@@ -3,16 +3,95 @@ use super::{
     CFG_BACKUP_FILENAME, CFG_FILENAME, LOADER_BACKUP_FILENAME, LOADER_FILENAME, LOADER_MAGIC,
     merged_cfg, ram_boot::LDR_WINDOW,
 };
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{self, Read, Write},
     path::Path,
 };
 
-pub struct LoaderImage(Vec<u8>);
+pub struct LoaderImage {
+    bytes: Vec<u8>,
+    version: Option<String>,
+}
+
+pub const INVALID_TARGET_MESSAGE: &str = "无法确认机内固件支持当前资源库，请先安装 Prismanta 固件";
+
+fn valid_version(version: &str) -> bool {
+    let mut fields = version.split('.');
+    (0..3).all(|_| {
+        fields.next().is_some_and(|field| {
+            (1..=5).contains(&field.len()) && field.bytes().all(|b| b.is_ascii_digit())
+        })
+    }) && fields.next().is_none()
+}
+
+// The settings label in prismanta_core.c is part of the image itself.
+// Ambiguous, malformed and unterminated labels must not identify a release.
+fn embedded_version(bytes: &[u8]) -> Option<&str> {
+    const LABEL: &[u8] = b"Prismanta v";
+    let mut offsets = bytes
+        .windows(LABEL.len())
+        .enumerate()
+        .filter_map(|(i, w)| (w == LABEL).then_some(i + LABEL.len()));
+    let tail = &bytes[offsets.next()?..];
+    let end = tail.iter().take(18).position(|byte| *byte == 0)?;
+    let version = std::str::from_utf8(&tail[..end]).ok()?;
+    (valid_version(version) && offsets.next().is_none()).then_some(version)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardFirmware {
+    Version(String),
+    Unversioned,
+    Missing,
+    Unreadable,
+}
+
+impl CardFirmware {
+    /// Select a file update, never infer whether a RAM hook is still active.
+    pub fn is_update(&self) -> bool {
+        matches!(self, Self::Version(_))
+    }
+
+    /// Only describes the file on the card. No inference about running code.
+    pub fn inspect(root: &Path) -> Self {
+        match LoaderImage::read_bytes(&root.join(LOADER_FILENAME)) {
+            Ok(bytes) => embedded_version(&bytes)
+                .map(|v| Self::Version(v.to_owned()))
+                .unwrap_or(Self::Unversioned),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Self::Missing,
+            Err(_) => Self::Unreadable,
+        }
+    }
+}
+
+// Optional display metadata for packaged builds. Never infer the camera's
+// activation state or use the sidecar as authorization to install an image.
+fn build_version(path: &Path, bytes: &[u8]) -> Option<String> {
+    let mut manifest = String::new();
+    fs::File::open(path.with_added_extension("version"))
+        .ok()?
+        .take(128)
+        .read_to_string(&mut manifest)
+        .ok()?;
+    let (version, digest) = manifest.trim().split_once(' ')?;
+    if !valid_version(version)
+        || digest.len() != 64
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    for (i, byte) in Sha256::digest(bytes).iter().enumerate() {
+        if u8::from_str_radix(&digest[i * 2..i * 2 + 2], 16).ok()? != *byte {
+            return None;
+        }
+    }
+    Some(version.to_owned())
+}
 
 impl LoaderImage {
-    pub fn read(path: &Path) -> io::Result<Self> {
+    fn read_bytes(path: &Path) -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();
         fs::File::open(path)?
             .take(u64::from(LDR_WINDOW) + 1)
@@ -24,11 +103,52 @@ impl LoaderImage {
                 "无效的 G100D 固件文件",
             ));
         }
-        Ok(Self(bytes))
+        Ok(bytes)
+    }
+
+    pub fn bundled() -> io::Result<Self> {
+        Self::read(&std::env::current_exe()?.with_file_name(LOADER_FILENAME))
+    }
+
+    pub fn read(path: &Path) -> io::Result<Self> {
+        let bytes = Self::read_bytes(path)?;
+        let version = embedded_version(&bytes)
+            .map(str::to_owned)
+            .or_else(|| build_version(path, &bytes));
+        Ok(Self { bytes, version })
+    }
+
+    pub fn version(&self) -> Option<&str> {
+        self.version.as_deref()
+    }
+
+    /// Verify the actual resource format marker independently of release metadata.
+    pub fn supports_pms2(&self) -> bool {
+        const MARKER: &[u8] = b"\0PRISM:PMS2\0";
+        self.bytes.windows(MARKER.len()).any(|w| w == MARKER)
+    }
+
+    pub fn check_library_target(root: &Path, installing: Option<&Self>) -> io::Result<()> {
+        let compatible = match installing {
+            Some(image) => image.supports_pms2(),
+            None => match Self::read(&root.join(LOADER_FILENAME)) {
+                Ok(image) => image.supports_pms2(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(e),
+            },
+        };
+        if compatible {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                INVALID_TARGET_MESSAGE,
+            ))
+        }
     }
 
     pub fn size(&self) -> usize {
-        self.0.len()
+        self.bytes.len()
     }
 
     pub fn install_verified(
@@ -45,7 +165,11 @@ impl LoaderImage {
         })?;
         for (name, bak, data) in [
             (CFG_FILENAME, CFG_BACKUP_FILENAME, config.as_slice()),
-            (LOADER_FILENAME, LOADER_BACKUP_FILENAME, self.0.as_slice()),
+            (
+                LOADER_FILENAME,
+                LOADER_BACKUP_FILENAME,
+                self.bytes.as_slice(),
+            ),
         ] {
             let file = root.join(name);
             match fs::read(&file) {
@@ -58,7 +182,7 @@ impl LoaderImage {
             publish(root, name, data, &verify_target)?;
         }
         verify_target()?;
-        if fs::read(root.join(LOADER_FILENAME))? != self.0
+        if fs::read(root.join(LOADER_FILENAME))? != self.bytes
             || fs::read(root.join(CFG_FILENAME))? != config
         {
             return Err(io::Error::new(
@@ -97,6 +221,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn version_uses_the_exact_settings_label() {
+        assert_eq!(
+            embedded_version(b"G100..Prismanta v1.20.345\0next"),
+            Some("1.20.345")
+        );
+        for bytes in [
+            &b"Prismanta v1.2.3"[..],
+            b"Prismanta v1.2.3\0Prismanta v1.2.4\0",
+            b"Prismanta v1.2.3.4\0",
+            b"Prismanta v1.x.3\0",
+            b"Prismanta v1..3\0",
+            b"Prismanta v1.2.333333\0",
+        ] {
+            assert_eq!(embedded_version(bytes), None);
+        }
+    }
+
+    #[test]
     fn only_confirmed_loader_is_published_and_verified() -> io::Result<()> {
         let root = std::env::temp_dir().join(format!(
             "prismanta-install-{}-{}",
@@ -114,10 +256,29 @@ mod tests {
             assert!(LoaderImage::read(&source).is_err());
         }
         fs::write(&source, b"G100test")?;
+        assert!(LoaderImage::read(&source)?.version().is_none());
+        let digest: String = Sha256::digest(b"G100test")
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect();
+        fs::write(
+            source.with_added_extension("version"),
+            format!("1.2.3 {digest}\n"),
+        )?;
         let image = LoaderImage::read(&source)?;
+        assert_eq!(image.version(), Some("1.2.3"));
         fs::write(&source, b"G100next")?;
+        assert!(LoaderImage::read(&source)?.version().is_none());
         let dest = root.join(LOADER_FILENAME);
+        assert_eq!(CardFirmware::inspect(&root), CardFirmware::Missing);
+        fs::write(&dest, b"G100testPrismanta v1.2.3\0")?;
+        assert_eq!(
+            CardFirmware::inspect(&root),
+            CardFirmware::Version("1.2.3".into())
+        );
+        assert_eq!(LoaderImage::read(&dest)?.version(), Some("1.2.3"));
         fs::write(&dest, b"old")?;
+        assert_eq!(CardFirmware::inspect(&root), CardFirmware::Unreadable);
         fs::write(root.join(CFG_FILENAME), b"lang=1\ncustom=9\n")?;
         let write = |verify: &dyn Fn() -> io::Result<()>| {
             image.install_verified(&root, "lang=0\n", true, verify)
@@ -126,6 +287,13 @@ mod tests {
         assert_eq!(fs::read(&dest)?, b"old");
         write(&|| Ok(()))?;
         assert_eq!(fs::read(&dest)?, b"G100test");
+        assert_eq!(CardFirmware::inspect(&root), CardFirmware::Unversioned);
+        assert!(!CardFirmware::inspect(&root).is_update());
+        fs::write(root.join("PRISM.RUN"), "starting\n")?;
+        assert!(!CardFirmware::inspect(&root).is_update());
+        fs::write(root.join("PRISM.RUN"), "ok\n")?;
+        assert_eq!(CardFirmware::inspect(&root), CardFirmware::Unversioned);
+        assert!(!CardFirmware::inspect(&root).is_update());
         assert_eq!(fs::read(root.join(LOADER_BACKUP_FILENAME))?, b"old");
         assert_eq!(fs::read(root.join(CFG_FILENAME))?, b"lang=0\ncustom=9\n");
         // Change the just-verified file before the final readback.

@@ -30,6 +30,8 @@ typedef enum {
     PRISMANTA_KEY_DIAL_PREV = 15,
     PRISMANTA_KEY_DIAL_NEXT = 16,
     PRISMANTA_KEY_MANAGE = 17, /* long SET */
+    PRISMANTA_KEY_FN3 = 18,
+    PRISMANTA_KEY_FN4 = 19,
 } prismanta_key_t;
 
 typedef enum {

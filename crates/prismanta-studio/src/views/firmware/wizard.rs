@@ -1,17 +1,15 @@
 use super::panel;
+use crate::state::{OsdLanguage, shortcut_label};
 use crate::{
     PrismantaStudio,
     i18n::{UiLang, t},
     palette::StudioPalette,
 };
-use gpui_kit::component::{
-    Disableable,
-    button::{Button, ButtonVariants},
-    h_flex, v_flex,
-};
+use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use prismanta_flash::usb_watch::{Progress, ProgressState};
+use prismanta_flash::usb_service::ActivationProgress;
+use prismanta_flash::usb_watch::{CONNECTION_WAIT, Observation, Progress, ProgressState};
 
 mod fn4;
 pub(crate) mod storage;
@@ -56,7 +54,10 @@ fn stepper<const N: usize>(current: usize, p: StudioPalette, labels: [&'static s
             })
             .text_sm()
             .font_weight(FontWeight::SEMIBOLD)
-            .child((index + 1).to_string());
+            .when(earlier, |el| {
+                el.child(Icon::new(IconName::Check).size(px(16.)))
+            })
+            .when(!earlier, |el| el.child((index + 1).to_string()));
         let item = v_flex()
             .id(("wizard-step", index))
             .flex_1()
@@ -88,275 +89,286 @@ fn stepper<const N: usize>(current: usize, p: StudioPalette, labels: [&'static s
     bar
 }
 
-fn monitor_message(
-    event: &prismanta_flash::usb_watch::Observation,
-    lang: UiLang,
-) -> (String, bool) {
-    use prismanta_flash::usb_watch::Observation::*;
-    let error = matches!(event, Error(_) | Multiple);
-    let message: String = match event {
-        Absent => t(lang, "未检测到相机", "No camera detected").into(),
-        Storage => t(lang, "存储模式", "Storage mode").into(),
-        Multiple => t(lang, "请只连接一台相机", "Connect only one camera").into(),
-        ServiceConnected => t(lang, "工程模式", "Service mode").into(),
-        Checking => t(
-            lang,
-            "工程模式 · 正在读取状态",
-            "Service mode · Reading status",
-        )
-        .into(),
-        Verified { .. } => t(lang, "检测完成", "Check complete").into(),
-        Error(reason) if prismanta_flash::usb_watch::is_usb_timeout(reason) => {
-            t(lang, "读取超时", "Read timed out").into()
-        }
-        Error(_) => t(lang, "读取失败", "Read failed").into(),
-    };
-    (message, error)
+// The last write still needs readback. Only an Installed result can finish setup.
+fn pending_percent(done: usize, total: usize) -> Option<usize> {
+    (total > 0).then(|| (done.saturating_mul(100) / total).min(99))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Progress, ProgressState, UiLang, monitor_message, progress_text};
+    use super::{UiLang, pending_percent};
 
     #[test]
-    fn last_verified_progress_keeps_remaining_count_visible() {
-        let progress = Progress {
-            done: 20,
-            total: 44,
-            state: ProgressState::Checked,
-        };
-        assert_eq!(
-            progress_text(Some(progress), UiLang::Zh),
-            "上次确认 20/44 · 剩余 24"
-        );
-        assert_eq!(
-            progress_text(Some(progress), UiLang::En),
-            "Last verified 20/44 · 24 left"
-        );
-        let paused = Progress {
-            state: ProgressState::Paused,
-            ..progress
-        };
-        let interrupted = Progress {
-            state: ProgressState::Interrupted,
-            ..progress
-        };
-        assert_ne!(
-            progress_text(Some(paused), UiLang::Zh),
-            progress_text(Some(interrupted), UiLang::Zh)
-        );
+    fn progress_never_promises_success_before_verification() {
+        assert_eq!(pending_percent(20, 44), Some(45));
+        assert_eq!(pending_percent(44, 44), Some(99));
+        assert_eq!(pending_percent(0, 0), None);
     }
 
     #[test]
-    fn usb_status_tracks_language_and_distinguishes_failures() {
-        use prismanta_flash::usb_watch::Observation;
-        let status = Observation::Verified {
-            done: 0,
-            total: 44,
-            installed: false,
-        };
-        assert_eq!(
-            monitor_message(&status, UiLang::Zh),
-            ("检测完成".into(), false)
-        );
-        assert_eq!(
-            monitor_message(&status, UiLang::En),
-            ("Check complete".into(), false)
-        );
-        assert_eq!(
-            monitor_message(&Observation::Absent, UiLang::Zh),
-            ("未检测到相机".into(), false)
-        );
-        assert!(monitor_message(&Observation::Multiple, UiLang::Zh).1);
-        assert_eq!(
-            monitor_message(&Observation::Error("STALL".into()), UiLang::En),
-            ("Read failed".into(), true)
-        );
-        assert_eq!(
-            monitor_message(
-                &Observation::Error("USB timeout (3000 ms)".into()),
-                UiLang::Zh
-            ),
-            ("读取超时".into(), true)
-        );
-    }
-}
-
-fn progress_text(history: Option<Progress>, lang: UiLang) -> String {
-    let Some(Progress { done, total, state }) = history else {
-        return t(
-            lang,
-            "已连接工程模式，准备激活 RAM",
-            "Service mode connected. Ready to activate RAM.",
-        )
-        .into();
-    };
-    let status = match state {
-        ProgressState::Installed => t(lang, "RAM 已激活", "RAM activated"),
-        ProgressState::Interrupted => t(lang, "通信中断", "Interrupted"),
-        ProgressState::Paused => t(lang, "安装暂停", "Paused"),
-        ProgressState::Checked => t(lang, "上次确认", "Last verified"),
-    };
-    let remaining = total.saturating_sub(done);
-    if remaining == 0 {
-        return format!("{status} · {done}/{total}");
-    }
-    match lang {
-        UiLang::Zh => format!("{status} {done}/{total} · 剩余 {remaining}"),
-        UiLang::En => format!("{status} {done}/{total} · {remaining} left"),
-    }
-}
-
-fn connection_page(
-    studio: &PrismantaStudio,
-    p: StudioPalette,
-    cx: &mut Context<PrismantaStudio>,
-) -> impl IntoElement {
-    let lang = studio.state.lang;
-    let watching = studio.usb_watch_stop.is_some();
-    let busy = studio.state.ram_activating;
-    let monitor = studio
-        .usb_observation
-        .as_ref()
-        .map(|event| monitor_message(event, lang));
-    let usb = if studio.usb_watch_stopping {
-        t(lang, "正在停止…", "Stopping…").into()
-    } else if busy {
-        t(lang, "正在处理…", "Working…").into()
-    } else if watching
-        && matches!(
-            studio.usb_observation,
-            None | Some(prismanta_flash::usb_watch::Observation::Absent)
-        )
-    {
-        let seconds = prismanta_flash::usb_watch::CONNECTION_WAIT.as_secs();
-        match lang {
-            UiLang::Zh => format!("等待相机连接，最多 {seconds} 秒"),
-            UiLang::En => format!("Waiting for camera · up to {seconds}s"),
+    fn connection_failures_offer_retries_without_reporting_success() {
+        use super::{Observation::*, connection_error};
+        for event in [Absent, Storage, Multiple, Error("USB".into())] {
+            assert!(
+                connection_error(&event, UiLang::Zh)
+                    .unwrap()
+                    .contains("重试")
+            );
+            assert!(
+                connection_error(&event, UiLang::En)
+                    .unwrap()
+                    .contains("try again")
+            );
         }
-    } else if let Some((message, _)) = &monitor {
-        message.clone()
-    } else if studio.previous_read_timeout {
-        t(lang, "上次读取超时", "Last read timed out").into()
-    } else {
-        t(lang, "请重新检测连接", "Check the USB connection again.").into()
-    };
+        assert!(connection_error(&ServiceConnected, UiLang::Zh).is_none());
+    }
+}
 
-    let failed = studio.previous_read_timeout || monitor.is_some_and(|(_, error)| error);
-    v_flex()
-        .w_full()
-        .gap_4()
-        .items_center()
-        .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child(t(
+fn connection_error(event: &Observation, lang: UiLang) -> Option<&'static str> {
+    Some(match event {
+        Observation::Absent => t(
             lang,
-            "关机后按住 Fn4 + WB + DISP 开机，再连接 USB 线。",
-            "Turn the camera off. Hold Fn4 + WB + DISP while turning it on, then connect USB.",
-        )))
+            "连接超时。请检查 USB 线后重试。",
+            "Connection timed out. Check the USB cable and try again.",
+        ),
+        Observation::Storage => t(
+            lang,
+            "相机仍在存储模式。请安全弹出磁盘，按上方步骤重新开机后重试。",
+            "Storage mode detected. Eject the drive, repeat the steps above and try again.",
+        ),
+        Observation::Multiple => t(
+            lang,
+            "请只连接一台相机后重试。",
+            "Connect only one camera and try again.",
+        ),
+        Observation::Error(_) => t(
+            lang,
+            "检测失败。请检查 USB 连接后重试。",
+            "Check failed. Check the USB connection and try again.",
+        ),
+        _ => return None,
+    })
+}
+
+fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
+    let lang = studio.state.lang;
+    let checking = studio.usb_watch_stop.is_some();
+    let heading = t(
+        lang,
+        "按住 Fn4 + WB + DISP 开机",
+        "Hold Fn4 + WB + DISP at startup",
+    );
+    let action = t(
+        lang,
+        "先关闭相机，同时按住图中三个按键并开机。开机后松开按键，接上 USB 线。",
+        "Turn the camera off. Hold all three buttons while turning it on. Release them and connect USB.",
+    );
+    let hint = t(
+        lang,
+        "开机后仍显示正常拍摄画面也没关系。工程模式可能没有特殊标志，Studio 会通过 USB 确认。",
+        "The usual shooting screen may appear without a service mode indicator. Studio will check over USB.",
+    );
+    let mut instructions = v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_3()
+        .text_sm()
         .child(
             div()
-                .text_sm()
-                .text_color(if failed { rgb(0xdb5252) } else { p.fg })
-                .child(usb),
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(heading),
         )
+        .child(div().child(action))
+        .child(div().text_color(p.muted).child(hint));
+    if checking {
+        let seconds = CONNECTION_WAIT.as_secs();
+        let message = match lang {
+            UiLang::Zh => format!("正在检测工程模式，最多等待 {seconds} 秒…"),
+            UiLang::En => format!("Checking for service mode for up to {seconds}s…"),
+        };
+        instructions = instructions.child(div().text_color(p.accent).child(message));
+    } else if let Some(error) = studio
+        .usb_observation
+        .as_ref()
+        .and_then(|event| connection_error(event, lang))
+    {
+        instructions = instructions.child(div().text_color(rgb(0xdb5252)).child(error));
+    }
+    h_flex()
+        .w_full()
+        .items_center()
+        .gap_7()
+        .child(fn4::camera(fn4::Diagram::Service))
+        .child(instructions)
+}
+
+fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> Div {
+    let lang = studio.state.lang;
+    let prefs = studio.state.prefs;
+    let camera_lang = match prefs.osd_language {
+        OsdLanguage::Chinese => UiLang::Zh,
+        OsdLanguage::English => UiLang::En,
+    };
+    let notice = t(camera_lang, "Prismanta 已加载", "Prismanta loaded");
+    let shortcut = shortcut_label(prefs.fn_shortcut, lang);
+    let headline = if update {
+        t(
+            lang,
+            "重启相机以加载新固件",
+            "Restart the camera to load the update",
+        )
+    } else {
+        t(lang, "Prismanta 安装完成", "Prismanta installed")
+    };
+    let instruction = match lang {
+        UiLang::Zh => format!("看到「{notice}」后，{shortcut} 打开菜单。"),
+        UiLang::En => format!("Wait for “{notice}”. {shortcut} to open the menu."),
+    };
+    h_flex()
+        .w_full()
+        .items_center()
+        .gap_7()
+        .child(fn4::camera(fn4::Diagram::Loaded {
+            notice,
+            key: prefs.fn_shortcut.key,
+        }))
         .child(
-            Button::new("fw-usb-watch")
-                .outline()
-                .disabled(busy || studio.usb_watch_stopping)
-                .label(if studio.usb_watch_stopping {
-                    t(lang, "正在停止…", "Stopping…")
-                } else if watching {
-                    t(lang, "取消检测", "Cancel check")
-                } else {
-                    t(lang, "检测连接", "Check USB")
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_3()
+                .text_sm()
+                .child(
+                    Icon::new(IconName::CircleCheck)
+                        .size(px(32.))
+                        .text_color(p.green),
+                )
+                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(headline))
+                .when(update, |el| {
+                    let version = studio.loader.as_ref().and_then(|v| v.version())
+                        .map(|v| format!(" v{v}")).unwrap_or_default();
+                    let message = match lang {
+                        UiLang::Zh => format!("Prismanta{version} 已写入并通过校验。"),
+                        UiLang::En => format!("Prismanta{version} was written and verified."),
+                    };
+                    el.child(div().text_color(p.muted).child(message))
                 })
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_usb_watch(cx))),
+                .child(t(
+                    lang,
+                    "拔下 USB 线，关闭相机再开机。无需按住任何按键，也不用取出电池。",
+                    "Unplug USB and switch the camera off and back on. Leave the battery in and don’t hold any buttons.",
+                ))
+                .child(div().text_color(p.muted).child(instruction)),
         )
 }
 
-fn progress_page(
-    studio: &PrismantaStudio,
-    p: StudioPalette,
-    cx: &mut Context<PrismantaStudio>,
-) -> impl IntoElement {
+fn progress_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
     let lang = studio.state.lang;
     let busy = studio.state.ram_activating;
     let history = studio.usb_progress;
-    let paused = history.is_some_and(|item| {
-        item.state == ProgressState::Paused && item.done > 0 && item.done < item.total
-    });
-    let error = studio
-        .usb_observation
-        .as_ref()
-        .map(|e| monitor_message(e, lang))
-        .filter(|(_, err)| *err)
-        .map(|(msg, _)| msg)
-        .or_else(|| {
-            studio
-                .previous_read_timeout
-                .then(|| t(lang, "上次读取超时", "Last read timed out").to_string())
-        });
+    if history.is_some_and(|item| item.state == ProgressState::Installed) {
+        return completed_page(studio, p, false);
+    }
+    let (title, percent, hint) = if busy {
+        let (label, value) = match studio.activation_progress {
+            Some(ActivationProgress::Writing { done, total }) => (
+                t(lang, "正在安装 Prismanta", "Installing Prismanta"),
+                pending_percent(done, total),
+            ),
+            Some(ActivationProgress::Verifying) => (
+                t(lang, "正在校验安装结果…", "Verifying installation…"),
+                None,
+            ),
+            None => (t(lang, "正在检查相机…", "Checking camera…"), None),
+        };
+        (
+            label,
+            value,
+            t(
+                lang,
+                "请保持相机开机和 USB 连接。",
+                "Keep the camera on and connected.",
+            ),
+        )
+    } else if studio.state.sync_feedback_is_error {
+        (
+            studio.state.sync_feedback.as_deref().unwrap_or(t(
+                lang,
+                "安装未完成",
+                "Installation incomplete",
+            )),
+            None,
+            t(
+                lang,
+                "请确认只连接了一台 DC-G100D，然后重新检测工程模式。",
+                "Connect only one DC-G100D, then check service mode again.",
+            ),
+        )
+    } else if let Some(Progress { done, total, state }) = history {
+        let reconnected = matches!(studio.usb_observation, Some(Observation::ServiceConnected));
+        let label = match state {
+            ProgressState::Interrupted if !reconnected => {
+                t(lang, "连接中断", "Connection interrupted")
+            }
+            _ => t(lang, "安装已暂停", "Installation paused"),
+        };
+        let hint = if reconnected {
+            t(
+                lang,
+                "已重新连接工程模式，可以继续安装。",
+                "Service mode reconnected. Resume setup when ready.",
+            )
+        } else {
+            t(
+                lang,
+                "请拔线并关机，按住 Fn4 + WB + DISP 开机，重新连接 USB 后继续安装。",
+                "Unplug USB and power off. Hold Fn4 + WB + DISP while turning on, reconnect USB and resume setup.",
+            )
+        };
+        (label, pending_percent(done, total), hint)
+    } else {
+        (
+            t(lang, "已检测到工程模式", "Service mode detected"),
+            None,
+            t(
+                lang,
+                "点击「完成安装」激活 Prismanta。安装期间请保持连接。",
+                "Click Finish installation to activate Prismanta. Keep USB connected.",
+            ),
+        )
+    };
     v_flex()
         .w_full()
+        .min_h(px(226.))
+        .justify_center()
+        .items_center()
         .gap_4()
         .child(
-            h_flex()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    div()
-                        .text_base()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(progress_text(history, lang)),
-                )
-                .when_some(error, |el, reason| {
-                    el.child(div().text_sm().text_color(rgb(0xdb5252)).child(reason))
-                }),
-        )
-        .child(
             div()
-                .h(px(6.))
-                .w_full()
-                .rounded_full()
-                .bg(p.surface_2)
-                .when_some(history.filter(|item| item.total > 0), |el, item| {
-                    el.child(
-                        div()
-                            .w(relative(
-                                (item.done as f32 / item.total as f32).clamp(0., 1.),
-                            ))
-                            .h_full()
-                            .rounded_full()
-                            .bg(if item.state == ProgressState::Installed {
-                                p.green
-                            } else {
-                                p.accent
-                            }),
-                    )
+                .text_lg()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(match percent {
+                    Some(value) => format!("{title}  ·  {value}%"),
+                    None => title.to_string(),
                 }),
         )
-        .when(paused, |el| {
+        .when_some(percent, |el, value| {
             el.child(
                 div()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .child(t(lang,
-                            "关机后按住 Fn4(AF/AE LOCK)+WB+DISP 开机并连接 USB，然后点击「激活 RAM」继续。",
-                            "Power OFF, hold Fn4(AF/AE LOCK)+WB+DISP to boot, reconnect USB, then click Activate RAM.",
-                        )),
+                    .w_full()
+                    .max_w(px(420.))
+                    .h(px(6.))
+                    .rounded_full()
+                    .bg(p.surface_2)
+                    .child(
+                        div()
+                            .w(relative(value as f32 / 100.))
+                            .h_full()
+                            .rounded_full()
+                            .bg(p.accent),
+                    ),
             )
         })
-        .when(!history.is_some_and(|p|p.state==ProgressState::Installed), |el| el.child(
-            h_flex().justify_end().child(
-                Button::new("fw-ram-activate")
-                    .primary()
-                    .disabled(busy || studio.usb_watch_stop.is_some())
-                    .label(if busy {
-                        t(lang, "正在激活…", "Activating…")
-                    } else {
-                        t(lang, "激活 RAM", "Activate RAM")
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.perform_activate_ram_usb(cx))),
-            ),
-        ))
+        .child(div().text_sm().text_color(p.muted).child(hint))
 }

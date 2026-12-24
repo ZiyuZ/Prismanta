@@ -7,8 +7,15 @@
 extern "C" {
 #endif
 
+/* Firmware releases are independent of Studio and Panasonic's system version. */
+#define PRISMANTA_FIRMWARE_VERSION "0.1.5"
 #define PRISMANTA_SIM_WIDTH       960u
 #define PRISMANTA_SIM_HEIGHT      640u
+#define PRISMANTA_BAR_HEIGHT      38
+#define PRISMANTA_READY_WIDTH     256u
+#define PRISMANTA_READY_HEIGHT    46u
+#define PRISMANTA_READY_Y         96u
+#define PRISMANTA_READY_MS        1600u
 
 #define PRISMANTA_NLUT_HEADER_LEN 8u
 #define PRISMANTA_NLUT_REC_SIZE   2212u
@@ -20,11 +27,8 @@ typedef enum {
     PRISMANTA_TAB_FILMS  = 0,
     PRISMANTA_TAB_LUTS   = 1,
     PRISMANTA_TAB_TUNE   = 2,
-    PRISMANTA_TAB_GUIDES = 3,
-    PRISMANTA_TAB_PREFS  = 4,
-    PRISMANTA_TAB_COUNT  = 5,
-    /* Legacy alias */
-    PRISMANTA_TAB_FILM   = PRISMANTA_TAB_FILMS,
+    PRISMANTA_TAB_PREFS  = 3,
+    PRISMANTA_TAB_COUNT  = 4,
 } prismanta_tab_t;
 
 typedef enum {
@@ -48,14 +52,38 @@ typedef enum {
 } prismanta_grain_t;
 
 typedef enum {
-    PRISMANTA_TRIGGER_CLICK     = 0, /* Fn4 Click */
+    PRISMANTA_TRIGGER_FN4_CLICK     = 0, /* Fn4 Click */
     PRISMANTA_TRIGGER_FN1_HOLD  = 1, /* Fn1 Hold */
     PRISMANTA_TRIGGER_MENU_HOLD = 2, /* MENU Hold */
     PRISMANTA_TRIGGER_DISP_HOLD = 3, /* DISP Hold */
-    PRISMANTA_TRIGGER_COUNT     = 4,
-    /* Legacy alias */
-    PRISMANTA_TRIGGER_HOLD      = PRISMANTA_TRIGGER_FN1_HOLD,
+    PRISMANTA_TRIGGER_FN1_CLICK = 4,
+    PRISMANTA_TRIGGER_FN2_CLICK = 5,
+    PRISMANTA_TRIGGER_FN3_CLICK = 6,
+    PRISMANTA_TRIGGER_MENU_CLICK = 7,
+    PRISMANTA_TRIGGER_DISP_CLICK = 8,
+    PRISMANTA_TRIGGER_FN2_HOLD = 9,
+    PRISMANTA_TRIGGER_FN3_HOLD = 10,
+    PRISMANTA_TRIGGER_FN4_HOLD = 11,
+    PRISMANTA_TRIGGER_COUNT     = 12,
 } prismanta_trigger_mode_t;
+
+/* Picker order. Each row holds the short and long press IDs. */
+#define PRISMANTA_TRIGGER_KEYS 6
+static const uint8_t prismanta_trigger_pairs[PRISMANTA_TRIGGER_KEYS][2] = {
+    { PRISMANTA_TRIGGER_FN1_CLICK, PRISMANTA_TRIGGER_FN1_HOLD },
+    { PRISMANTA_TRIGGER_FN2_CLICK, PRISMANTA_TRIGGER_FN2_HOLD },
+    { PRISMANTA_TRIGGER_FN3_CLICK, PRISMANTA_TRIGGER_FN3_HOLD },
+    { PRISMANTA_TRIGGER_FN4_CLICK, PRISMANTA_TRIGGER_FN4_HOLD },
+    { PRISMANTA_TRIGGER_MENU_CLICK, PRISMANTA_TRIGGER_MENU_HOLD },
+    { PRISMANTA_TRIGGER_DISP_CLICK, PRISMANTA_TRIGGER_DISP_HOLD },
+};
+
+static inline uint8_t prismanta_trigger_index(uint8_t mode) {
+    for (uint8_t i = 0; i < PRISMANTA_TRIGGER_KEYS; i++) {
+        if (prismanta_trigger_pairs[i][0] == mode || prismanta_trigger_pairs[i][1] == mode) return i;
+    }
+    return 3u; /* Fn4 */
+}
 
 typedef enum {
     PRISMANTA_ACCENT_AMBER = 0,
@@ -81,22 +109,22 @@ typedef struct {
 
     /* Selection & favorite state (compact bitmask for up to 32 films). */
     uint16_t lut_index;         /* 0 = BYPASS, 1..lut_count = active pack record + 1 */
-    uint16_t last_lut_index;    /* Remembered non-zero LUT for quick SET toggle */
+    uint16_t last_lut_index;    /* Last non-zero resource in the card layout */
     uint16_t film_cursor;       /* Film shelf selection: 0 = original, 1..lut_count = film */
-    uint16_t lut_cursor;        /* Highlighted LUT (1..lut_count, 0 only when empty) */
+    uint16_t lut_cursor;        /* Quick list row, 0 = No LUT */
 
     /* UI navigation state. */
     uint8_t menu_open;
     uint8_t lang_id;            /* 0 = ZH, 1 = EN */
     uint8_t tab_index;          /* prismanta_tab_t */
-    uint8_t row_index;          /* 0 = tab bar, 1..N = active tab row */
+    uint8_t row_index;          /* 0 = tab strip, 1..N = panel row */
 
     /* Real-time grading parameters (applied in Live View). */
     uint8_t lut_strength;       /* 0..100 */
     int8_t wb_warm;             /* -12..+12 (cool..warm) */
     int8_t wb_tint;             /* -12..+12 (green..magenta) */
     int8_t contrast;            /* -20..+20 */
-    uint8_t grain_level;        /* prismanta_grain_t */
+    uint8_t grain_level;        /* Still JPEG only. Simulator shows an approximation. */
 
     /* Framing guides & body prefs. */
     uint8_t guide_mode;         /* prismanta_guide_t */
@@ -111,8 +139,32 @@ typedef struct {
     /* Touch drag tracking & peek mode. */
     uint8_t dial_edit;          /* SET toggles rear dial between rows and values. */
     uint8_t touch_target;       /* TOUCH_NONE when no slider is being dragged. */
-    uint8_t peek_mode;          /* 0 = deck visible, 1 = full-bleed DISP peek */
+    uint8_t tune_first : 2;     /* First visible parameter, zero based. */
+    bool peek_mode : 1;         /* Full-bleed DISP peek */
+    bool grain_unavailable : 1; /* Preserve saved values if the target cannot apply grain. */
 } prismanta_app_t;
+
+/* The opaque borders can be replaced without reconstructing the canisters.
+ * All coordinates and colors come from the same layout as the full painter. */
+#define PRISMANTA_FILM_COLUMNS 6
+typedef struct {
+    uint32_t id, rgb;
+    uint16_t x;
+} prismanta_film_card_t;
+
+typedef struct {
+    prismanta_film_card_t cards[PRISMANTA_FILM_COLUMNS];
+    uint16_t first, y, width, height;
+    uint8_t count, thickness, accent, lang, guide, dim, safe;
+} prismanta_film_strip_t;
+
+bool prismanta_film_strip(const prismanta_app_t *app, prismanta_film_strip_t *strip);
+bool prismanta_draw_ready(uint8_t *rgba, size_t capacity, uint8_t lang);
+
+/* Renderer owner only, between frames. Each slot starts with a fallback. */
+#define PRISMANTA_FONT_PX 24u
+uint16_t prismanta_font_code(size_t index);
+bool prismanta_font_replace(size_t index, const uint8_t *mask, size_t capacity, uint16_t side);
 
 void prismanta_app_init(prismanta_app_t *app, const prismanta_hal_t *hal);
 
@@ -140,6 +192,8 @@ bool prismanta_app_draw_osd(const prismanta_app_t *app, prismanta_fb_t *fb, size
 void prismanta_app_render(prismanta_app_t *app, uint32_t dt_ms, prismanta_fb_t *fb);
 
 /* Renders using caller-supplied background RGBA8 frame (width*height*4) or neutral chart if NULL. */
+void prismanta_app_render_scene(prismanta_app_t *app, uint32_t dt_ms, const uint8_t *bg_rgba,
+                                prismanta_fb_t *fb);
 void prismanta_app_render_with_bg(
     prismanta_app_t *app,
     uint32_t dt_ms,

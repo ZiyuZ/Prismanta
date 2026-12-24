@@ -18,44 +18,195 @@ static uint32_t lcd_pixel(const uint8_t *p) {
     return (r << 24) | (g << 16) | (b << 8) | a;
 }
 
-bool g100d_lcd_present(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t *scratch, size_t capacity) {
-    if (!lcd || !lcd->front || !lcd->back || lcd->words < G100D_LCD_WORDS ||
-        (app && (!scratch || capacity < G100D_BAND_BYTES))) return false;
+static bool valid_display(const g100d_lcd_t *lcd) {
+    if (!lcd || !lcd->front || !lcd->back || lcd->words < G100D_LCD_WORDS) return false;
     const uintptr_t f = (uintptr_t)lcd->front, b = (uintptr_t)lcd->back;
     if (((f | b) & 3u) || (f > b ? f - b : b - f) < G100D_LCD_WORDS * 4u) return false;
-    for (uint32_t y = 0; y < PRISMANTA_SIM_HEIGHT; y += G100D_BAND_ROWS) {
-        uint32_t n = PRISMANTA_SIM_HEIGHT - y;
-        if (n > G100D_BAND_ROWS) n = G100D_BAND_ROWS;
-        const uint32_t first = y * G100D_LCD_STRIDE;
-        const uint32_t bytes = ((n - 1u) * G100D_LCD_STRIDE + PRISMANTA_SIM_WIDTH) * 4u;
-        if (app) {
-            for (uint32_t i = 0; i < n * PRISMANTA_SIM_WIDTH * 4u; ++i) scratch[i] = 0u;
-            if (!prismanta_app_draw_osd_rows(app, scratch, capacity, (uint16_t)y, (uint16_t)n)) return false;
+    return true;
+}
+
+/* The visible plane is scanned continuously. Build the menu off screen first;
+ * the other LCD plane still belongs to Panasonic. Rows are lossless runs of
+ * up to 960 pixels. A six-bit palette hit uses one word, a miss adds RGBA.
+ * The panel and palette have one owner, shared with the serialized simulator. */
+#if defined(__arm__)
+__attribute__((section(".osd"), aligned(64)))
+#endif
+static uint16_t runs[172u * 1024u / sizeof(uint16_t)];
+static uint32_t palette[64];
+_Static_assert(PRISMANTA_SIM_WIDTH < 1024u, "LCD run length");
+
+static void clear_palette(void) {
+    for (unsigned i = 0; i < 64u; ++i) palette[i] = 0;
+}
+
+static unsigned color_key(uint32_t color) {
+    const unsigned key = (color * 2654435761u) >> 26;
+    return key ? key : 1u;
+}
+
+static size_t encode_row(const uint8_t *src, size_t end) {
+    for (unsigned x = 0; x < PRISMANTA_SIM_WIDTH;) {
+        const uint8_t *p = src + 4u * x;
+        const uint32_t color = lcd_pixel(p);
+        unsigned next = x + 1u;
+        while (next < PRISMANTA_SIM_WIDTH) {
+            const uint8_t *q = src + 4u * next;
+            if (q[0] != p[0] || q[1] != p[1] || q[2] != p[2] || q[3] != p[3]) break;
+            ++next;
         }
+        const unsigned key = color_key(color);
+        const unsigned length = next - x;
+        if (palette[key] == color) {
+            runs[end++] = (uint16_t)((key << 10) | length);
+        } else {
+            palette[key] = color;
+            runs[end++] = (uint16_t)length;
+            runs[end++] = (uint16_t)color;
+            runs[end++] = (uint16_t)(color >> 16);
+        }
+        x = next;
+    }
+    return end;
+}
+
+static bool commit_rows(const g100d_lcd_t *lcd, uint32_t first, uint32_t end, bool restore) {
+    const uint32_t offset = first * G100D_LCD_STRIDE;
+    const uint32_t bytes = ((end - first - 1u) * G100D_LCD_STRIDE + PRISMANTA_SIM_WIDTH) * 4u;
+    if (lcd->current && !lcd->current(lcd->front, lcd->back)) return false;
+    if (restore && lcd->prepare) lcd->prepare(lcd->back + offset, bytes);
+    clear_palette();
+    size_t pos = 0;
+    for (uint32_t y = first; y < end; ++y) {
+        if (lcd->current && (y - first) % G100D_BAND_ROWS == 0u &&
+            !lcd->current(lcd->front, lcd->back)) return false;
+        uint32_t *dst = lcd->front + y * G100D_LCD_STRIDE;
+        if (restore) {
+            const uint32_t *src = lcd->back + y * G100D_LCD_STRIDE;
+            for (unsigned x = 0; x < PRISMANTA_SIM_WIDTH; ++x) dst[x] = src[x];
+            continue;
+        }
+        for (unsigned x = 0; x < PRISMANTA_SIM_WIDTH;) {
+            const uint16_t token = runs[pos++];
+            const unsigned key = token >> 10;
+            uint32_t color = palette[key];
+            if (!key) {
+                color = (uint32_t)runs[pos] | ((uint32_t)runs[pos + 1u] << 16);
+                pos += 2u;
+                palette[color_key(color)] = color;
+            }
+            const unsigned stop = x + (token & 1023u);
+            while (x < stop) dst[x++] = color;
+        }
+    }
+    if (lcd->publish) lcd->publish(lcd->front + offset, bytes);
+    return !lcd->current || lcd->current(lcd->front, lcd->back);
+}
+
+static bool present_rows(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t *scratch,
+                         size_t capacity, uint32_t height) {
+    if (!app) return commit_rows(lcd, 0u, height, true);
+    clear_palette();
+    uint32_t first = 0;
+    size_t used = 0;
+    for (uint32_t y = 0; y < height; y += G100D_BAND_ROWS) {
+        uint32_t n = height - y;
+        if (n > G100D_BAND_ROWS) n = G100D_BAND_ROWS;
         if (lcd->current && !lcd->current(lcd->front, lcd->back)) return false;
-        if (!app && lcd->prepare) lcd->prepare(lcd->back + first, bytes);
+        for (uint32_t i = 0; i < n * PRISMANTA_SIM_WIDTH * 4u; ++i) scratch[i] = 0u;
+        if (!prismanta_app_draw_osd_rows(app, scratch, capacity, (uint16_t)y, (uint16_t)n)) return false;
         for (uint32_t row = 0; row < n; ++row) {
-            uint32_t offset = first + row * G100D_LCD_STRIDE;
-            uint32_t *dst = lcd->front + offset;
-            if (app) {
-                const uint8_t *src = scratch + row * PRISMANTA_SIM_WIDTH * 4u;
-                /* Glass panels and transparent rows are mostly flat. Avoid
-                 * three divides per pixel for runs of the same RGBA value. */
-                uint32_t previous = 0u, color = 0u;
-                for (uint32_t x = 0; x < PRISMANTA_SIM_WIDTH; ++x, src += 4) {
-                    const uint32_t rgba = (uint32_t)src[0] | ((uint32_t)src[1] << 8) |
-                                          ((uint32_t)src[2] << 16) | ((uint32_t)src[3] << 24);
-                    if (rgba != previous) {
-                        color = lcd_pixel(src);
-                        previous = rgba;
-                    }
-                    dst[x] = color;
-                }
+            /* Reserve the worst case for one row. For unusually noisy content,
+             * finish this group before starting a new independently coded one. */
+            if (used + 3u * PRISMANTA_SIM_WIDTH > sizeof(runs) / sizeof(runs[0])) {
+                if (!commit_rows(lcd, first, y + row, false)) return false;
+                first = y + row;
+                clear_palette();
+                used = 0;
+            }
+            used = encode_row(scratch + row * PRISMANTA_SIM_WIDTH * 4u, used);
+        }
+    }
+    return commit_rows(lcd, first, height, false);
+}
+
+bool g100d_lcd_present(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t *scratch, size_t capacity) {
+    if (!valid_display(lcd) || (app && (!scratch || capacity < G100D_BAND_BYTES))) return false;
+    return present_rows(lcd, app, scratch, capacity, PRISMANTA_SIM_HEIGHT);
+}
+
+static bool same_page(const prismanta_film_strip_t *a, const prismanta_film_strip_t *b) {
+    if (!a->count || a->count != b->count || a->first != b->first ||
+        a->accent != b->accent || a->lang != b->lang || a->guide != b->guide ||
+        a->dim != b->dim || a->safe != b->safe) return false;
+    for (uint8_t i = 0; i < b->count; ++i)
+        if (a->cards[i].id != b->cards[i].id) return false;
+    return true;
+}
+
+/* On a fixed shelf the canisters and labels never change on cursor movement.
+ * Paint only the solid edges, then publish all changed borders together. */
+static bool update_borders(const g100d_lcd_t *lcd, const prismanta_film_strip_t *old,
+                           const prismanta_film_strip_t *next) {
+    const uint32_t w = next->width, h = next->height, t = next->thickness;
+    uint32_t left = PRISMANTA_SIM_WIDTH, right = 0;
+    for (uint8_t i = 0; i < next->count; ++i) {
+        if (old->cards[i].rgb == next->cards[i].rgb) continue;
+        if (lcd->current && !lcd->current(lcd->front, lcd->back)) return false;
+        const uint32_t x = next->cards[i].x;
+        const uint32_t color = (next->cards[i].rgb << 8) | 255u;
+        if (x < left) left = x;
+        right = x + w;
+        for (uint32_t y = 0; y < h; ++y) {
+            uint32_t *row = lcd->front + (next->y + y) * G100D_LCD_STRIDE + x;
+            if (y < t || y >= h - t) {
+                for (uint32_t j = 0; j < w; ++j) row[j] = color;
             } else {
-                for (uint32_t x = 0; x < PRISMANTA_SIM_WIDTH; ++x) dst[x] = lcd->back[offset + x];
+                for (uint32_t j = 0; j < t; ++j) row[j] = row[w - 1u - j] = color;
             }
         }
-        if (lcd->publish) lcd->publish(lcd->front + first, bytes);
     }
+    if (right && lcd->publish)
+        lcd->publish(lcd->front + next->y * G100D_LCD_STRIDE + left,
+                     ((h - 1u) * G100D_LCD_STRIDE + right - left) * 4u);
+    return true;
+}
+
+bool g100d_lcd_menu(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t *scratch,
+                    size_t capacity, prismanta_film_strip_t *previous) {
+    if (!previous) return false;
+    prismanta_film_strip_t next;
+    if (!app || !valid_display(lcd) || !scratch || capacity < G100D_BAND_BYTES) {
+        previous->count = 0;
+        return false;
+    }
+    const bool shelf = prismanta_film_strip(app, &next);
+    const bool partial = shelf && same_page(previous, &next);
+    const bool ok = (!partial || update_borders(lcd, previous, &next)) &&
+        present_rows(lcd, app, scratch, capacity, partial ? PRISMANTA_BAR_HEIGHT : PRISMANTA_SIM_HEIGHT);
+    if (ok && shelf) {
+        /* The freestanding ARM build has no libc struct-copy helper. */
+        for (size_t i = 0; i < sizeof(next); ++i)
+            ((unsigned char *)previous)[i] = ((const unsigned char *)&next)[i];
+    } else previous->count = 0;
+    return ok;
+}
+
+/* Paint only the notification rectangle over the stock UI. A null scratch
+ * restores that rectangle from the untouched stock plane. */
+bool g100d_lcd_ready(const g100d_lcd_t *lcd, uint8_t *scratch, size_t capacity, uint8_t lang) {
+    if (!valid_display(lcd) || (scratch && !prismanta_draw_ready(scratch, capacity, lang))) return false;
+    if (lcd->current && !lcd->current(lcd->front, lcd->back)) return false;
+    const uint32_t first = PRISMANTA_READY_Y * G100D_LCD_STRIDE +
+                           (PRISMANTA_SIM_WIDTH - PRISMANTA_READY_WIDTH) / 2u;
+    const uint32_t bytes = ((PRISMANTA_READY_HEIGHT - 1u) * G100D_LCD_STRIDE + PRISMANTA_READY_WIDTH) * 4u;
+    if (!scratch && lcd->prepare) lcd->prepare(lcd->back + first, bytes);
+    for (uint32_t y = 0; y < PRISMANTA_READY_HEIGHT; ++y) {
+        const uint32_t start = first + y * G100D_LCD_STRIDE;
+        for (uint32_t x = 0; x < PRISMANTA_READY_WIDTH; ++x)
+            lcd->front[start + x] = scratch ? lcd_pixel(scratch + 4u * (y * PRISMANTA_READY_WIDTH + x))
+                                           : lcd->back[start + x];
+    }
+    if (lcd->publish) lcd->publish(lcd->front + first, bytes);
     return !lcd->current || lcd->current(lcd->front, lcd->back);
 }

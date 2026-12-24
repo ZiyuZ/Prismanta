@@ -1,10 +1,4 @@
-use gpui_kit::component::{
-    ActiveTheme, Disableable, Sizable,
-    button::{Button, ButtonVariants},
-    h_flex,
-    switch::Switch,
-    v_flex,
-};
+use gpui_kit::component::{ActiveTheme, Sizable, h_flex, switch::Switch, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -14,7 +8,138 @@ mod wizard;
 pub(crate) use wizard::storage::{StoragePhase, render as render_install, sync_panel};
 
 use crate::palette::StudioPalette;
-use crate::state::{FnShortcut, OsdLanguage, StudioScreen};
+use crate::state::{FnShortcut, OsdLanguage, TriggerKey};
+use prismanta_flash::install::{CardFirmware, LoaderImage};
+
+impl PrismantaStudio {
+    pub(crate) fn watch_firmware_versions(&mut self, cx: &mut Context<Self>) {
+        #[cfg(feature = "snapshots")]
+        if self.is_snapshot {
+            return;
+        }
+        self.local_firmware = None;
+        self.firmware_watch = Some(cx.spawn(async move |view, cx| {
+            let local = cx
+                .background_executor()
+                .spawn(async {
+                    LoaderImage::bundled()
+                        .ok()
+                        .and_then(|image| image.version().map(str::to_owned))
+                })
+                .await;
+            if view
+                .update(cx, |studio, cx| {
+                    studio.local_firmware = local;
+                    cx.notify();
+                })
+                .is_err()
+            {
+                return;
+            }
+            // Inspect the file once per attachment, not on every render or poll.
+            let mut previous = None;
+            loop {
+                // The sync panel owns device discovery while a transfer is pending.
+                match view.update(cx, |studio, _| {
+                    studio.storage.active() || studio.syncing_card
+                }) {
+                    Err(_) => return,
+                    Ok(true) => {
+                        previous = None;
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(1250))
+                            .await;
+                        continue;
+                    }
+                    Ok(false) => {}
+                }
+                let (volume, change) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let volume = prismanta_flash::camera_volume::detect().ok().flatten();
+                        let change = (volume != previous)
+                            .then(|| volume.as_ref().map(|v| CardFirmware::inspect(v.io_root())));
+                        (volume, change)
+                    })
+                    .await;
+                previous = volume;
+                if let Some(version) = change
+                    && view
+                        .update(cx, |studio, cx| {
+                            if studio.storage.active() || studio.syncing_card {
+                                return;
+                            }
+                            studio.card_firmware = version;
+                            cx.notify();
+                        })
+                        .is_err()
+                {
+                    return;
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(1250))
+                    .await;
+            }
+        }));
+    }
+}
+
+pub(crate) fn version_label(
+    lang: crate::i18n::UiLang,
+    local: Option<&str>,
+    card: Option<&CardFirmware>,
+) -> String {
+    let mut parts = Vec::new();
+    if let Some(v) = local {
+        parts.push(format!("{} v{v}", t(lang, "本地", "Local")));
+    }
+    if let Some(card) = card {
+        parts.push(match card {
+            CardFirmware::Version(v) => format!("{} v{v}", t(lang, "机内 SD 卡", "Camera SD card")),
+            CardFirmware::Unversioned => t(
+                lang,
+                "卡上固件版本未知",
+                "Unknown firmware version on SD card",
+            )
+            .into(),
+            CardFirmware::Missing => t(
+                lang,
+                "机内 SD 卡未找到固件",
+                "No firmware on camera SD card",
+            )
+            .into(),
+            CardFirmware::Unreadable => t(
+                lang,
+                "无法读取机内 SD 卡固件",
+                "Can’t read firmware on camera SD card",
+            )
+            .into(),
+        });
+    }
+    parts.join("  ·  ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CardFirmware, version_label};
+    use crate::i18n::UiLang;
+
+    #[test]
+    fn firmware_labels_keep_card_and_local_versions_separate() {
+        let local = Some("1.2.0");
+        assert_eq!(version_label(UiLang::Zh, local, None), "本地 v1.2.0");
+        let older = CardFirmware::Version("1.1.0".into());
+        assert_eq!(
+            version_label(UiLang::Zh, local, Some(&older)),
+            "本地 v1.2.0  ·  机内 SD 卡 v1.1.0"
+        );
+        assert_eq!(
+            version_label(UiLang::Zh, None, Some(&CardFirmware::Unversioned)),
+            "卡上固件版本未知"
+        );
+        assert!(!version_label(UiLang::En, None, Some(&CardFirmware::Missing)).contains("v1."));
+    }
+}
 
 pub fn render_firmware_view(
     studio: &PrismantaStudio,
@@ -28,23 +153,6 @@ pub fn render_firmware_view(
         .max_w(px(960.))
         .min_w_0()
         .gap_3()
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .child(section(t(lang, "固件", "Firmware"), p))
-                .child(
-                    Button::new("install-wizard")
-                        .primary()
-                        .small()
-                        .disabled(studio.syncing_card)
-                        .label(lang.install_firmware())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.navigate_to(StudioScreen::Install, cx)
-                        })),
-                ),
-        )
         .child(section(t(lang, "机身偏好", "Camera preferences"), p))
         .child(camera_preferences(studio, p, cx));
     div()
@@ -97,7 +205,7 @@ fn row(p: StudioPalette) -> Div {
 
 fn label(text: &'static str, p: StudioPalette) -> Div {
     div()
-        .text_sm()
+        .text_base()
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.fg)
         .child(text)
@@ -112,6 +220,87 @@ fn segments(p: StudioPalette) -> Div {
         .border_1()
         .border_color(p.border)
         .gap(px(2.))
+}
+
+impl PrismantaStudio {
+    fn select_trigger(&mut self, shortcut: FnShortcut, cx: &mut Context<Self>) {
+        if self.syncing_card || self.state.prefs.fn_shortcut == shortcut {
+            return;
+        }
+        self.state.set_trigger(shortcut);
+        if let StoragePhase::Ready(_, plan) = &mut self.storage {
+            plan.update_trigger(shortcut);
+        }
+        self.save_prefs(cx);
+        cx.notify();
+    }
+}
+
+fn trigger_controls(
+    studio: &PrismantaStudio,
+    p: StudioPalette,
+    cx: &mut Context<PrismantaStudio>,
+) -> Div {
+    let lang = studio.state.lang;
+    let shortcut = studio.state.prefs.fn_shortcut;
+    let keys = segments(p).children(
+        TriggerKey::ALL
+            .into_iter()
+            .zip(["sc-fn1", "sc-fn2", "sc-fn3", "sc-fn4", "sc-menu", "sc-disp"])
+            .map(|(key, id)| {
+                seg_btn(
+                    id,
+                    key.label(),
+                    shortcut.key == key,
+                    p,
+                    cx.listener(move |this, _, _, cx| {
+                        this.select_trigger(
+                            FnShortcut {
+                                key,
+                                ..this.state.prefs.fn_shortcut
+                            },
+                            cx,
+                        );
+                    }),
+                )
+            }),
+    );
+    let press = segments(p).children(
+        [
+            ("sc-short", t(lang, "短按", "Short press"), false),
+            ("sc-long", t(lang, "长按", "Long press"), true),
+        ]
+        .into_iter()
+        .map(|(id, text, hold)| {
+            seg_btn(
+                id,
+                text,
+                shortcut.hold == hold,
+                p,
+                cx.listener(move |this, _, _, cx| {
+                    this.select_trigger(
+                        FnShortcut {
+                            hold,
+                            ..this.state.prefs.fn_shortcut
+                        },
+                        cx,
+                    );
+                }),
+            )
+        }),
+    );
+    v_flex()
+        .w_full()
+        .child(
+            row(p)
+                .child(label(t(lang, "唤起按键", "Trigger key"), p))
+                .child(keys),
+        )
+        .child(
+            row(p)
+                .child(label(t(lang, "按键方式", "Press type"), p))
+                .child(press),
+        )
 }
 
 fn camera_preferences(
@@ -148,46 +337,14 @@ fn camera_preferences(
                     ),
                 ),
         )
-        .child(
-            row(p)
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(2.))
-                        .child(label(t(lang, "唤起按键", "Menu shortcut"), p))
-                        .when(prefs.fn_shortcut == FnShortcut::ClickFn4, |el| {
-                            el.child(div().text_size(px(13.)).text_color(p.muted).child(t(
-                                lang,
-                                "进入工程模式前，将 Fn4 设为 AF/AE LOCK。",
-                                "Assign AF/AE LOCK to Fn4 before entering service mode.",
-                            )))
-                        }),
-                )
-                .child(
-                    segments(p).children(
-                        FnShortcut::ALL
-                            .into_iter()
-                            .zip(["sc-fn4", "sc-fn1", "sc-menu", "sc-disp"])
-                            .map(|(key, id)| {
-                                seg_btn(
-                                    id,
-                                    key.label(lang),
-                                    prefs.fn_shortcut == key,
-                                    p,
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.state.prefs.fn_shortcut = key;
-                                        this.state.slots_dirty = true;
-                                        cx.notify();
-                                    }),
-                                )
-                            }),
-                    ),
-                ),
-        )
+        .child(trigger_controls(studio, p, cx))
         .child(switch_pref_row(
             "pref-auto-apply",
-            t(lang, "开机保持上次胶片", "Restore last film on boot"),
+            t(
+                lang,
+                "开机时恢复上次使用的胶片或 LUT",
+                "Restore the last film or LUT on startup",
+            ),
             prefs.auto_apply_last,
             true,
             p,
@@ -234,7 +391,7 @@ fn seg_btn(
         .py(px(4.0))
         .rounded(px(4.0))
         .cursor_pointer()
-        .text_xs()
+        .text_sm()
         .font_weight(FontWeight::MEDIUM)
         .when(active, |el| el.bg(p.surface).text_color(p.fg))
         .when(!active, |el| {

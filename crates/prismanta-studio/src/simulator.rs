@@ -16,13 +16,7 @@ impl StudioState {
         let (items, mut layout) = self.card_contents();
         layout.auto_apply = true;
         layout.active = match self.screen {
-            StudioScreen::Films => {
-                if self.selected_slot().film_id.is_some() {
-                    self.selected_slot_idx as u16 + 1
-                } else {
-                    0
-                }
-            }
+            StudioScreen::Films => self.selected_slot_idx as u16 + 1,
             StudioScreen::Luts => {
                 let entry = self.selected_lut()?;
                 let r = Self::resource(entry);
@@ -36,7 +30,7 @@ impl StudioState {
                         layout.quick.push(slot);
                         layout.quick.len() - 1
                     });
-                index as u16 + 13
+                index as u16 + library::FIRST_QUICK
             }
             _ => return None,
         };
@@ -155,15 +149,13 @@ mod tests {
         assert_eq!(items.len(), 347);
         assert_eq!(l.active, 2);
         assert_eq!(l.films[1].params.wb_warm, -7.);
-        state.selected_slot_mut().film_id = None;
-        assert_eq!(state.preview_layout().unwrap().1.active, 0);
         state.screen = StudioScreen::Luts;
         let before = state.pack_enabled_luts();
         state.selected_lut_idx = state.luts.iter().rposition(|e| !e.in_camera).unwrap();
         let (_, l) = state.preview_layout().unwrap();
         assert_eq!(l.quick.len(), before.0 + 1);
         assert_eq!(
-            l.quick[l.active as usize - 13].id,
+            l.quick[l.active as usize - prismanta_lut::library::FIRST_QUICK as usize].id,
             StudioState::resource(state.selected_lut().unwrap()).id
         );
         assert_eq!(state.pack_enabled_luts(), before);

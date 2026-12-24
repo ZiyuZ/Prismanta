@@ -45,14 +45,22 @@ static uint16_t pm_lut_pos(const prismanta_app_t *a, uint16_t row) {
 }
 static const char *lib_file(unsigned n) { return (n & 1u) ? "USER1.DAT" : "USER0.DAT"; }
 static uint32_t lib_valid(const uint8_t *p, int len, unsigned file) {
-    if (len < 24 || lib_u32(p) != 0x31534D50u)
-        return 0u; /* PMS1 */
+    if (len < 24) return 0u;
+    if (lib_u32(p) != 0x32534D50u) return 0u;
     const uint32_t rev = lib_u32(p + 4);
     const uint32_t q = pm_read_le16(p + 12);
     if ((rev & 1u) != file || q > PM_LIB_ITEMS || (uint32_t)len != 24u + (q + PM_FILM_SLOTS) * 12u)
         return 0u;
     if (lib_u32(p + 8) != (rev ^ lib_sum(p + 12, (size_t)len - 12u)))
         return 0u;
+    /* Validate both candidates before picking the newer revision. */
+    for (unsigned i = 0; i < PM_FILM_SLOTS; ++i) {
+        const uint8_t *row = p + 24u + i * 12u;
+        const uint32_t id = lib_u32(row);
+        if (!id || (row[9] & 1u)) return 0u;
+        for (unsigned j = 0; j < i; ++j)
+            if (lib_u32(p + 24u + j * 12u) == id) return 0u;
+    }
     return rev;
 }
 
@@ -116,9 +124,8 @@ static int lib_select(prismanta_app_t *a, uint16_t pos) {
         a->contrast = (int8_t)s[7];
         a->grain_level = s[8];
         a->last_lut_index = pos;
-        if (pos > PM_FILM_SLOTS)
-            a->lut_cursor = (uint16_t)(pos - PM_FILM_SLOTS);
     }
+    a->lut_cursor = pos > PM_FILM_SLOTS ? (uint16_t)(pos - PM_FILM_SLOTS) : 0u;
     a->film_cursor = pos <= PM_FILM_SLOTS ? pos : 0u;
     a->lut_index = pos;
     l->prefetch = 0u;
@@ -159,8 +166,6 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     const uint16_t total = (uint16_t)(PM_FILM_SLOTS + pm_read_le16(p + 12));
     for (uint16_t i = 1; i <= total; ++i) {
         const uint8_t *s = lib_row(l, i);
-        if (!lib_u32(s) && i <= PM_FILM_SLOTS)
-            continue;
         const uint8_t *r = lib_find(l, lib_u32(s));
         if (!r || (r[4] != 0u) != (i <= PM_FILM_SLOTS) || s[4] > 100u || (int8_t)s[5] < -12 ||
             (int8_t)s[5] > 12 || (int8_t)s[6] < -12 || (int8_t)s[6] > 12 || (int8_t)s[7] < -20 ||
@@ -180,21 +185,14 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     a->lut_rec_size = 0u;
     a->library = l;
     a->lut_count = total;
-    a->trigger_mode = p[18] % PRISMANTA_TRIGGER_COUNT;
+    if (p[18] < PRISMANTA_TRIGGER_COUNT) a->trigger_mode = p[18];
     a->lang_id = p[21] & 1u;
     a->accent_mode = p[20] % PRISMANTA_ACCENT_COUNT;
     a->auto_apply = p[19] & 1u;
     a->half_shutter_exit = (p[19] >> 1) & 1u;
     a->lut_cursor = total > PM_FILM_SLOTS ? 1u : 0u;
     a->last_lut_index = pm_read_le16(p + 16);
-    if (!a->last_lut_index || a->last_lut_index > total || !lib_u32(lib_row(l, a->last_lut_index))) {
-        a->last_lut_index = 0u;
-        for (uint16_t i = 1; i <= total; ++i)
-            if (lib_u32(lib_row(l, i))) {
-                a->last_lut_index = i;
-                break;
-            }
-    }
+    if (a->last_lut_index > total) a->last_lut_index = 0u;
     const uint16_t pos = pm_read_le16(p + 14);
     if (!a->auto_apply || pos > total || !lib_select(a, pos))
         (void)lib_select(a, 0u);

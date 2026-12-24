@@ -4,8 +4,8 @@
  *   FARPOOL : 0x05340000 .. 0x0537FFFF (256 KiB) - large static buffers (.far)
  *   LDR     : 0x05380000 .. 0x053EFFFF (448 KiB) - G100DLDR.BIN image + .bss tail
  *
- * Only .text/.rodata/.data are emitted into G100DLDR.BIN (NOLOAD sections are zeroed
- * by prismanta_g100d_entry() on first boot).
+ * Only .text/.rodata/.data are emitted into G100DLDR.BIN. The startup
+ * code clears .bss and .far. The compositor overwrites .osd before use.
  */
 
 ENTRY(_start)
@@ -31,6 +31,15 @@ SECTIONS {
 
     __img_end = .;
     ASSERT(__img_end <= 0x053E50C0, "G100D image overlaps .bss region at 0x053E50C0")
+
+    .osd (NOLOAD) : {
+        . = ALIGN(64);
+        __osd_start = .;
+        *(.osd)
+        . = ALIGN(64);
+        __osd_end = .;
+    } > LDR
+    ASSERT(__osd_end <= 0x053E50C0, "OSD workspace overlaps G100D .bss")
 
     .bss 0x053E50C0 (NOLOAD) : {
         . = ALIGN(64);

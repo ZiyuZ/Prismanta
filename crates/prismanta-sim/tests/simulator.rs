@@ -8,13 +8,14 @@ fn every_chinese_menu_character_is_available_on_camera() {
         include_str!("../../../firmware/core/src/library.inc"),
         include_str!("../../../firmware/core/src/library_menu.inc")
     );
-    let font = include_str!("../../../firmware/core/src/prismanta_zh_font.h");
+    let font = include_str!("../../../firmware/core/src/prismanta_ui_font.h");
     let codes: Vec<u32> = font
         .lines()
         .filter_map(|line| line.trim().strip_prefix("{ 0x"))
         .map(|line| u32::from_str_radix(line.split_once('u').unwrap().0, 16).unwrap())
         .collect();
     assert!(codes.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(codes[..95].iter().copied().eq(32..=126));
     for ch in menu
         .chars()
         .filter(|ch| ('\u{4e00}'..='\u{9fff}').contains(ch))
@@ -31,17 +32,42 @@ fn every_chinese_menu_character_is_available_on_camera() {
 fn preview_and_reloads() {
     let dll = PathBuf::from(std::env::var_os("PRISMANTA_TEST_DLL").unwrap());
     let mut engine = SimEngine::load_preview(&dll, None).unwrap();
-    assert!(!engine.needs_timer());
     assert!(engine.is_menu_open() && engine.is_lut_active());
     let mut frame = vec![0; SIM_RGBA_BYTES];
     assert!(engine.render_rgba(0, &mut frame[1..]).is_err());
     assert!(engine.render_bgra(0, &mut frame[1..]).is_err());
+    assert!(engine.render_startup_bgra(&mut frame[1..]).is_err());
     assert!(!engine.set_live_bg_rgb(&[0; 2], 1, 1));
     assert!(engine.set_live_bg_rgb(&[100, 20, 200], 1, 1));
     engine.set_lang(SimLang::Chinese);
     engine.render_rgba(0, &mut frame).unwrap();
     let mut bgra = vec![0; SIM_RGBA_BYTES];
     engine.render_bgra(33, &mut bgra).unwrap();
+    let mut startup = vec![0; SIM_RGBA_BYTES];
+    assert_eq!(engine.render_startup_bgra(&mut startup).unwrap(), 1600);
+    assert!(startup != bgra);
+    engine.render_bgra(0, &mut startup).unwrap();
+    assert!(startup == bgra);
+    assert!(engine.render_lcd_bgra(&mut startup[1..], 120, 0).is_err());
+    assert_eq!(engine.render_lcd_bgra(&mut startup, 0, 0).unwrap(), 0);
+    let initial = startup.clone();
+    engine.send_key(SimKey::RearNext);
+    assert_eq!(engine.render_lcd_bgra(&mut startup, 120, 0).unwrap(), 2);
+    assert_eq!(engine.render_lcd_bgra(&mut startup, 120, 16).unwrap(), 0);
+    assert!(initial != startup);
+    engine.send_key(SimKey::FrontNext);
+    assert_eq!(engine.render_lcd_bgra(&mut startup, 300, 0).unwrap(), 1);
+    let previous = startup.clone();
+    assert_eq!(engine.render_lcd_bgra(&mut startup, 300, 150).unwrap(), 1);
+    assert!(previous == startup);
+    let midway = startup.clone();
+    assert_eq!(engine.render_lcd_bgra(&mut startup, 300, 300).unwrap(), 0);
+    assert!(midway != startup);
+    let final_frame = startup.clone();
+    assert_eq!(engine.render_lcd_bgra(&mut startup, 0, 0).unwrap(), 0);
+    assert!(final_frame == startup);
+    engine.send_key(SimKey::FrontPrev);
+    engine.send_key(SimKey::RearPrev);
     for (rgba, b) in frame.chunks_exact(4).zip(bgra.chunks_exact(4)) {
         assert_eq!(b, [rgba[2], rgba[1], rgba[0], rgba[3]]);
     }
@@ -74,7 +100,7 @@ fn preview_and_reloads() {
     std::fs::write(&path, &builtin[..builtin.len() - 1]).unwrap();
     assert!(SimEngine::load_preview(&dll, Some(&path)).is_err());
     engine.render_rgba(0, &mut frame).unwrap();
-    assert_eq!(frame, bgra);
+    assert!(frame == bgra, "failed reload must preserve the open menu");
     drop(engine);
     std::fs::write(&path, builtin).unwrap();
     let mut engine = SimEngine::load_preview(&dll, Some(Path::new(&path))).unwrap();
@@ -110,18 +136,28 @@ fn preview_and_reloads() {
     engine.select(film).unwrap();
     engine.render_rgba(0, &mut frame).unwrap();
     engine.send_key(SimKey::Set);
+    assert!(!engine.is_menu_open() && engine.is_lut_active());
+    engine.open_menu();
+    for _ in 0..=film.index {
+        engine.send_key(SimKey::RearPrev);
+    }
     engine.render_rgba(0, &mut bgra).unwrap();
     engine.select(film).unwrap();
     engine.show_original().unwrap();
     assert!(!engine.is_lut_active());
     let mut blank = vec![0; SIM_RGBA_BYTES];
     engine.render_rgba(0, &mut blank).unwrap();
-    assert_eq!(blank, bgra, "empty Studio slot must match camera SET");
-    engine.send_key(SimKey::Set);
+    assert!(
+        blank == bgra,
+        "original preview must match the no-film option"
+    );
+    for _ in 0..=film.index {
+        engine.send_key(SimKey::RearNext);
+    }
     engine.render_rgba(0, &mut blank).unwrap();
-    assert_eq!(
-        blank, frame,
-        "SET must restore the previous film and tuning"
+    assert!(
+        blank == frame,
+        "selecting the film again must retain tuning"
     );
     engine.replace_pack(builtin).unwrap();
     engine
@@ -149,35 +185,42 @@ fn preview_and_reloads() {
     let layout = Layout::initial(&items);
     library::save(&dir, &items, &layout).unwrap();
     standalone.mount_card(&dir).unwrap();
+    let untouched = Layout::read(&dir).unwrap().unwrap();
+    for key in [FrontNext, FrontNext, FrontNext, FrontNext, Back] {
+        standalone.send_key(key);
+    }
+    assert!(!standalone.is_menu_open());
+    assert_eq!(Layout::read(&dir).unwrap().unwrap(), untouched);
+    standalone.open_menu();
     for _ in 0..4 {
         standalone.idle();
     }
-    for key in [
-        Manage, Set, RearNext, Set, FrontNext, FrontNext, RearNext, Set, RearNext, Set, FrontPrev,
-        FrontPrev, Manage, RearNext, Set, RearPrev, Set,
-    ] {
+    // All films are directly reachable. PLAY and the former star hit box
+    // must not favorite a film, and long SET must not replace one.
+    standalone.send_key(Play);
+    standalone.send_key(Manage);
+    standalone.send_touch(315, 488, TouchPhase::Down);
+    standalone.send_touch(315, 488, TouchPhase::Up);
+    for _ in 1..library::SLOT_COUNT {
+        standalone.send_key(RearNext);
+    }
+    for key in [Set, Set, FrontNext, Set] {
         standalone.send_key(key);
     }
-    let updated = Layout::read(&dir).unwrap().unwrap();
-    assert_eq!(updated.films[0].id, 0);
-    assert_eq!(updated.films[11].id, items[1].id);
-    assert_eq!(updated.films[11].params.wb_warm, 1.);
-    assert_eq!(updated.active, 12);
+    assert!(!standalone.is_menu_open());
+    let last = Layout::read(&dir).unwrap().unwrap();
+    assert_eq!(last.active as usize, library::SLOT_COUNT);
+    assert_eq!(last.films, layout.films);
     standalone.mount_card(&dir).unwrap();
-    for key in [Manage, RearPrev, RearPrev, Set] {
+    for key in [RearNext, Set] {
         standalone.send_key(key);
     }
-    assert_eq!(
-        Layout::read(&dir).unwrap().unwrap().films[11]
-            .params
-            .wb_warm,
-        0.
-    );
-    for key in [Manage, RearPrev, Set, FrontNext, Manage, Set, Set] {
+    assert!(!standalone.is_lut_active());
+    standalone.open_menu();
+    for key in [FrontNext, Manage, Set] {
         standalone.send_key(key);
     }
     let updated = Layout::read(&dir).unwrap().unwrap();
-    assert_eq!(updated.films[11].id, 0);
     assert_eq!(updated.quick.len(), layout.quick.len() + 1);
     for key in [Manage, RearPrev, Set] {
         standalone.send_key(key);
@@ -187,7 +230,7 @@ fn preview_and_reloads() {
     standalone
         .mount_preview(library::preview_card(&items, &layout).unwrap())
         .unwrap();
-    for key in [Manage, RearPrev, Set] {
+    for key in [FrontNext, RearNext, Manage, RearPrev, Set] {
         standalone.send_key(key);
     }
     assert_eq!(
@@ -195,25 +238,27 @@ fn preview_and_reloads() {
         updated.revision
     );
     let mut missing = library::preview_card(&items, &layout).unwrap();
-    missing.remove(&format!("{:08X}.LUT", items[1].id));
+    missing.remove(&format!("{:08X}.LUT", layout.films[1].id));
     standalone.mount_preview(missing).unwrap();
-    for key in [Manage, Set, RearNext, Set, Back] {
-        standalone.send_key(key);
-    }
+    standalone.send_key(RearNext);
     assert!(
         standalone.is_lut_active(),
-        "a failed replacement keeps the old film"
+        "a failed read keeps the previous film"
     );
-    let empty = Layout::default();
+    let empty = Layout {
+        films: layout.films,
+        ..Layout::default()
+    };
     standalone
         .mount_preview(library::preview_card(&items, &empty).unwrap())
         .unwrap();
     assert!(!standalone.is_lut_active());
-    for key in [RearNext, Set, FrontNext, Set] {
+    for key in [RearNext, Set] {
         standalone.send_key(key);
     }
     assert!(standalone.is_lut_active());
-    for key in [FrontNext, Set, FrontNext, Set] {
+    standalone.open_menu();
+    for key in [FrontNext, Manage, FrontNext, Set] {
         standalone.send_key(key);
     }
     standalone.render_rgba(0, &mut frame).unwrap();
@@ -225,19 +270,29 @@ fn preview_and_reloads() {
     custom.group = 11;
     all.push(library::Resource::lut(custom));
     let mut large = Layout {
+        films: layout.films,
         quick: all.iter().filter(|r| !r.film).map(|r| r.slot()).collect(),
         revision: updated.revision,
         ..Default::default()
     };
     assert_eq!(large.quick.len(), 327);
-    large.active = 339;
+    let last_quick = library::SLOT_COUNT as u16 + large.quick.len() as u16;
+    large.active = last_quick;
     library::save(&dir, &all, &large).unwrap();
     standalone.mount_card(&dir).unwrap();
     assert!(standalone.is_lut_active());
+    standalone.send_key(Set);
+    assert!(!standalone.is_menu_open());
+    assert_eq!(
+        Layout::read(&dir).unwrap().unwrap().active,
+        last_quick,
+        "confirming No film must not clear the active quick LUT"
+    );
+    standalone.open_menu();
     standalone.send_key(FrontNext);
     standalone.send_key(Play);
     let saved = Layout::read(&dir).unwrap().unwrap();
-    assert_eq!(saved.active, 339);
+    assert_eq!(saved.active, last_quick);
     assert!(saved.quick[326].favorite);
     assert_eq!(
         library::load_resources(&dir)
@@ -249,7 +304,80 @@ fn preview_and_reloads() {
         "Sunrise"
     );
     standalone.send_key(RearNext);
+    assert!(
+        !standalone.is_lut_active(),
+        "the next row after the last LUT is No LUT"
+    );
+    standalone.send_key(Set);
+    assert!(!standalone.is_menu_open());
+    assert_eq!(Layout::read(&dir).unwrap().unwrap().active, 0);
+    standalone.open_menu();
+    standalone.send_key(RearNext);
+    standalone.send_key(Left);
     standalone.send_key(Play);
-    assert_eq!(Layout::read(&dir).unwrap().unwrap().active, 13);
+    let adjusted = Layout::read(&dir).unwrap().unwrap();
+    assert_eq!(adjusted.active, library::FIRST_QUICK);
+    assert_eq!(adjusted.quick[0].params.strength, 95.);
+    standalone.send_key(Fn2);
+    standalone.send_key(Set);
+    assert!(!standalone.is_menu_open());
+    let confirmed = Layout::read(&dir).unwrap().unwrap();
+    assert_eq!(confirmed.active, library::FIRST_QUICK);
+    assert_eq!(confirmed.quick[0].params.strength, 100.);
+    standalone.open_menu();
+    // Adjust the quick LUT's still grain, then switch to a film and back.
+    // Only the selected resource contributes, and each retains its own tuning.
+    for key in [
+        FrontNext, RearPrev, Right, Right, Right, Set, FrontPrev, FrontPrev,
+    ] {
+        standalone.send_key(key);
+    }
+    let tuned = Layout::read(&dir).unwrap().unwrap();
+    assert_eq!(tuned.quick[0].params.grain, prismanta_lut::GrainLevel::High);
+    assert_eq!(tuned.active, library::FIRST_QUICK);
+    assert_eq!(tuned.films[0].params.grain, confirmed.films[0].params.grain);
+    for key in [RearNext, Set] {
+        standalone.send_key(key);
+    }
+    let film_only = Layout::read(&dir).unwrap().unwrap();
+    assert_eq!(film_only.active, 1);
+    assert_eq!(
+        film_only.films[0].params.grain,
+        confirmed.films[0].params.grain
+    );
+    standalone.open_menu();
+    for key in [FrontNext, RearNext, Set] {
+        standalone.send_key(key);
+    }
+    let lut_only = Layout::read(&dir).unwrap().unwrap();
+    assert_eq!(lut_only.active, library::FIRST_QUICK);
+    assert_eq!(
+        lut_only.quick[0].params.grain,
+        prismanta_lut::GrainLevel::High
+    );
+    standalone.open_menu();
+    // From LUTs, select Fn3 + long press, remount and change only the press type.
+    for key in [FrontNext, FrontNext, Left, RearNext, Set] {
+        standalone.send_key(key);
+    }
+    assert_eq!(Layout::read(&dir).unwrap().unwrap().trigger, 10);
+    standalone.mount_card(&dir).unwrap();
+    for key in [FrontPrev, RearNext, Set] {
+        standalone.send_key(key);
+    }
+    assert_eq!(Layout::read(&dir).unwrap().unwrap().trigger, 6);
+
+    // A different layout tag must never be rewritten as a current layout.
+    let invalid = dir.join("invalid");
+    std::fs::create_dir(&invalid).unwrap();
+    library::save(&invalid, &items, &layout).unwrap();
+    let file = invalid.join(library::DIRECTORY).join("USER1.DAT");
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes[..4].copy_from_slice(b"PMS1");
+    std::fs::write(&file, &bytes).unwrap();
+    assert!(Layout::read(&invalid).is_err());
+    assert!(standalone.mount_card(&invalid).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    assert!(!invalid.join(library::DIRECTORY).join("USER0.DAT").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }

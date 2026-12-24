@@ -3,11 +3,11 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::i18n::UiLang;
-use crate::state::BootMode;
+use crate::state::{BootMode, FnShortcut};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SavedSlot {
-    pub film_id: Option<String>,
+    pub film_id: String,
     pub strength: f32,
     pub wb_warm: f32,
     pub wb_tint: f32,
@@ -22,6 +22,7 @@ pub struct StudioPrefs {
     pub lang: UiLang,
     pub dark_mode: bool,
     pub boot_mode: BootMode,
+    pub trigger: FnShortcut,
     pub slots: Option<Vec<SavedSlot>>,
 }
 
@@ -32,6 +33,7 @@ impl Default for StudioPrefs {
             lang: UiLang::Zh,
             dark_mode: true,
             boot_mode: BootMode::Ram,
+            trigger: FnShortcut::default(),
             slots: None,
         }
     }
@@ -102,13 +104,14 @@ fn format_prefs_json(prefs: &StudioPrefs) -> String {
         "{{\n  \"skip_welcome_next\": {},\n  \"lang\": \"{lang}\",\n  \"dark_mode\": {},\n  \"boot_mode\": \"{boot_mode}\"",
         prefs.skip_welcome_next, prefs.dark_mode
     );
+    out.push_str(&format!(
+        ",\n  \"trigger\": \"{}\"",
+        prefs.trigger.cfg_key()
+    ));
     if let Some(slots) = &prefs.slots {
         out.push_str(",\n  \"slots\": [\n");
         for (i, slot) in slots.iter().enumerate() {
-            let film_json = match &slot.film_id {
-                Some(id) => format!("\"{}\"", json_escape(id)),
-                None => "null".to_string(),
-            };
+            let film_json = format!("\"{}\"", json_escape(&slot.film_id));
             let comma = if i + 1 < slots.len() { "," } else { "" };
             out.push_str(&format!(
                 "    {{\"film_id\": {film_json}, \"strength\": {}, \"wb_warm\": {}, \"wb_tint\": {}, \"contrast\": {}, \"grain\": {}, \"modified\": {}}}{comma}\n",
@@ -215,7 +218,7 @@ fn parse_slots_json(raw: &str) -> Option<Vec<SavedSlot>> {
     for elem in split_top_level(inner, ',') {
         let obj = elem.trim().strip_prefix('{')?.strip_suffix('}')?;
         let mut slot = SavedSlot {
-            film_id: None,
+            film_id: String::new(),
             strength: 100.0,
             wb_warm: 0.0,
             wb_tint: 0.0,
@@ -229,13 +232,7 @@ fn parse_slots_json(raw: &str) -> Option<Vec<SavedSlot>> {
             };
             let key = raw_key.trim_matches('"');
             match key {
-                "film_id" => {
-                    if val == "null" {
-                        slot.film_id = None;
-                    } else if let Some(id) = unquote_json_string(val) {
-                        slot.film_id = Some(id);
-                    }
-                }
+                "film_id" => slot.film_id = unquote_json_string(val)?,
                 "strength" => {
                     if let Ok(v) = val.parse::<f32>() {
                         slot.strength = v;
@@ -308,6 +305,9 @@ fn parse_prefs_json(text: &str) -> StudioPrefs {
                 "flash" => prefs.boot_mode = BootMode::Flash,
                 _ => {}
             },
+            "trigger" => {
+                prefs.trigger = FnShortcut::parse(val.trim_matches('"')).unwrap_or_default()
+            }
             "slots" => {
                 prefs.slots = parse_slots_json(val);
             }
@@ -315,4 +315,21 @@ fn parse_prefs_json(text: &str) -> StudioPrefs {
         }
     }
     prefs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trigger_survives_restart() {
+        assert_eq!(parse_prefs_json("{}").trigger, FnShortcut::default());
+        for id in 0..12 {
+            let prefs = StudioPrefs {
+                trigger: FnShortcut::from_wire(id).unwrap(),
+                ..Default::default()
+            };
+            assert_eq!(parse_prefs_json(&format_prefs_json(&prefs)), prefs);
+        }
+    }
 }

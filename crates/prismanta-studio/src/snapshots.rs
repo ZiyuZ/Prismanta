@@ -51,11 +51,14 @@ fn options() -> Option<Options> {
                 || (page == "linked" && matches!(*name, "films" | "luts"))
         })
         .collect();
-    if page == "linked" {
-        pages.insert(1, ("films-off", StudioScreen::Films));
+    if matches!(page.as_str(), "films-tune" | "films" | "all") {
+        pages.push(("films-tune", StudioScreen::Films));
     }
     if page == "firmware-progress" {
         pages.push(("firmware-progress", StudioScreen::Install));
+    }
+    if matches!(page.as_str(), "home" | "all") {
+        pages.push(("home-connected", StudioScreen::Home));
     }
     if page == "usb-setup" {
         pages.push(("usb-setup", StudioScreen::Install));
@@ -68,11 +71,19 @@ fn options() -> Option<Options> {
             ("firmware", StudioScreen::Firmware),
             ("wizard-connect", StudioScreen::Install),
             ("wizard-write", StudioScreen::Install),
+            ("wizard-update", StudioScreen::Install),
+            ("wizard-writing", StudioScreen::Install),
+            ("wizard-restart", StudioScreen::Install),
             ("wizard-eject", StudioScreen::Install),
+            ("wizard-eject-retry", StudioScreen::Install),
             ("wizard-fn4", StudioScreen::Install),
             ("wizard-connection", StudioScreen::Install),
+            ("wizard-retry", StudioScreen::Install),
+            ("wizard-confirm", StudioScreen::Install),
             ("firmware-progress", StudioScreen::Install),
             ("firmware-timeout", StudioScreen::Install),
+            ("wizard-interrupted", StudioScreen::Install),
+            ("wizard-complete", StudioScreen::Install),
         ]);
     }
     if pages.is_empty() || args.next().is_some() {
@@ -112,6 +123,14 @@ pub fn run() {
         );
         std::process::exit(2);
     };
+    let bundled = prismanta_flash::install::LoaderImage::bundled()
+        .ok()
+        .map(std::sync::Arc::new);
+    // Exercise the real version reader on the local build directory only.
+    let card_fixture = std::env::current_exe().ok().and_then(|exe| {
+        exe.parent()
+            .map(prismanta_flash::install::CardFirmware::inspect)
+    });
     application().with_assets(StudioAssets).run(move |cx| {
         init(cx);
         Theme::change(options.mode, None, cx);
@@ -123,6 +142,15 @@ pub fn run() {
         );
         let prefs = StudioPrefs {
             lang: options.lang,
+            // Exercise a non-default rear button and long press in English.
+            trigger: if options.lang == crate::i18n::UiLang::En {
+                crate::state::FnShortcut {
+                    key: crate::state::TriggerKey::Menu,
+                    hold: true,
+                }
+            } else {
+                Default::default()
+            },
             ..Default::default()
         };
         let window = open_window(
@@ -183,42 +211,89 @@ pub fn run() {
                     None
                 };
                 for (name, screen) in options.pages {
-                    if name == "films-off" {
-                        handle.update(cx, |_, window, cx| {
-                            view.update(cx, |studio, cx| {
-                                let blank = studio
-                                    .state
-                                    .slots
-                                    .iter()
-                                    .position(|s| s.film_id.is_none())
-                                    .expect("snapshot defaults include an empty film slot");
-                                studio.select_slot(blank, window, cx);
-                            });
-                        })?;
-                    }
                     view.update(cx, |studio, cx| {
                         use crate::views::firmware::StoragePhase;
+                        studio.state.ram_activating = false;
+                        studio.usb_watch_stop = None;
                         studio.navigate_to(screen, cx);
-                        studio.previous_read_timeout = name == "firmware-timeout";
+                        studio.state.slot_tweak_open = name == "films-tune";
+                        studio.local_firmware = bundled
+                            .as_ref()
+                            .and_then(|image| image.version().map(str::to_owned));
+                        studio.loader = bundled.clone();
+                        studio.card_firmware = match name {
+                            "home-connected" => card_fixture.clone(),
+                            "wizard-update" | "wizard-writing" | "wizard-restart" => Some(
+                                prismanta_flash::install::CardFirmware::Version("0.1.3".into()),
+                            ),
+                            "wizard-write" => {
+                                Some(prismanta_flash::install::CardFirmware::Unversioned)
+                            }
+                            _ => None,
+                        };
+                        studio.state.clear_sync_feedback();
+                        studio.usb_progress = None;
+                        studio.activation_progress = None;
+                        if name == "wizard-connection" {
+                            studio.usb_watch_stop = Some(std::sync::mpsc::channel().0);
+                        }
+                        if name == "firmware-timeout" {
+                            studio.state.set_sync_feedback(
+                                crate::activation_error(
+                                    studio.state.lang,
+                                    &prismanta_flash::FlashError::Usb(
+                                        "USB timeout (3000 ms)".into(),
+                                    ),
+                                )
+                                .to_string(),
+                                true,
+                            );
+                        }
+                        studio.usb_observation = (name == "wizard-retry")
+                            .then_some(prismanta_flash::usb_watch::Observation::Absent);
                         studio.storage = match name {
-                            "wizard-write" => StoragePhase::Preview(false),
-                            "wizard-eject" => StoragePhase::Preview(true),
-                            "wizard-fn4" => StoragePhase::Fn4,
-                            "wizard-connection" => StoragePhase::Connection,
-                            "firmware-progress" | "firmware-timeout" => StoragePhase::Progress,
+                            "wizard-write" | "wizard-update" => StoragePhase::Preview(false),
+                            "wizard-writing" => {
+                                StoragePhase::PreviewWrite(crate::state::WriteProgress::Library(
+                                    prismanta_lut::library::LibraryProgress::Verifying(134),
+                                    347,
+                                ))
+                            }
+                            "wizard-restart" => StoragePhase::Restart,
+                            "wizard-eject" => StoragePhase::Ejecting,
+                            "wizard-eject-retry" => StoragePhase::Preview(true),
+                            "wizard-fn4" => StoragePhase::Ejected,
+                            "wizard-connection" | "wizard-retry" => StoragePhase::Connection,
+                            "wizard-confirm" | "firmware-progress" | "firmware-timeout"
+                            | "wizard-interrupted" | "wizard-complete" => StoragePhase::Progress,
                             _ if screen == StudioScreen::Install => StoragePhase::Waiting,
                             _ => StoragePhase::Idle,
                         };
                         if name == "firmware-progress" {
+                            studio.state.ram_activating = true;
+                            studio.activation_progress =
+                                Some(prismanta_flash::usb_service::ActivationProgress::Writing {
+                                    done: 20,
+                                    total: 44,
+                                });
+                        }
+                        if name == "wizard-interrupted" {
                             use prismanta_flash::usb_watch::{Progress, ProgressState};
                             studio.usb_progress = Some(Progress {
                                 done: 20,
                                 total: 44,
-                                state: ProgressState::Checked,
+                                state: ProgressState::Interrupted,
+                            });
+                        }
+                        if name == "wizard-complete" {
+                            use prismanta_flash::usb_watch::{Progress, ProgressState};
+                            studio.usb_progress = Some(Progress {
+                                done: 44,
+                                total: 44,
+                                state: ProgressState::Installed,
                             });
                         }
                         if options.slots {
-                            studio.state.assign_film_to_selected_slot("kodachrome-64");
                             studio.state.selected_slot_mut().modified = true;
                             studio.state.selected_slot_mut().params.strength = 72.;
                         }
@@ -333,7 +408,7 @@ fn check_drag(view: &Entity<PrismantaStudio>, window: &mut Window, cx: &mut App)
     window.draw(cx).clear(cx);
     let state = &view.read(cx).state;
     if state.selected_slot_idx != 2
-        || state.selected_slot().film_id != Some("kodachrome-64")
+        || state.film_presets[state.selected_slot().preset_index].id != "classic-neg"
         || state.selected_slot().params.strength != 72.
         || !state.selected_slot().modified
         || row(2)?.size != target.size

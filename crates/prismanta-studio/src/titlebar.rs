@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use gpui_kit::component::{
-    ActiveTheme, Icon, IconName, Sizable, Theme, ThemeMode, TitleBar,
+    ActiveTheme, Disableable, Icon, IconName, Sizable, Theme, ThemeMode, TitleBar,
     button::{Button, ButtonVariants},
     h_flex,
     tooltip::Tooltip,
@@ -26,16 +26,28 @@ pub fn render_titlebar(
     let luts_dirty = studio.state.luts_dirty;
 
     let show_navigation = !matches!(screen, StudioScreen::Welcome | StudioScreen::Install);
-    let (status_text, connected) = if studio.storage.volume().is_some() {
+    let inspecting_firmware = studio.firmware_watch.is_some() || studio.card_firmware.is_some();
+    let versions = crate::views::firmware::version_label(
+        lang,
+        studio.local_firmware.as_deref(),
+        studio.card_firmware.as_ref(),
+    );
+    let (status_text, connected) = if studio.storage.volume().is_some()
+        || (inspecting_firmware && studio.card_firmware.is_some())
+    {
         (t(lang, "USB 存储", "USB storage"), true)
-    } else if studio.state.sd_card.is_some() {
+    } else if studio.state.sd_card.is_some()
+        && (!inspecting_firmware || studio.auto_volume.is_none())
+    {
         (t(lang, "已选目录", "Folder selected"), true)
     } else if studio.sd_scan.is_some() || studio.storage.active() {
         (t(lang, "正在扫描…", "Scanning…"), false)
     } else {
         (t(lang, "未连接", "Offline"), false)
     };
-    let tooltip_text = if let Some(card) = &studio.state.sd_card {
+    let tooltip_text = if let Some(card) = &studio.state.sd_card
+        && !inspecting_firmware
+    {
         card.root.display().to_string()
     } else {
         t(lang, "查看设备主页", "View devices").to_string()
@@ -121,7 +133,7 @@ pub fn render_titlebar(
                                 ))
                                 .child(nav_item(
                                     "nav-firmware",
-                                    t(lang, "固件与机身", "Firmware").to_string(),
+                                    t(lang, "偏好", "Preferences").to_string(),
                                     matches!(screen, StudioScreen::Firmware),
                                     false,
                                     p,
@@ -133,7 +145,7 @@ pub fn render_titlebar(
                     }),
             )
             .child(
-                // Right: Minimal connection dot + language toggle + theme toggle
+                // Keep device actions outside the wizard's own navigation.
                 h_flex()
                     .items_center()
                     .gap_2()
@@ -165,6 +177,28 @@ pub fn render_titlebar(
                                     p.dim
                                 }))
                                 .child(status_text),
+                        )
+                        .child(
+                            Button::new("install-wizard")
+                                .outline()
+                                .small()
+                                .disabled(studio.syncing_card || studio.storage.active())
+                                .label(
+                                    if studio.card_firmware.as_ref().is_some_and(|v| v.is_update())
+                                    {
+                                        t(lang, "更新固件", "Update firmware")
+                                    } else {
+                                        t(lang, "安装固件", "Install firmware")
+                                    },
+                                )
+                                .tooltip(if versions.is_empty() {
+                                    lang.install_firmware().to_string()
+                                } else {
+                                    versions
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.navigate_to(StudioScreen::Install, cx)
+                                })),
                         )
                     })
                     .child(
@@ -229,7 +263,7 @@ fn nav_item(
         .cursor_pointer()
         .items_center()
         .gap(px(5.0))
-        .text_size(px(13.))
+        .text_size(px(14.))
         // Keep font weight constant so selecting a tab never shifts sibling layout!
         .font_weight(FontWeight::MEDIUM)
         .text_color(if active { p.fg } else { p.muted })

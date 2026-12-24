@@ -22,13 +22,23 @@ typedef struct {
  * A null app restores the stock layer from the untouched back surface. */
 bool g100d_lcd_present(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t *scratch, size_t capacity);
 
+/* A zero count requires a full frame. Clear it on display loss or buffer swap. */
+bool g100d_lcd_menu(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t *scratch,
+                    size_t capacity, prismanta_film_strip_t *previous);
+bool g100d_lcd_ready(const g100d_lcd_t *lcd, uint8_t *scratch, size_t capacity, uint8_t lang);
+
+#define G100D_OPEN_MS 550u
+#define G100D_DEBOUNCE_MS 20u
+
 typedef struct {
-    uint32_t held, since_ms, repeat_ms;
-    uint8_t pending_set, pending_open, touch_down, wait_release;
+    uint32_t held, since_ms, repeat_ms, opening_key;
+    uint32_t release_ms, suppressed_key;
+    uint8_t pending_set, touch_down, wait_release;
 } g100d_input_t;
 
 /* Feed key changes and periodic samples on the same monotonic millisecond clock. */
 bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held, uint32_t now);
+bool g100d_input_dial(g100d_input_t *input, prismanta_app_t *app, uint32_t dial);
 bool g100d_input_touch(g100d_input_t *input, prismanta_app_t *app, uint16_t x, uint16_t y, uint16_t phase);
 void g100d_ui_close(g100d_input_t *input, prismanta_app_t *app);
 #endif

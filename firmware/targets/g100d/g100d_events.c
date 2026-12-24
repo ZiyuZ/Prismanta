@@ -1,7 +1,6 @@
 #include "g100d_events.h"
 
 #define KEYS 0xffffu
-#define MAX_MISSED_SCANS 150u
 #define MAX_MISSED_SWAPS 60u
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "Camera input needs lock-free word operations");
 
@@ -11,6 +10,11 @@ void g100d_events_enable(g100d_events_t *events, bool enabled) {
         atomic_store(&events->ready, 0u);
         atomic_store(&events->capture, 0u);
         atomic_store(&events->tail, atomic_load(&events->head));
+        events->last_keys = 0u;
+        events->last_dial = 0u;
+        events->input.suppressed_key = 0u;
+        events->input.opening_key = 0u;
+        events->input.held = 0u;
         events->input.wait_release = 1u;
     } else {
         atomic_store(&events->missed, 0u);
@@ -34,7 +38,8 @@ bool g100d_keep_front(g100d_events_t *events, uint16_t current, uint32_t *index)
     return false;
 }
 
-static void post(g100d_events_t *q, uint32_t keys, uint16_t x, uint16_t y, uint16_t phase) {
+static void post(g100d_events_t *q, uint32_t keys, uint32_t dial,
+                 uint16_t x, uint16_t y, uint16_t phase) {
     if (atomic_exchange(&q->writing, 1u)) {
         atomic_store(&q->overflow, 1u);
         return;
@@ -46,6 +51,7 @@ static void post(g100d_events_t *q, uint32_t keys, uint16_t x, uint16_t y, uint1
     } else {
         g100d_event_t *item = &q->items[head];
         item->keys = keys;
+        item->dial = dial;
         item->x = x;
         item->y = y;
         item->phase = phase;
@@ -54,24 +60,25 @@ static void post(g100d_events_t *q, uint32_t keys, uint16_t x, uint16_t y, uint1
     atomic_store(&q->writing, 0u);
 }
 
-bool g100d_post_keys(g100d_events_t *q, uint32_t held) {
+bool g100d_post_keys(g100d_events_t *q, uint32_t held, uint32_t dial) {
     if (!atomic_load(&q->ready)) return false;
-    if (atomic_fetch_add(&q->missed, 1u) >= MAX_MISSED_SCANS) {
+    if (atomic_fetch_add(&q->missed, 1u) >= G100D_MAX_MISSED_SCANS) {
         g100d_hold_display(q, false);
         atomic_store(&q->capture, 0u);
         atomic_store(&q->overflow, 1u);
         return false;
     }
-    if (held != q->last_keys) {
-        post(q, held, 0u, 0u, KEYS);
+    if (held != q->last_keys || dial != q->last_dial) {
+        post(q, held, dial, 0u, 0u, KEYS);
         q->last_keys = held;
+        q->last_dial = dial;
     }
     return atomic_load(&q->capture) != 0u;
 }
 
 bool g100d_post_touch(g100d_events_t *q, const uint16_t *packet) {
     if (!packet || !atomic_load(&q->capture)) return false;
-    if (packet[4] <= 3u) post(q, 0u, packet[0], packet[1], packet[4]);
+    if (packet[4] <= 3u) post(q, 0u, 0u, packet[0], packet[1], packet[4]);
     return true;
 }
 
@@ -93,10 +100,12 @@ bool g100d_dispatch(g100d_events_t *q, prismanta_app_t *app, uint32_t now) {
         const g100d_event_t event = q->items[tail];
         tail = (tail + 1u) % G100D_EVENT_COUNT;
         atomic_store(&q->tail, tail);
-        if (event.phase == KEYS)
+        if (event.phase == KEYS) {
             changed |= g100d_input_keys(&q->input, app, event.keys, now);
-        else
+            changed |= g100d_input_dial(&q->input, app, event.dial);
+        } else {
             changed |= g100d_input_touch(&q->input, app, event.x, event.y, event.phase);
+        }
     }
     changed |= g100d_input_keys(&q->input, app, q->input.held, now);
     atomic_store(&q->capture, app->menu_open);

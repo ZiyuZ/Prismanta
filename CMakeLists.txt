@@ -45,6 +45,7 @@ if(CMAKE_CROSSCOMPILING OR PRISMANTA_ENABLE_SANITIZERS)
     add_library(prismanta_g100d STATIC
         firmware/targets/g100d/g100d_hal.c
         firmware/targets/g100d/g100d_events.c
+        firmware/targets/g100d/g100d_font.c
         firmware/targets/g100d/g100d_input.c
         firmware/targets/g100d/g100d_lcd.c
     )
@@ -111,7 +112,9 @@ endif()
 if(PRISMANTA_BUILD_SIM_DLL AND NOT CMAKE_CROSSCOMPILING)
     add_library(prismanta_sim SHARED
         firmware/targets/sim_dll/sim_entry.c
+        firmware/targets/g100d/g100d_lcd.c
     )
+    target_include_directories(prismanta_sim PRIVATE firmware/targets/g100d)
     target_link_libraries(prismanta_sim PRIVATE prismanta_core)
     target_compile_options(prismanta_sim PRIVATE -Wall -Wextra -Werror)
     set_target_properties(prismanta_sim PROPERTIES PREFIX "")

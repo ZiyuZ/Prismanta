@@ -104,11 +104,21 @@ typedef struct {
     u8 tex[TW * TH / 2];
 } slot;
 static slot label;
-static slot *const cur = &label;
 #ifdef PM_STUDIO_LABEL_AA
+static slot *const cur = &label;
 /* Desktop only. Keep glyph ink and 4-bit coverage separate until lighting
  * has been applied. The camera's 16-entry palette cannot store all blends. */
 static u8 glyph_ink[TW * TH];
+#else
+/* One menu shows at most five labels. Keep their procedural textures across
+ * row bands. The keys are zero-initialized separately from raw workspace. */
+#if defined(__arm__)
+__attribute__((section(".osd"), aligned(64)))
+#endif
+static slot other_labels[4];
+static slot *cur;
+static const filmspec *label_keys[5];
+static unsigned next_label;
 #endif
 static inline int tget(const slot *c, int u, int v) {
     int i = u * TH + v;
@@ -750,22 +760,19 @@ static const filmspec *lookup(const char *record) {
     }
     return &SPEC_CARD;
 }
-int pm_film_draw(const char *record, unsigned char *rgba, int width, int height, int x, int y, int large) {
-    return pm_film_draw_rows(record, rgba, width, height, x, y, large, 0, height);
-}
-int pm_film_draw_rows(const char *record, unsigned char *rgba, int width, int height,
-                      int x, int y, int large, int first, int end) {
-    const int w = large ? 172 : 65, h = large ? 196 : 75;
-    if (first < 0 || first >= end || end > height)
-        return -1;
-    if (!record || !rgba || x < 0 || y < 0 || width < w || height < h || width > 8192 || height > 8192 ||
-        x > width - w || y > height - h)
-        return -1;
-    const filmspec *s = lookup(record);
-    const int top = first > y ? first : y, bottom = end < y + h ? end : y + h;
-    if (top >= bottom)
-        return s == &SPEC_CARD ? 0 : 1;
-    first_row = first;
+static void prepare_label(const filmspec *s) {
+#ifndef PM_STUDIO_LABEL_AA
+    unsigned index = 0;
+    while (index < 5 && label_keys[index] != s) ++index;
+    const int miss = index == 5;
+    if (miss) {
+        index = next_label;
+        next_label = (next_label + 1u) % 5u;
+    }
+    cur = index ? &other_labels[index - 1u] : &label;
+    if (!miss) return;
+    label_keys[index] = s;
+#endif
     cur->npal = 0;
     cur->gloss = 220;
     cur->leader_ramp = R_LEADER;
@@ -780,9 +787,27 @@ int pm_film_draw_rows(const char *record, unsigned char *rgba, int width, int he
         paint_builtin(s->painter, s->process, s->iso, s->name);
     else
         paint_parts(s, s->process, s->iso, s->name);
+}
+
+static int draw_rows(const char *record, unsigned char *rgba, int width, int height,
+                     int x, int y, int large, int first, int end, int compact) {
+    const int w = large ? 172 : 65, h = large ? 196 : 75;
+    if (first < 0 || first >= end || end > height)
+        return -1;
+    if (!record || !rgba || x < 0 || y < 0 || width < w || height < h || width > 8192 || height > 8192 ||
+        x > width - w || y > height - h)
+        return -1;
+    const filmspec *s = lookup(record);
+    const int top = first > y ? first : y, bottom = end < y + h ? end : y + h;
+    if (top >= bottom)
+        return s == &SPEC_CARD ? 0 : 1;
+    first_row = first;
+    prepare_label(s);
     target = rgba;
     stride = width;
     can_pose pose = {(x + (large ? 55 : 22)) * 256, y + (large ? 194 : 74), large ? 256 : 98, 0, 256, 256, 0};
+    if (compact && !large)
+        pose = (can_pose){(x + 23) * 256, y + 65, 86, 0, 256, 256, 0};
     can_geo g;
     if (!prepare(cur, &pose, &g, x, x + w))
         return -1;
@@ -791,4 +816,16 @@ int pm_film_draw_rows(const char *record, unsigned char *rgba, int width, int he
     draw_body(cur, &g, &pose, top, bottom);
     target = 0;
     return s == &SPEC_CARD ? 0 : 1;
+}
+
+int pm_film_draw(const char *record, unsigned char *rgba, int width, int height, int x, int y, int large) {
+    return draw_rows(record, rgba, width, height, x, y, large, 0, height, 0);
+}
+int pm_film_draw_rows(const char *record, unsigned char *rgba, int width, int height,
+                      int x, int y, int large, int first, int end) {
+    return draw_rows(record, rgba, width, height, x, y, large, first, end, 0);
+}
+int pm_film_draw_shelf_rows(const char *record, unsigned char *rgba, int width, int height,
+                            int x, int y, int first, int end) {
+    return draw_rows(record, rgba, width, height, x, y, 0, first, end, 1);
 }

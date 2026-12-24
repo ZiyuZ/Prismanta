@@ -9,11 +9,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-// The simulator's v9 ABI has one global camera. All calls run on the same UI thread.
+// The simulator has one global camera. All calls run on the same UI thread.
 thread_local! { static PREVIEW:RefCell<Option<HashMap<String,Vec<u8>>>>=const {RefCell::new(None)}; static CARD:RefCell<Option<PathBuf>>=const {RefCell::new(None)}; }
 type ReadResource = unsafe extern "C" fn(*const c_char, *mut u8, usize) -> i32;
 type WriteLayout = unsafe extern "C" fn(*const c_char, *const u8, usize) -> i32;
-type Mount = unsafe extern "C" fn(ReadResource, WriteLayout) -> i32;
+pub(super) type Mount = unsafe extern "C" fn(ReadResource, WriteLayout) -> i32;
 
 fn resolve(name: &str, write: bool) -> Option<PathBuf> {
     let layout = matches!(name, "USER0.DAT" | "USER1.DAT");
@@ -148,9 +148,7 @@ impl SimEngine {
     }
     fn mount(&mut self) -> Result<(), SimError> {
         // SAFETY: the callbacks are static and no Rust reference is retained by the DLL.
-        let mount = unsafe { self._lib.get::<Mount>(b"prismanta_sim_card\0") }
-            .map_err(|_| SimError::MissingSymbol("prismanta_sim_card"))?;
-        let status = unsafe { mount(read, write) };
+        let status = unsafe { (self.syms.card)(read, write) };
         if status != 0 {
             CARD.set(None);
             return Err(SimError::Initialization(status));
@@ -158,11 +156,6 @@ impl SimEngine {
         Ok(())
     }
     pub fn idle(&mut self) {
-        if let Ok(f) = unsafe {
-            self._lib
-                .get::<unsafe extern "C" fn()>(b"prismanta_sim_idle\0")
-        } {
-            unsafe { f() }
-        }
+        unsafe { (self.syms.idle)() }
     }
 }

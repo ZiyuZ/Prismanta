@@ -8,7 +8,12 @@ use std::{
     path::Path,
 };
 
-pub const SLOT_COUNT: usize = 12;
+pub const SLOT_COUNT: usize = 21;
+pub const FIRST_QUICK: u16 = SLOT_COUNT as u16 + 1;
+// Preserve the familiar opening four, followed by the rest of the catalog.
+pub const FILM_ORDER: [usize; SLOT_COUNT] = [
+    0, 2, 13, 18, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20,
+];
 pub const MAX_ITEMS: usize = 4096;
 pub const DIRECTORY: &str = "PRISM";
 pub const INDEX: &str = "INDEX.PMI";
@@ -99,9 +104,9 @@ impl Resource {
     }
 }
 
-pub fn builtin_resources() -> Vec<Resource> {
+fn builtin_films() -> impl Iterator<Item = Resource> {
     // Category and grain are independent of the upstream NLUT process group.
-    const FILMS: [(u8, u8); 21] = [
+    const FILMS: [(u8, u8); SLOT_COUNT] = [
         (1, 1),
         (2, 1),
         (1, 1),
@@ -129,6 +134,10 @@ pub fn builtin_resources() -> Vec<Resource> {
         .into_iter()
         .zip(FILMS)
         .map(|(record, (group, grain))| Resource::new(record, true, group, grain))
+}
+
+pub fn builtin_resources() -> Vec<Resource> {
+    builtin_films()
         .chain(
             NlutPack::builtin_luts()
                 .records
@@ -178,7 +187,7 @@ impl Default for Layout {
 impl Layout {
     pub fn initial(items: &[Resource]) -> Self {
         let mut l = Self::default();
-        for (i, id) in [0, 2, 13, 18].into_iter().enumerate() {
+        for (i, id) in FILM_ORDER.into_iter().enumerate() {
             l.films[i] = items[id].slot();
         }
         l.active = 1;
@@ -200,9 +209,15 @@ impl Layout {
             .collect();
         l
     }
+    fn valid_film_order(&self) -> bool {
+        self.films.iter().enumerate().all(|(i, slot)| {
+            slot.id != 0 && !slot.favorite && !self.films[..i].iter().any(|s| s.id == slot.id)
+        })
+    }
+
     fn encode(&self, revision: u32) -> Vec<u8> {
         let mut data = vec![0; HEADER];
-        data[..4].copy_from_slice(b"PMS1");
+        data[..4].copy_from_slice(b"PMS2");
         data[4..8].copy_from_slice(&revision.to_le_bytes());
         data[12..14].copy_from_slice(&(self.quick.len() as u16).to_le_bytes());
         data[14..16].copy_from_slice(&self.active.to_le_bytes());
@@ -230,7 +245,7 @@ impl Layout {
         data
     }
     fn parse(data: &[u8]) -> Option<Self> {
-        if data.len() < HEADER || &data[..4] != b"PMS1" {
+        if data.len() < HEADER || &data[..4] != b"PMS2" {
             return None;
         }
         let revision = word(&data[4..]);
@@ -273,7 +288,7 @@ impl Layout {
                 out.quick.push(s);
             }
         }
-        Some(out)
+        out.valid_film_order().then_some(out)
     }
     pub fn read(root: &Path) -> io::Result<Option<Self>> {
         let mut best = None;
@@ -297,7 +312,9 @@ impl Layout {
             }
         }
         if present && best.is_none() {
-            return Err(invalid("卡上两份槽位配置都已损坏"));
+            return Err(invalid(
+                "卡上没有可用的胶片和 LUT 配置，请先备份 PRISM 文件夹并检查配置格式",
+            ));
         }
         Ok(best)
     }
@@ -414,7 +431,7 @@ impl CardVersion {
 /// Optimistic revision check prevents a stale desktop view from replacing edits made on camera.
 pub fn save(root: &Path, items: &[Resource], layout: &Layout) -> io::Result<u32> {
     let version = CardVersion::read(root)?;
-    save_checked(root, items, layout, &version, || Ok(()))
+    save_checked(root, items, layout, &version, || Ok(()), |_| {})
 }
 
 /// Commit the exact preview, checking both the mounted device and the original
@@ -426,8 +443,30 @@ pub fn save_verified(
     expected: &CardVersion,
     verify_target: impl Fn() -> io::Result<()>,
 ) -> io::Result<u32> {
-    let revision = save_checked(root, items, layout, expected, &verify_target)?;
-    verify_saved(root, items, layout, revision)?;
+    save_verified_with_progress(root, items, layout, expected, verify_target, |_| {})
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LibraryProgress {
+    Writing(usize),
+    Verifying(usize),
+}
+
+pub fn save_verified_with_progress(
+    root: &Path,
+    items: &[Resource],
+    layout: &Layout,
+    expected: &CardVersion,
+    verify_target: impl Fn() -> io::Result<()>,
+    mut report: impl FnMut(LibraryProgress),
+) -> io::Result<u32> {
+    let revision = save_checked(root, items, layout, expected, &verify_target, |n| {
+        report(LibraryProgress::Writing(n))
+    })?;
+    report(LibraryProgress::Verifying(0));
+    verify_files(root, items, layout, revision, |n| {
+        report(LibraryProgress::Verifying(n))
+    })?;
     verify_target()?;
     Ok(revision)
 }
@@ -438,6 +477,7 @@ fn save_checked(
     layout: &Layout,
     expected: &CardVersion,
     verify_target: impl Fn() -> io::Result<()>,
+    mut report: impl FnMut(usize),
 ) -> io::Result<u32> {
     verify_target()?;
     if !root.is_dir()
@@ -467,17 +507,23 @@ fn save_checked(
             return Err(invalid("资源 ID 重复"));
         }
     }
+    if !layout.valid_film_order() {
+        return Err(invalid("胶片列表必须包含全部胶片且不能重复"));
+    }
     for (i, s) in layout.films.iter().chain(&layout.quick).enumerate() {
-        if (s.id != 0 || i >= SLOT_COUNT) && ids.get(&s.id) != Some(&(i < SLOT_COUNT)) {
+        if ids.get(&s.id) != Some(&(i < SLOT_COUNT)) {
             return Err(invalid("槽位引用的资源不存在"));
         }
     }
     fs::create_dir_all(&dir)?;
+    let mut done = 0;
     let idx = encode_resources(items, |name, data| {
         let path = dir.join(name);
         if !path.try_exists()? || fs::metadata(&path)?.len() != 2220 || read(&path, 2220)? != data {
             replace(&path, &data)?;
         }
+        done += 1;
+        report(done);
         Ok(())
     })?;
     verify_target()?;
@@ -503,6 +549,16 @@ pub fn verify_saved(
     layout: &Layout,
     revision: u32,
 ) -> io::Result<()> {
+    verify_files(root, items, layout, revision, |_| {})
+}
+
+fn verify_files(
+    root: &Path,
+    items: &[Resource],
+    layout: &Layout,
+    revision: u32,
+    mut report: impl FnMut(usize),
+) -> io::Result<()> {
     let directory = root.join(DIRECTORY);
     let check = |name: &str, data: &[u8]| -> io::Result<()> {
         if read(&directory.join(name), data.len())? != data {
@@ -510,7 +566,13 @@ pub fn verify_saved(
         }
         Ok(())
     };
-    let index = encode_resources(items, |name, bytes| check(&name, &bytes))?;
+    let mut done = 0;
+    let index = encode_resources(items, |name, bytes| {
+        check(&name, &bytes)?;
+        done += 1;
+        report(done);
+        Ok(())
+    })?;
     check(INDEX, &index)?;
     check(SETTINGS[revision as usize % 2], &layout.encode(revision))?;
     if Layout::read(root)?.is_none_or(|saved| saved.revision != revision) {
@@ -523,6 +585,9 @@ pub fn verify_saved(
 pub fn preview_card(items: &[Resource], layout: &Layout) -> io::Result<HashMap<String, Vec<u8>>> {
     if items.len() > MAX_ITEMS || layout.quick.len() > MAX_ITEMS {
         return Err(invalid("资源库已满"));
+    }
+    if !layout.valid_film_order() {
+        return Err(invalid("胶片列表必须包含全部胶片且不能重复"));
     }
     let mut files = HashMap::new();
     let idx = encode_resources(items, |name, data| {
@@ -559,14 +624,33 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
+    fn film_order_requires_the_whole_catalog_once() {
+        let items = builtin_resources();
+        let layout = Layout::initial(&items);
+        assert!(Layout::parse(&layout.encode(1)).is_some());
+        for replacement in [
+            Slot::default(),
+            layout.films[1],
+            Slot {
+                favorite: true,
+                ..layout.films[0]
+            },
+        ] {
+            let mut invalid = layout.clone();
+            invalid.films[0] = replacement;
+            assert!(Layout::parse(&invalid.encode(1)).is_none());
+            assert!(preview_card(&items, &invalid).is_err());
+        }
+    }
+
+    #[test]
     fn usb_sync_requires_the_same_target_through_readback() {
         let root = std::env::current_exe()
             .unwrap()
             .with_file_name(format!("usb-stages-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
-        let items = &builtin_resources()[..2];
-        let mut layout = Layout::default();
-        layout.films[0] = items[0].slot();
+        let items = &builtin_resources()[..SLOT_COUNT];
+        let mut layout = Layout::initial(items);
         let original = CardVersion::read(&root).unwrap();
         for fail_at in 1..=3 {
             let checks = Cell::new(0);
@@ -592,7 +676,7 @@ mod tests {
         let saved = CardVersion::read(&root).unwrap();
         assert_eq!(saved, CardVersion::saved(items, layout.clone()));
         let mut replacement = layout.clone();
-        replacement.films[0] = items[1].slot();
+        replacement.films.swap(0, 1);
         fs::write(root.join("PRISM/USER1.DAT"), replacement.encode(1)).unwrap();
         assert!(save_verified(&root, items, &layout, &saved, || Ok(())).is_err());
         assert_eq!(Layout::read(&root).unwrap().unwrap(), replacement);

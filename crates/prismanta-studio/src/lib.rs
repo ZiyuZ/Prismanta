@@ -45,9 +45,46 @@ use views::firmware::StoragePhase;
 
 const STUDIO_ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.png"));
 
+fn activation_error(lang: i18n::UiLang, error: &prismanta_flash::FlashError) -> &'static str {
+    use prismanta_flash::{FlashError, usb_watch::is_usb_timeout};
+    match error {
+        FlashError::Usb(reason) if is_usb_timeout(reason) => {
+            i18n::t(lang, "相机响应超时", "Camera response timed out")
+        }
+        FlashError::Usb(_) => i18n::t(
+            lang,
+            "无法与相机通信",
+            "Couldn’t communicate with the camera",
+        ),
+        _ => i18n::t(
+            lang,
+            "相机未通过安全检查，安装已停止",
+            "Installation stopped because the camera failed a safety check",
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::STUDIO_ICON;
+
+    #[test]
+    fn activation_errors_keep_transport_details_in_the_log() {
+        use super::{activation_error, i18n::UiLang};
+        use prismanta_flash::FlashError;
+        assert_eq!(
+            activation_error(UiLang::Zh, &FlashError::Usb("USB timeout (3000 ms)".into())),
+            "相机响应超时"
+        );
+        assert_eq!(
+            activation_error(UiLang::En, &FlashError::Usb("04DA:2370".into())),
+            "Couldn’t communicate with the camera"
+        );
+        assert!(
+            activation_error(UiLang::Zh, &FlashError::SafetyAbort("stop".into()))
+                .contains("已停止")
+        );
+    }
 
     #[test]
     fn every_preset_renders_a_distinct_canister() {
@@ -118,6 +155,9 @@ pub struct PrismantaStudio {
     #[cfg(feature = "snapshots")]
     is_snapshot: bool,
     storage_watch: Option<Task<()>>,
+    firmware_watch: Option<Task<()>>,
+    local_firmware: Option<String>,
+    card_firmware: Option<prismanta_flash::install::CardFirmware>,
     storage: StoragePhase,
     loader: Option<Arc<LoaderImage>>,
     lut_scroll: UniformListScrollHandle,
@@ -138,10 +178,10 @@ pub struct PrismantaStudio {
 
     pub nav_anim_gen: u64,
     usb_watch_stop: Option<std::sync::mpsc::Sender<()>>,
-    usb_watch_stopping: bool,
+    usb_watch_generation: u64,
     usb_observation: Option<Observation>,
     usb_progress: Option<Progress>,
-    previous_read_timeout: bool,
+    activation_progress: Option<prismanta_flash::usb_service::ActivationProgress>,
     wizard_return: StudioScreen,
     sd_scan: Option<Task<()>>,
     auto_volume: Option<prismanta_flash::camera_volume::CameraVolume>,
@@ -155,6 +195,7 @@ impl PrismantaStudio {
         let mut state = StudioState::new();
         if let Some(prefs) = loaded_prefs {
             state.lang = prefs.lang;
+            state.prefs.fn_shortcut = prefs.trigger;
             state.skip_welcome_next = prefs.skip_welcome_next;
             state.screen = if prefs.skip_welcome_next {
                 StudioScreen::Home
@@ -262,6 +303,9 @@ impl PrismantaStudio {
             #[cfg(feature = "snapshots")]
             is_snapshot: false,
             storage_watch: None,
+            firmware_watch: None,
+            local_firmware: None,
+            card_firmware: None,
             loader: None,
             storage: StoragePhase::Idle,
             lut_scroll: UniformListScrollHandle::new(),
@@ -275,10 +319,10 @@ impl PrismantaStudio {
             preview_stage_bounds: Rc::new(Cell::new(Bounds::default())),
             nav_anim_gen: 0,
             usb_watch_stop: None,
-            usb_watch_stopping: false,
+            usb_watch_generation: 0,
             usb_observation: None,
             usb_progress: None,
-            previous_read_timeout: false,
+            activation_progress: None,
             wizard_return: StudioScreen::Firmware,
             sd_scan: None,
             auto_volume: None,
@@ -298,7 +342,7 @@ impl PrismantaStudio {
             .slots
             .iter()
             .map(|s| SavedSlot {
-                film_id: s.film_id.map(|id| id.to_string()),
+                film_id: self.state.film_presets[s.preset_index].id.to_string(),
                 strength: s.params.strength,
                 wb_warm: s.params.wb_warm,
                 wb_tint: s.params.wb_tint,
@@ -312,6 +356,7 @@ impl PrismantaStudio {
             lang: self.state.lang,
             dark_mode: cx.theme().mode.is_dark(),
             boot_mode: self.state.boot_mode,
+            trigger: self.state.prefs.fn_shortcut,
             slots: Some(slots),
         });
     }
@@ -328,19 +373,21 @@ impl PrismantaStudio {
                 self.close_storage();
             }
             if leaving_install {
-                if let Some(stop) = &self.usb_watch_stop {
-                    let _ = stop.send(());
-                    self.usb_watch_stopping = true;
-                }
-                self.usb_observation = None;
+                self.stop_service_check();
             }
             if screen == StudioScreen::Install {
                 self.wizard_return = self.state.screen;
                 self.usb_progress = None;
-                self.previous_read_timeout = false;
+                self.activation_progress = None;
                 self.watch_storage(cx);
             }
             self.state.screen = screen;
+            if matches!(screen, StudioScreen::Welcome | StudioScreen::Install) {
+                self.firmware_watch = None;
+                self.card_firmware = None;
+            } else if self.firmware_watch.is_none() {
+                self.watch_firmware_versions(cx);
+            }
             if leaving_install && screen == StudioScreen::Home {
                 self.start_sd_scan(false, cx);
             }
@@ -357,20 +404,6 @@ impl PrismantaStudio {
             return;
         }
         self.state.selected_slot_idx = idx;
-        self.clear_grade(cx);
-        self.sync_film_sliders(window, cx);
-        self.request_preview(cx);
-        cx.notify();
-    }
-
-    pub fn assign_film_to_slot(
-        &mut self,
-        film_id: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.state.assign_film_to_selected_slot(film_id);
-        self.save_prefs(cx);
         self.clear_grade(cx);
         self.sync_film_sliders(window, cx);
         self.request_preview(cx);
@@ -445,7 +478,7 @@ impl PrismantaStudio {
         match self.state.screen {
             StudioScreen::Films => {
                 let slot = self.state.selected_slot();
-                let preset = self.state.find_film(slot.film_id?)?;
+                let preset = &self.state.film_presets[slot.preset_index];
                 Some(Grade::Film(preset.nlut.clone(), slot.params))
             }
             StudioScreen::Luts => {
@@ -749,7 +782,7 @@ impl PrismantaStudio {
         let root = card.root.clone();
         let (items, layout) = self.state.card_snapshot(&root);
         let count = items.len();
-        let films = self.state.used_slot_count();
+        let films = self.state.slots.len();
         let luts = layout.quick.len();
         let pending = (self.state.slots_dirty, self.state.luts_dirty);
         self.state.slots_dirty = false;
@@ -762,15 +795,18 @@ impl PrismantaStudio {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let result = prismanta_lut::library::save(&root, &items, &layout).map(|rev| {
-                        let mut saved = layout.clone();
-                        saved.revision = rev;
-                        (
-                            rev,
-                            prismanta_lut::library::CardVersion::saved(&items, saved),
-                            inspect_sd_dir(&root),
-                        )
-                    });
+                    let result =
+                        prismanta_flash::install::LoaderImage::check_library_target(&root, None)
+                            .and_then(|()| prismanta_lut::library::save(&root, &items, &layout))
+                            .map(|rev| {
+                                let mut saved = layout.clone();
+                                saved.revision = rev;
+                                (
+                                    rev,
+                                    prismanta_lut::library::CardVersion::saved(&items, saved),
+                                    inspect_sd_dir(&root),
+                                )
+                            });
                     (root, layout, result)
                 })
                 .await;
@@ -792,10 +828,10 @@ impl PrismantaStudio {
                         this.state.sd_card = card;
                         let msg = match this.state.lang {
                             i18n::UiLang::Zh => format!(
-                                "已同步 {count} 项资源 · {films} 个胶片槽位 · {luts} 个快捷 LUT"
+                                "已同步 {count} 项资源 · {films} 款胶片 · {luts} 个快捷 LUT"
                             ),
                             i18n::UiLang::En => format!(
-                                "Synced {count} resources · {films} film slots · {luts} quick LUTs"
+                                "Synced {count} resources · {films} films · {luts} quick LUTs"
                             ),
                         };
                         this.state.set_sync_feedback(msg, false);
@@ -812,63 +848,57 @@ impl PrismantaStudio {
         .detach();
     }
 
-    fn toggle_usb_watch(&mut self, cx: &mut Context<Self>) {
-        if self.state.ram_activating || !matches!(self.storage, StoragePhase::Connection) {
+    fn stop_service_check(&mut self) {
+        self.usb_watch_stop = None;
+        self.usb_watch_generation = self.usb_watch_generation.wrapping_add(1);
+        self.usb_observation = None;
+    }
+
+    fn start_service_check(&mut self, cx: &mut Context<Self>) {
+        #[cfg(feature = "snapshots")]
+        if self.is_snapshot {
             return;
         }
-        if let Some(stop) = &self.usb_watch_stop {
-            let _ = stop.send(());
-            self.usb_watch_stopping = true;
-            cx.notify();
+        if self.state.ram_activating
+            || self.usb_watch_stop.is_some()
+            || !matches!(self.storage, StoragePhase::Connection)
+        {
             return;
         }
+        self.stop_service_check();
+        let generation = self.usb_watch_generation;
         let (stop, requests) = std::sync::mpsc::channel();
         self.usb_watch_stop = Some(stop);
-        self.previous_read_timeout = false;
-        self.usb_observation = None;
         self.state.clear_sync_feedback();
         cx.notify();
-        let (tx, rx) = async_channel::unbounded();
+        let (tx, rx) = async_channel::bounded(1);
         std::thread::spawn(move || {
             let mut log = UsbLog::beside_executable();
-            // Connection check only. Opening the device here would spend four
-            // service commands that the following activation preflight needs.
-            let mut watch = UsbWatch::passive();
-            watch.check_once(requests, |event| {
+            // Enumeration only. Never open the service interface automatically.
+            let mut last = Observation::Absent;
+            UsbWatch::passive().check_once(requests, |event| {
                 log.record(format_args!("{event:?}"));
-                let _ = tx.try_send(event);
+                last = event;
             });
+            let _ = tx.try_send(last);
         });
         cx.spawn(async move |this, cx| {
-            while let Ok(event) = rx.recv().await {
-                if this
-                    .update(cx, |this, cx| {
-                        if matches!(this.storage, StoragePhase::Connection)
-                            && !this.usb_watch_stopping
-                        {
-                            this.usb_observation = Some(event);
-                        }
-                        cx.notify();
-                    })
-                    .is_err()
-                {
+            let event = rx
+                .recv()
+                .await
+                .unwrap_or_else(|_| Observation::Error("USB".into()));
+            let _ = this.update(cx, |this, cx| {
+                if generation != this.usb_watch_generation {
                     return;
                 }
-            }
-            let _ = this.update(cx, |this, cx| {
                 this.usb_watch_stop = None;
-                if this.usb_watch_stopping
-                    || matches!(this.usb_observation, Some(Observation::Checking))
-                {
-                    this.usb_observation = None;
+                if matches!(this.storage, StoragePhase::Connection) {
+                    if event == Observation::ServiceConnected {
+                        this.storage = StoragePhase::Progress;
+                    }
+                    this.usb_observation = Some(event);
+                    cx.notify();
                 }
-                this.usb_watch_stopping = false;
-                if matches!(this.storage, StoragePhase::Connection)
-                    && matches!(this.usb_observation, Some(Observation::ServiceConnected))
-                {
-                    this.storage = StoragePhase::Progress;
-                }
-                cx.notify();
             });
         })
         .detach();
@@ -877,6 +907,7 @@ impl PrismantaStudio {
     pub fn perform_activate_ram_usb(&mut self, cx: &mut Context<Self>) {
         if self.state.screen != StudioScreen::Install
             || !matches!(self.storage, StoragePhase::Progress)
+            || self.state.sync_feedback_is_error
             || self.state.ram_activating
             || self.usb_watch_stop.is_some()
             || self
@@ -887,21 +918,20 @@ impl PrismantaStudio {
         }
         self.usb_observation = None;
         self.state.ram_activating = true;
-        self.previous_read_timeout = false;
-        let lang = self.state.lang;
-        self.state.set_sync_feedback(
-            i18n::t(lang, "正在校验相机…", "Checking the camera…").to_string(),
-            false,
-        );
+        self.activation_progress = None;
+        self.state.clear_sync_feedback();
         cx.notify();
 
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (progress_tx, progress_rx) = async_channel::unbounded();
+        let (tx, rx) = async_channel::bounded(1);
         std::thread::spawn(move || {
             let mut log = UsbLog::beside_executable();
             let mut watch = UsbWatch::passive();
             watch.poll(|event| log.record(format_args!("{event:?}")));
             let res = UsbService::open().and_then(|svc| {
-                let res = svc.activate_ram_session();
+                let res = svc.activate_ram_session_with_progress(|event| {
+                    let _ = progress_tx.try_send(event);
+                });
                 log.record(format_args!(
                     "Session {{ commands: {} }}",
                     svc.command_count()
@@ -910,16 +940,25 @@ impl PrismantaStudio {
             });
             log.record(format_args!("{res:?}"));
             watch.poll(|event| log.record(format_args!("{event:?}")));
-            let _ = tx.send(res);
+            let _ = tx.try_send(res);
         });
 
         cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async move { rx.recv() })
-                .await;
+            while let Ok(event) = progress_rx.recv().await {
+                if this
+                    .update(cx, |this, cx| {
+                        this.activation_progress = Some(event);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let res = rx.recv().await;
             let _ = this.update(cx, |this, cx| {
                 this.state.ram_activating = false;
+                this.activation_progress = None;
                 let lang = this.state.lang;
                 match res {
                     Ok(Ok(RamStepResult::Installed { total })) => {
@@ -928,47 +967,27 @@ impl PrismantaStudio {
                             total,
                             state: ProgressState::Installed,
                         });
-                        let msg = match lang {
-                            i18n::UiLang::Zh => format!(
-                                "RAM 引导已激活 ({total}/{total})，拔线开关机即可生效"
-                            ),
-                            i18n::UiLang::En => format!(
-                                "RAM bootstrap activated ({total}/{total}). Unplug USB and power-cycle to apply."
-                            ),
-                        };
-                        this.state.set_sync_feedback(msg, false);
                     }
                     Ok(Ok(RamStepResult::NeedReboot {
                         done,
                         total,
-                        written_this_session: _,
-                        remaining,
                         interrupted,
+                        ..
                     })) => {
-                        let state = if let Some(reason) = interrupted {
-                            this.state.set_sync_feedback(reason, true);
+                        let state = if interrupted.is_some() {
                             ProgressState::Interrupted
                         } else {
-                            let msg = match lang {
-                                i18n::UiLang::Zh => format!(
-                                    "安装已暂停，剩余 {remaining} 项。"
-                                ),
-                                i18n::UiLang::En => format!(
-                                    "Setup paused with {remaining} items left."
-                                ),
-                            };
-                            this.state.set_sync_feedback(msg, false);
                             ProgressState::Paused
                         };
                         this.usb_progress = Some(Progress { done, total, state });
                     }
                     Ok(Err(err)) => {
-                        this.state.set_sync_feedback(err.to_string(), true);
+                        this.state
+                            .set_sync_feedback(activation_error(lang, &err).to_string(), true);
                     }
                     Err(_) => {
                         this.state.set_sync_feedback(
-                            i18n::t(lang, "USB 激活线程异常退出", "USB activation thread terminated")
-                                .to_string(),
+                            i18n::t(lang, "安装意外中断", "Installation interrupted").to_string(),
                             true,
                         );
                     }
@@ -1285,9 +1304,12 @@ pub fn run() {
             cx.new(|cx| {
                 let mut studio = PrismantaStudio::new(loaded_prefs, window, cx);
                 if std::env::args_os().skip(1).any(|arg| arg == "--firmware") {
-                    studio.state.screen = StudioScreen::Firmware;
+                    studio.navigate_to(StudioScreen::Firmware, cx);
                 } else {
                     studio.start_sd_scan(false, cx);
+                    if studio.state.screen != StudioScreen::Welcome {
+                        studio.watch_firmware_versions(cx);
+                    }
                 }
                 studio
             })

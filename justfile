@@ -62,7 +62,7 @@ sim-test:
         $core=@('firmware/core/src/prismanta_core.c','third_party/nova/canister.c'); \
         foreach ($suite in 'film_shelf','g100d_ui') { \
             $sources=$core; \
-            if ($suite -eq 'g100d_ui') { $sources+=@('firmware/targets/g100d/g100d_hal.c','firmware/targets/g100d/g100d_events.c','firmware/targets/g100d/g100d_input.c','firmware/targets/g100d/g100d_lcd.c') }; \
+            if ($suite -eq 'g100d_ui') { $sources+=@('firmware/targets/g100d/g100d_hal.c','firmware/targets/g100d/g100d_events.c','firmware/targets/g100d/g100d_font.c','firmware/targets/g100d/g100d_input.c','firmware/targets/g100d/g100d_lcd.c') }; \
             wsl.exe --exec gcc @flags @sources "firmware/tests/$suite.c" -o "$out/$suite"; if ($LASTEXITCODE) {exit $LASTEXITCODE}; \
             wsl.exe --exec env UBSAN_OPTIONS=halt_on_error=1 "$out/$suite" crates/prismanta-lut/assets/builtin_films.nlut; if ($LASTEXITCODE) {exit $LASTEXITCODE}; \
         } \
@@ -77,6 +77,13 @@ fw-g100d:
     $ErrorActionPreference = 'Stop'; \
     $preset = (Get-Content CMakePresets.json -Raw | ConvertFrom-Json).configurePresets | Where-Object { $_.name -eq 'g100d-arm-gcc' }; \
     $dir = $preset.binaryDir.Replace('${sourceDir}', (Get-Location).Path); \
-    $dest = Join-Path (cargo metadata --format-version 1 --no-deps | ConvertFrom-Json).target_directory 'debug'; \
+    $metadata = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json; \
+    $dest = Join-Path $metadata.target_directory 'debug'; \
     New-Item -ItemType Directory -Force -Path $dest | Out-Null; \
-    Copy-Item -LiteralPath (Join-Path $dir 'G100DLDR.BIN') -Destination (Join-Path $dest 'G100DLDR.BIN')
+    $bin = Join-Path $dest 'G100DLDR.BIN'; \
+    Copy-Item -LiteralPath (Join-Path $dir 'G100DLDR.BIN') -Destination $bin; \
+    $image = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($bin)); \
+    if ($image -cnotmatch 'Prismanta v([0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5})\x00') { throw 'Missing firmware version' }; \
+    $version = $Matches[1]; \
+    $hash = (Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash; \
+    Set-Content -LiteralPath "$bin.version" -Value "$version $hash" -Encoding ascii

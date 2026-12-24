@@ -7,6 +7,8 @@
 
 #include "g100d_hal.h"
 #include "g100d_events.h"
+#include "g100d_font.h"
+#include "g100d_jpeg.h"
 #include "prismanta_core.h"
 #include "prismanta_library.h"
 
@@ -87,6 +89,9 @@ FW_THUMB_FN(void,     fw_irq_restore, 0x2FA68Cu, uint32_t state);
 #define PRISM_HOOK_TOUCH1        0x04u
 #define PRISM_HOOK_TOUCH2        0x08u
 #define PRISM_HOOK_DISPLAY       0x10u
+#define PRISM_HOOK_FONT          0x20u
+#define PRISM_HOOK_JPEG_A        0x40u
+#define PRISM_HOOK_JPEG_B        0x80u
 
 /* Linker-provided NOLOAD region bounds */
 extern uint32_t __bss_start[];
@@ -101,6 +106,7 @@ extern void prismanta_lut_tramp(void);
 extern void prismanta_key_tramp(void);
 extern void prismanta_touch_tramp(void);
 extern void prismanta_display_tramp(void);
+extern void prismanta_jpeg_tramp(void);
 uint32_t prismanta_display_hold(uint32_t *index);
 
 /* Public entry & hook callbacks (called from entry.S) */
@@ -142,6 +148,8 @@ static g100d_events_t g_events;
 static uint32_t g_packed_front;
 static uint8_t g_ui_stack[G100D_TASK_STACK_BYTES] __attribute__((section(".far"), aligned(64)));
 _Static_assert(G100D_BAND_BYTES <= PM_LAYOUT_BYTES, "OSD band must fit the shared SD workspace");
+_Static_assert(PRISMANTA_READY_WIDTH * PRISMANTA_READY_HEIGHT * 4u <= PM_LAYOUT_BYTES,
+               "Startup notification must fit the shared SD workspace");
 
 bool g100d_draw_osd(uint8_t *rgba, size_t capacity) {
     prismanta_fb_t fb = { PRISMANTA_SIM_WIDTH, PRISMANTA_SIM_HEIGHT, rgba };
@@ -340,25 +348,6 @@ static bool decode_t2_bl_target(uint16_t hw0, uint16_t hw1,
     return true;
 }
 
-/* A warm restart after an application update can leave the previous build's
- * BL patch at a pinned hook site. Accept it only if it is a well-formed
- * Thumb-2 BL into the application window; anything else is refused. */
-static bool hook_site_is_legacy_app_patch(const g100d_hook_desc_t *h) {
-    const uint32_t live = read_site_word_aligned(h->site_ram);
-    uint32_t target = 0u;
-    if (!decode_t2_bl_target((uint16_t)(live & 0xFFFFu),
-                             (uint16_t)(live >> 16u),
-                             h->site_ram, &target)) {
-        return false;
-    }
-    return target >= 0x05380000u && target < 0x053F0000u;
-}
-
-static bool hook_site_is_ours(const g100d_hook_desc_t *h) {
-    return hook_site_is_current_patch(h) ||
-           hook_site_is_legacy_app_patch(h);
-}
-
 static const g100d_hook_desc_t g_runtime_hooks[4] = {
     { G100D_LUT_HOOK_RAM,    G100D_LUT_ORIG_HW0,    G100D_LUT_ORIG_HW1,
       (uint32_t)(uintptr_t)&prismanta_lut_tramp,   PRISM_HOOK_LUT },
@@ -375,6 +364,78 @@ static const g100d_hook_desc_t g_display_hook = {
     (uint32_t)(uintptr_t)&prismanta_display_tramp, PRISM_HOOK_DISPLAY
 };
 
+/* MC3231 V1.5 stock text service. The firmware's UI thread owns the font
+ * engine. A private message requests a small batch, never a menu draw. */
+static g100d_font_t g_font;
+static atomic_uint font_pending;
+static const uint32_t font_tag = 0x50524D46u, font_id = 0x000E70FDu, font_tail = 0x474C5950u;
+FW_THUMB_FN(int, ui_send, 0x39DCC0u, uint32_t, uint32_t, uint32_t, uint32_t,
+            uint32_t, uint32_t, uint32_t, uint32_t);
+FW_THUMB_FN(void, ui_dispatch, 0x1B7A8Au, const uint32_t *);
+FW_THUMB_FN(int, ui_raster, 0x997E36u, const uint8_t *, const uint16_t *, uint8_t *, int, int);
+
+static bool font_available(void) {
+    return read_site_word_aligned((uint32_t)(uintptr_t)ui_raster & ~1u) == 0x4FFFE92Du &&
+           read_site_word_aligned((uint32_t)(uintptr_t)ui_send & ~1u) == 0x4FFFE92Du &&
+           read_site_word_aligned((uint32_t)(uintptr_t)ui_dispatch & ~1u) == 0x2500B5F0u &&
+           *(volatile uint32_t *)0x084752D4u && *(volatile uint32_t *)0x0519FCB0u;
+}
+
+static void font_dispatch(const uint32_t *msg) {
+    if (msg && msg[0] == font_tag && !msg[1] && msg[2] == font_id && msg[4] == font_tail) {
+        if (atomic_load(&font_pending) && font_available()) g100d_font_service(&g_font, ui_raster);
+        atomic_store(&font_pending, 0u);
+        return;
+    }
+    ui_dispatch(msg);
+}
+
+static bool post_font(void) {
+    atomic_store(&font_pending, 1u);
+    if (!ui_send(0xC2u, font_tag, 0u, font_tail, font_id, 0u, 0u, 0u)) return true;
+    atomic_store(&font_pending, 0u);
+    return false;
+}
+
+static const g100d_hook_desc_t g_font_hook = {
+    0x04C37C28u, 0xF7FFu, 0xFF2Fu,
+    (uint32_t)(uintptr_t)&font_dispatch, PRISM_HOOK_FONT
+};
+
+/* V1.5 still development has two callers of the same stock effect selector.
+ * Both must be present. The original owns output format, priority and encoding. */
+static const g100d_hook_desc_t g_jpeg_hooks[2] = {
+    { G100D_PROG_BASE + 0x300224u, 0xF7FFu, 0xFED7u,
+      (uint32_t)(uintptr_t)&prismanta_jpeg_tramp, PRISM_HOOK_JPEG_A },
+    { G100D_PROG_BASE + 0x30091Cu, 0xF7FFu, 0xFB5Bu,
+      (uint32_t)(uintptr_t)&prismanta_jpeg_tramp, PRISM_HOOK_JPEG_B }
+};
+FW_THUMB_FN(int, fw_jpeg_select, 0x2FFFD6u, uint32_t *, uint32_t *);
+static atomic_uint g_jpeg_level;
+
+static bool movie_recording(void) {
+    return *(const volatile uint32_t *)0x06AF63F0u != 0u;
+}
+
+int prismanta_jpeg_select(uint32_t *effects, uint32_t *out) {
+    const unsigned level = atomic_load(&g_jpeg_level);
+    if (level && out && effects != out)
+        (void)g100d_request_grain(effects, level, &g_events, movie_recording());
+    return fw_jpeg_select(effects, out);
+}
+
+static void restore_jpeg_hooks(void) {
+    atomic_store(&g_jpeg_level, 0u);
+    for (unsigned i = 0; i < 2u; ++i) {
+        const g100d_hook_desc_t *h = &g_jpeg_hooks[i];
+        if (hook_site_is_current_patch(h)) {
+            const uint16_t stock[] = {h->orig_hw0, h->orig_hw1};
+            write_site_halfwords(h->site_ram, stock);
+        }
+        g_state.hooks_mask &= ~h->mask_bit;
+    }
+}
+
 static void rollback_hooks(const g100d_hook_desc_t *hooks, size_t count) {
     for (size_t i = 0u; i < count; ++i) {
         if ((g_state.hooks_mask & hooks[i].mask_bit) != 0u) {
@@ -386,7 +447,7 @@ static void rollback_hooks(const g100d_hook_desc_t *hooks, size_t count) {
 }
 
 static void restore_hook_if_ours(const g100d_hook_desc_t *h) {
-    if (!hook_site_is_ours(h)) return;
+    if (!hook_site_is_current_patch(h)) return;
     const uint16_t orig_hw[2] = { h->orig_hw0, h->orig_hw1 };
     write_site_halfwords(h->site_ram, orig_hw);
 }
@@ -394,10 +455,12 @@ static void restore_hook_if_ours(const g100d_hook_desc_t *h) {
 /* Warm restarts keep the patched hook sites in RAM; restore them to stock
  * when the app deliberately falls back (safe-start key bypass or failure). */
 static void restore_runtime_hooks(void) {
+    restore_jpeg_hooks();
     for (size_t i = 0u; i < 4u; ++i) {
         restore_hook_if_ours(&g_runtime_hooks[i]);
     }
     restore_hook_if_ours(&g_display_hook);
+    restore_hook_if_ours(&g_font_hook);
 }
 
 static bool install_verified_hooks(void) {
@@ -405,13 +468,12 @@ static bool install_verified_hooks(void) {
      * warm-restart instance; refuse any foreign bytes before writing. */
     for (size_t i = 0u; i < 4u; ++i) {
         if (!verify_hook_site(&g_runtime_hooks[i]) &&
-            !hook_site_is_ours(&g_runtime_hooks[i])) {
+            !hook_site_is_current_patch(&g_runtime_hooks[i])) {
             return false;
         }
     }
 
-    /* Phase 2: keep already-current patches, retarget stock or previous-build
-     * patches to this build's trampolines, and confirm readback. */
+    /* Phase 2: patch only verified stock sites and confirm readback. */
     for (size_t i = 0u; i < 4u; ++i) {
         const g100d_hook_desc_t *h = &g_runtime_hooks[i];
         if (hook_site_is_current_patch(h)) {
@@ -502,9 +564,14 @@ void prismanta_lut_hook_pre(uint8_t *sec) {
 /* Input callbacks only capture samples. The UI thread owns the app, SD and compositor. */
 void prismanta_key_hook_pre(uint32_t *kbuf) {
     g_state.key_calls++;
-    if (kbuf && g100d_post_keys(&g_events, kbuf[1])) {
+    if (!kbuf) return;
+    uint8_t *raw = (uint8_t *)kbuf;
+    const uint32_t dial = (uint32_t)(
+        raw[0x14] & (uint8_t)(G100D_FRONT_DIAL_PREV | G100D_FRONT_DIAL_NEXT));
+    if (g100d_post_keys(&g_events, kbuf[1], dial)) {
         kbuf[1] = 0u;
         kbuf[3] = 0u;
+        raw[0x14] &= (uint8_t)~(G100D_FRONT_DIAL_PREV | G100D_FRONT_DIAL_NEXT);
     }
 }
 
@@ -560,32 +627,49 @@ uint32_t prismanta_display_hold(uint32_t *index) {
     return g100d_keep_front(&g_events, current, index) ? 1u : 0u;
 }
 
-/* The display module can load later than the startup hooks. Only touch
- * its aligned BL once the manager exists and the V1.5 instruction matches. */
-static bool ensure_display_hook(void) {
-    const g100d_hook_desc_t *hook = &g_display_hook;
+/* Late UI modules use aligned call sites. Recheck the live word inside
+ * the critical section in case the module changed during verification. */
+static bool ensure_aligned_hook(const g100d_hook_desc_t *hook) {
     uint16_t patch[2];
     if (!hook_patch_word(hook, patch)) return false;
     const uint32_t word = (uint32_t)patch[0] | ((uint32_t)patch[1] << 16u);
     volatile uint32_t *site = (volatile uint32_t *)hook->site_ram;
-    if (*site == word) {
-        g_state.hooks_mask |= PRISM_HOOK_DISPLAY;
+    const uint32_t observed = *site;
+    if (observed == word) {
+        g_state.hooks_mask |= hook->mask_bit;
         return true;
     }
-    if (g_state.hooks_mask & PRISM_HOOK_DISPLAY) return false;
-    if (!verify_hook_site(hook) && !hook_site_is_legacy_app_patch(hook)) return false;
+    if (g_state.hooks_mask & hook->mask_bit) return false;
+    if (!verify_hook_site(hook)) return false;
     const uint32_t irq = fw_irq_lock();
     const uint32_t previous = *site;
+    if (previous != observed) {
+        fw_irq_restore(irq);
+        return false;
+    }
     *site = word;
     if (*site != word) {
         *site = previous;
     } else {
-        g_state.hooks_mask |= PRISM_HOOK_DISPLAY;
+        g_state.hooks_mask |= hook->mask_bit;
     }
     g100d_dcache_clean_range((const void *)site, 4u);
     g100d_icache_inv_all();
     fw_irq_restore(irq);
-    return (g_state.hooks_mask & PRISM_HOOK_DISPLAY) != 0u;
+    return (g_state.hooks_mask & hook->mask_bit) != 0u;
+}
+
+static bool install_jpeg_hooks(void) {
+    if (movie_recording()) return false;
+    for (unsigned i = 0; i < 2u; ++i) {
+        const g100d_hook_desc_t *h = &g_jpeg_hooks[i];
+        uint32_t target;
+        if (!decode_t2_bl_target(h->orig_hw0, h->orig_hw1, h->site_ram, &target) ||
+            target != ((uint32_t)(uintptr_t)fw_jpeg_select & ~1u) ||
+            (!verify_hook_site(h) && !hook_site_is_current_patch(h))) return false;
+    }
+    return ensure_aligned_hook(&g_jpeg_hooks[0]) &&
+           ensure_aligned_hook(&g_jpeg_hooks[1]);
 }
 
 static bool lcd_current(const uint32_t *front, const uint32_t *back) {
@@ -605,14 +689,19 @@ static void ui_task(uint32_t argument) {
                        .prepare = lcd_prepare, .publish = fw_dcache_clean};
     const uint32_t *painted = NULL, *stock = NULL;
     uint32_t now = 0u, last_input = 0u;
+    prismanta_film_strip_t previous;
+    previous.count = 0;
+    uint32_t ready_since = 0u, shown_at = 0u;
+    bool pending = true, showing = false, warm_fonts = true;
     bool ready = false;
     unsigned interrupted = 0u;
     for (;;) {
-        if (!lcd_pair(&lcd.front, &lcd.back, NULL) || !ensure_display_hook()) {
+        if (!lcd_pair(&lcd.front, &lcd.back, NULL) || !ensure_aligned_hook(&g_display_hook)) {
             if (ready) {
                 g100d_events_enable(&g_events, false);
                 g100d_ui_close(&g_events.input, &g_app);
                 painted = NULL;
+                showing = false;
                 interrupted = 0u;
                 ready = false;
             }
@@ -622,14 +711,43 @@ static void ui_task(uint32_t argument) {
         }
         if (!ready) {
             g100d_events_enable(&g_events, true);
+            ready_since = now;
             ready = true;
         }
         const bool changed = g100d_dispatch(&g_events, &g_app, now);
+        /* Keep glyph metrics stable across all bands and incremental paints.
+         * An unavailable font service must never gate boot or menu access. */
+        if (warm_fonts && !g_app.menu_open && !atomic_load(&font_pending) && font_available()) {
+            warm_fonts = ensure_aligned_hook(&g_font_hook) && g100d_font_step(&g_font, now, post_font);
+        } else if (warm_fonts && atomic_load(&font_pending) && now - g_font.submitted >= 500u) {
+            g100d_font_cancel(&g_font);
+            warm_fonts = false;
+        }
+        /* Consume a delayed private message before restoring stock dispatch. */
+        if (!warm_fonts && (g_state.hooks_mask & PRISM_HOOK_FONT) && !atomic_load(&font_pending)) {
+            restore_hook_if_ours(&g_font_hook);
+            g_state.hooks_mask &= ~PRISM_HOOK_FONT;
+        }
         if (changed) {
             last_input = now;
             stage_active_lut_if_changed();
         }
-        if (g_app.menu_open) {
+        /* Grain can change without altering a single color-table node. */
+        atomic_store(&g_jpeg_level, g100d_still_level(&g_app));
+        /* Only the running UI task can announce a successful load. Wait for
+         * the stock display to settle. Never take key capture for the notice. */
+        if (g_app.menu_open || changed) pending = false;
+        if (pending && g_events.input.held) ready_since = now;
+        if (showing && (g_app.menu_open || g_events.input.held || changed ||
+                        now - shown_at >= PRISMANTA_READY_MS ||
+                        painted != lcd.front || stock != lcd.back)) {
+            if (!g_app.menu_open && painted == lcd.front && stock == lcd.back)
+                (void)g100d_lcd_ready(&lcd, NULL, 0u, 0u);
+            showing = false;
+            painted = NULL;
+        }
+        const bool announce = pending && now - ready_since >= 350u;
+        if (g_app.menu_open || announce || showing) {
             const bool acquiring = !atomic_load(&g_events.display_budget);
             g100d_hold_display(&g_events, true);
             if (acquiring) {
@@ -639,9 +757,18 @@ static void ui_task(uint32_t argument) {
                 now += 16u;
                 continue;
             }
-            if (changed || painted != lcd.front || stock != lcd.back) {
+            if (announce) {
+                showing = g100d_lcd_ready(&lcd, g_library.scratch, sizeof(g_library.scratch), g_app.lang_id);
+                pending = !showing && now - ready_since < 600u;
+                if (showing) {
+                    painted = lcd.front;
+                    stock = lcd.back;
+                    shown_at = now;
+                }
+            } else if (g_app.menu_open && (changed || painted != lcd.front || stock != lcd.back)) {
                 /* No library calls during rendering. The SD transfer buffer is idle. */
-                if (g100d_lcd_present(&lcd, &g_app, g_library.scratch, sizeof(g_library.scratch))) {
+                if (painted != lcd.front || stock != lcd.back) previous.count = 0;
+                if (g100d_lcd_menu(&lcd, &g_app, g_library.scratch, sizeof(g_library.scratch), &previous)) {
                     painted = lcd.front;
                     stock = lcd.back;
                     interrupted = 0u;
@@ -656,7 +783,7 @@ static void ui_task(uint32_t argument) {
                         interrupted = 0u;
                     }
                 }
-            } else if (now - last_input >= 85u) {
+            } else if (g_app.menu_open && now - last_input >= 85u) {
                 prismanta_library_idle(&g_app);
             }
         } else {
@@ -708,6 +835,8 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
     g_init_sentinel = PRISM_INIT_DONE;
 
     g_state.magic = PRISM_STATE_MAGIC;
+    /* A warm restart can interrupt the short-lived font preload. */
+    restore_hook_if_ours(&g_font_hook);
     g_state.boot_calls = stage1_calls;
     g_state.serial = 1u;
 
@@ -751,6 +880,10 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
         return 0;
     }
 
+    if (!install_jpeg_hooks()) {
+        restore_jpeg_hooks();
+        g_app.grain_unavailable = 1u;
+    }
     const int tid = ui_create(&ui_descriptor);
     if (tid <= 0) {
         restore_runtime_hooks();

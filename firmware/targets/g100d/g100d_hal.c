@@ -76,30 +76,15 @@ static int g100d_parse_lang(const char *val, size_t len, uint8_t *out) {
 }
 
 static int g100d_parse_trigger(const char *val, size_t len, uint8_t *out) {
-    if (g100d_ieq(val, len, "0") ||
-        g100d_ieq(val, len, "fn4") ||
-        g100d_ieq(val, len, "click") ||
-        g100d_ieq(val, len, "fn4_click")) {
-        *out = G100D_TRIGGER_FN4_CLICK;
-        return 1;
-    }
-    if (g100d_ieq(val, len, "1") ||
-        g100d_ieq(val, len, "fn1") ||
-        g100d_ieq(val, len, "fn1_hold")) {
-        *out = G100D_TRIGGER_FN1_HOLD;
-        return 1;
-    }
-    if (g100d_ieq(val, len, "2") ||
-        g100d_ieq(val, len, "menu") ||
-        g100d_ieq(val, len, "menu_hold")) {
-        *out = G100D_TRIGGER_MENU_HOLD;
-        return 1;
-    }
-    if (g100d_ieq(val, len, "3") ||
-        g100d_ieq(val, len, "disp") ||
-        g100d_ieq(val, len, "disp_hold")) {
-        *out = G100D_TRIGGER_DISP_HOLD;
-        return 1;
+    static const char *const names[PRISMANTA_TRIGGER_COUNT] = {
+        "fn4_click", "fn1_hold", "menu_hold", "disp_hold", "fn1_click", "fn2_click",
+        "fn3_click", "menu_click", "disp_click", "fn2_hold", "fn3_hold", "fn4_hold"
+    };
+    for (uint8_t i = 0; i < PRISMANTA_TRIGGER_COUNT; ++i) {
+        if (g100d_ieq(val, len, names[i])) {
+            *out = i;
+            return 1;
+        }
     }
     return 0;
 }
@@ -158,40 +143,7 @@ void g100d_lut3d_pack(uint16_t *packed_out, const uint8_t *ycbcr6_2187) {
  * Input Key Translator
  * ========================================================================= */
 
-prismanta_key_t g100d_translate_keys(
-    uint32_t pressed_mask,
-    uint32_t held_mask,
-    uint8_t trigger_mode,
-    uint8_t menu_open
-) {
-    if (menu_open == 0u) {
-        switch (trigger_mode) {
-            case G100D_TRIGGER_FN4_CLICK:
-                return ((pressed_mask & G100D_KEY_FN4) != 0u)
-                    ? PRISMANTA_KEY_FN1
-                    : PRISMANTA_KEY_NONE;
-            case G100D_TRIGGER_FN1_HOLD:
-                return ((held_mask & G100D_KEY_FN1) != 0u)
-                    ? PRISMANTA_KEY_FN1
-                    : PRISMANTA_KEY_NONE;
-            case G100D_TRIGGER_MENU_HOLD:
-                return ((held_mask & G100D_KEY_CENTER) != 0u)
-                    ? PRISMANTA_KEY_FN1
-                    : PRISMANTA_KEY_NONE;
-            case G100D_TRIGGER_DISP_HOLD:
-                return ((held_mask & G100D_KEY_DISP) != 0u)
-                    ? PRISMANTA_KEY_FN1
-                    : PRISMANTA_KEY_NONE;
-            default:
-                return PRISMANTA_KEY_NONE;
-        }
-    }
-
-    /* Instant half-shutter exit back to Live View takes highest priority. */
-    if ((pressed_mask & G100D_KEY_S1) != 0u) {
-        return PRISMANTA_KEY_BACK;
-    }
-
+prismanta_key_t g100d_translate_keys(uint32_t pressed_mask) {
     if ((pressed_mask & G100D_KEY_DEL) != 0u) {
         return PRISMANTA_KEY_BACK;
     }
@@ -225,9 +177,9 @@ prismanta_key_t g100d_translate_keys(
     if ((pressed_mask & G100D_KEY_FN1) != 0u) {
         return PRISMANTA_KEY_FN1;
     }
-    if ((pressed_mask & G100D_KEY_FN2) != 0u) {
-        return PRISMANTA_KEY_FN2;
-    }
+    if (pressed_mask & G100D_KEY_FN2) return PRISMANTA_KEY_FN2;
+    if (pressed_mask & G100D_KEY_FN3) return PRISMANTA_KEY_FN3;
+    if (pressed_mask & G100D_KEY_FN4) return PRISMANTA_KEY_FN4;
 
     return PRISMANTA_KEY_NONE;
 }
@@ -241,7 +193,7 @@ void g100d_boot_cfg_defaults(g100d_boot_cfg_t *out) {
         return;
     }
     out->lang_id = 0u;           /* ZH default */
-    out->trigger_mode = G100D_TRIGGER_FN4_CLICK;
+    out->trigger_mode = PRISMANTA_TRIGGER_FN4_CLICK;
     out->auto_apply = 1u;        /* ON */
     out->half_shutter_exit = 1u; /* ON */
 }

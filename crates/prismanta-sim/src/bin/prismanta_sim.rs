@@ -73,18 +73,81 @@ fn main() {
                     let dir = std::env::current_exe()?.with_file_name("screenshots");
                     std::fs::create_dir_all(&dir)?;
                     for name in [
+                        "simulator-ready.png",
+                        "simulator-small.png",
                         "simulator.png",
+                        "simulator-films-next.png",
+                        "simulator-films-middle.png",
+                        "simulator-films-last.png",
+                        "simulator-settings.png",
+                        "simulator-settings-en.png",
                         "simulator-off.png",
+                        "simulator-luts.png",
+                        "simulator-lut-active.png",
                         "simulator-dials.png",
+                        "simulator-tune-scroll.png",
                         "simulator-manage.png",
                         "simulator-library.png",
                     ] {
+                        if matches!(
+                            name,
+                            "simulator-ready.png" | "simulator-small.png" | "simulator.png"
+                        ) {
+                            view.update(cx, |app, cx| {
+                                app.snapshot_startup(
+                                    name == "simulator-ready.png",
+                                    name == "simulator-small.png",
+                                    cx,
+                                )
+                            });
+                        }
+                        // Traverse the four shelves, then wrap back to the first stock.
+                        let steps = match name {
+                            "simulator-films-next.png" => 5,
+                            "simulator-films-middle.png" => 9,
+                            "simulator-films-last.png" => 6,
+                            "simulator-settings.png" => 2,
+                            _ => 0,
+                        };
+                        if steps > 0 {
+                            view.update(cx, |app, cx| {
+                                for _ in 0..steps {
+                                    app.send_key(prismanta_sim::SimKey::RearNext, cx);
+                                }
+                                if name == "simulator-settings.png" {
+                                    app.send_key(prismanta_sim::SimKey::FrontPrev, cx);
+                                }
+                            });
+                        }
+                        if name == "simulator-settings-en.png" {
+                            view.update(cx, |app, cx| {
+                                app.set_lang(prismanta_sim::SimLang::English, cx)
+                            });
+                        }
                         if name == "simulator-off.png" {
-                            view.update(cx, |app, cx| app.send_key(prismanta_sim::SimKey::Set, cx));
+                            view.update(cx, |app, cx| {
+                                app.set_lang(prismanta_sim::SimLang::Chinese, cx);
+                                app.send_key(prismanta_sim::SimKey::FrontNext, cx);
+                                app.send_key(prismanta_sim::SimKey::RearPrev, cx);
+                            });
+                        }
+                        if name == "simulator-luts.png" {
+                            view.update(cx, |app, cx| {
+                                app.send_key(prismanta_sim::SimKey::RearNext, cx);
+                                app.send_key(prismanta_sim::SimKey::FrontNext, cx);
+                            });
+                        }
+                        if name == "simulator-lut-active.png" {
+                            view.update(cx, |app, cx| {
+                                app.send_key(prismanta_sim::SimKey::RearNext, cx);
+                            });
                         }
                         if name == "simulator-dials.png" {
                             use prismanta_sim::SimKey::Set;
-                            view.update(cx, |app, cx| app.send_key(Set, cx));
+                            view.update(cx, |app, cx| {
+                                app.send_key(prismanta_sim::SimKey::FrontPrev, cx);
+                                app.send_key(prismanta_sim::SimKey::RearNext, cx);
+                            });
                             // Front twice to Tune, rear to Temperature, SET to edit.
                             handle.update(cx, |_, window, cx| {
                                 let position = point(px(400.), px(300.));
@@ -114,10 +177,18 @@ fn main() {
                                 app.send_key(prismanta_sim::SimKey::RearNext, cx);
                             });
                         }
+                        if name == "simulator-tune-scroll.png" {
+                            use prismanta_sim::SimKey::*;
+                            view.update(cx, |app, cx| {
+                                for key in [Set, RearNext, RearNext, RearNext] {
+                                    app.send_key(key, cx);
+                                }
+                            });
+                        }
                         if name == "simulator-manage.png" {
                             use prismanta_sim::SimKey::*;
                             view.update(cx, |app, cx| {
-                                for key in [Set, FrontPrev, FrontPrev, Manage] {
+                                for key in [FrontPrev, RearNext, Manage] {
                                     app.send_key(key, cx);
                                 }
                             });

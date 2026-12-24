@@ -1,11 +1,12 @@
 //! Safe camera USB transport, SD card scanning, PRISMLUT.BIN / PRISM.CFG sync,
 //! firmware hash verification, and RAM/Flash install workflows.
 
-pub mod ram_boot;
-pub mod usb_service;
-pub mod usb_watch;
 pub mod camera_volume;
 pub mod install;
+pub mod ram_boot;
+pub mod trigger;
+pub mod usb_service;
+pub mod usb_watch;
 
 use std::fmt;
 use std::fs;
@@ -220,17 +221,7 @@ fn merged_cfg(sd_root: &Path, updates: &str) -> Result<Vec<u8>, FlashError> {
     for line in old.split_inclusive(|b| *b == b'\n') {
         if let Some(eq) = line.iter().position(|b| *b == b'=') {
             let key = line[..eq].trim_ascii();
-            let canonical = if key.eq_ignore_ascii_case(b"osd_english") {
-                b"lang".as_slice()
-            } else if key.eq_ignore_ascii_case(b"trigger_key") {
-                b"trigger".as_slice()
-            } else {
-                key
-            };
-            if keys
-                .iter()
-                .any(|k| k.eq_ignore_ascii_case(canonical) || k.eq_ignore_ascii_case(key))
-            {
+            if keys.iter().any(|k| k.eq_ignore_ascii_case(key)) {
                 continue;
             }
         }
@@ -409,13 +400,13 @@ mod tests {
     fn camera_cfg_formats_expected_keys() {
         let cfg = CameraCfg {
             osd_english: true,
-            trigger_key: "fn4",
+            trigger_key: "fn4_click",
             auto_apply: true,
             half_shutter_exit: false,
         };
         assert_eq!(
             cfg.to_cfg_text(),
-            "lang=1\ntrigger=fn4\nauto_apply=1\nhalf_shutter_exit=0\n"
+            "lang=1\ntrigger=fn4_click\nauto_apply=1\nhalf_shutter_exit=0\n"
         );
     }
 
@@ -423,7 +414,7 @@ mod tests {
     fn sync_backs_up_and_writes_files() {
         let dir = make_temp_dir("sync");
         fs::write(dir.join(LUTS_FILENAME), b"old-lut").expect("seed luts");
-        let original = b"# NOVA\r\nopen_combo=2\r\nlang=1\r\nosd_english=1\r\ntrigger_key=fn4\r\n";
+        let original = b"# NOVA\r\nopen_combo=2\r\nlang=1\r\ntrigger=fn4_click\r\n";
         fs::write(dir.join(CFG_FILENAME), original).expect("seed cfg");
 
         let mut payload = Vec::from(*b"NLUT");
@@ -461,12 +452,12 @@ mod tests {
     #[test]
     fn prepare_ram_card_reports_loader_presence() {
         let dir = make_temp_dir("ram");
-        let msg_missing = prepare_ram_card(&dir, None, None, "osd_english=0\n", false).expect("ok");
+        let msg_missing = prepare_ram_card(&dir, None, None, "lang=0\n", false).expect("ok");
         assert!(msg_missing.contains(LOADER_FILENAME));
         assert!(msg_missing.contains("未检测到"));
 
         fs::write(dir.join(LOADER_FILENAME), b"loader").expect("seed loader");
-        let msg_present = prepare_ram_card(&dir, None, None, "osd_english=1\n", true).expect("ok");
+        let msg_present = prepare_ram_card(&dir, None, None, "lang=1\n", true).expect("ok");
         assert!(msg_present.contains("已检测到"));
         assert!(dir.join(CFG_BACKUP_FILENAME).is_file());
 

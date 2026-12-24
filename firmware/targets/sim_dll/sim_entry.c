@@ -1,5 +1,6 @@
 #include "prismanta_core.h"
 #include "prismanta_library.h"
+#include "g100d_ui.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -18,22 +19,64 @@ static uint8_t g_lut_pack_buf[SIM_LUT_PACK_CAP];
 static uint8_t g_live_bg_rgba[PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u];
 static int g_has_live_bg = 0;
 
-static int sim_file_read(const char *path, void *dst, size_t max_len, size_t *out_len) {
-    if (path == NULL || path[0] == '\0' || dst == NULL || max_len == 0u || out_len == NULL) {
-        return -1;
+/* Host-only LCD timing preview. Capture the real target driver's publication
+ * order, including the single border update on a stationary film shelf.
+ * Charge all encoded rows to the corresponding commit, and one band for
+ * sparse border edits. A complete staged frame appears in a single step.
+ * This models visible progress, not measured ARM or SD card latency. */
+#define LCD_BANDS ((PRISMANTA_SIM_HEIGHT + G100D_BAND_ROWS - 1u) / G100D_BAND_ROWS)
+static struct {
+    uint32_t front[G100D_LCD_WORDS], visible[G100D_LCD_WORDS];
+    uint8_t scene[PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u];
+    prismanta_film_strip_t strip;
+    unsigned count, done;
+    struct { size_t start, bytes; unsigned due; } bands[LCD_BANDS];
+} panel;
+
+static void record_publish(void *dst, uint32_t bytes) {
+    if (panel.count >= LCD_BANDS) return;
+    const size_t start = (size_t)((uint32_t *)dst - panel.front);
+    const unsigned rows = (bytes / 4u - 1u) / G100D_LCD_STRIDE + 1u;
+    const unsigned cost = start % G100D_LCD_STRIDE ? G100D_BAND_ROWS : rows;
+    const unsigned prev = panel.count ? panel.bands[panel.count - 1u].due : 0u;
+    panel.bands[panel.count].due = prev + cost;
+    panel.bands[panel.count].start = start;
+    panel.bands[panel.count++].bytes = bytes;
+}
+
+/* elapsed == 0 submits a frame. Polling never advances app state or regrades
+ * a scene. Zero budget is also used for the initial fully painted surface. */
+PRISMANTA_EXPORT uint32_t prismanta_sim_lcd(uint8_t *out, size_t capacity,
+                                            uint32_t budget, uint32_t elapsed) {
+    if (!out || capacity < sizeof(panel.scene)) return 0;
+    if (!elapsed) {
+        prismanta_fb_t fb = {PRISMANTA_SIM_WIDTH, PRISMANTA_SIM_HEIGHT, panel.scene};
+        prismanta_app_render_scene(&g_sim_app, 0, g_has_live_bg ? g_live_bg_rgba : NULL, &fb);
+        const g100d_lcd_t lcd = {.front=panel.front, .back=panel.visible,
+            .words=G100D_LCD_WORDS, .publish=record_publish};
+        if (panel.done < panel.count || !budget) panel.strip.count = 0;
+        panel.done = panel.count = 0;
+        if (!g100d_lcd_menu(&lcd, &g_sim_app, g_library.scratch, sizeof(g_library.scratch),
+                            &panel.strip)) return 0;
     }
-    FILE *fp = fopen(path, "rb");
-    if (fp == NULL) {
-        return -2;
+    while (panel.done < panel.count &&
+           (uint64_t)elapsed * PRISMANTA_SIM_HEIGHT >= (uint64_t)panel.bands[panel.done].due * budget) {
+        size_t i = panel.bands[panel.done].start;
+        memcpy(panel.visible + i, panel.front + i, panel.bands[panel.done++].bytes);
     }
-    const size_t n = fread(dst, 1u, max_len, fp);
-    const int err = ferror(fp);
-    (void)fclose(fp);
-    if (err != 0) {
-        return -3;
+    for (unsigned y = 0; y < PRISMANTA_SIM_HEIGHT; ++y) {
+        for (unsigned x = 0; x < PRISMANTA_SIM_WIDTH; ++x) {
+            const size_t i = (y * PRISMANTA_SIM_WIDTH + x) * 4u;
+            const uint32_t p = panel.visible[y * G100D_LCD_STRIDE + x];
+            const unsigned a = p & 255u;
+            for (unsigned c = 0; c < 3u; ++c) {
+                const unsigned fg = (p >> (24u - c * 8u)) & 255u;
+                out[i + 2u - c] = (uint8_t)((fg * a + panel.scene[i + c] * (255u - a) + 127u) / 255u);
+            }
+            out[i + 3u] = 255u;
+        }
     }
-    *out_len = n;
-    return 0;
+    return panel.count - panel.done;
 }
 
 static void sim_log_msg(const char *msg) {
@@ -44,46 +87,14 @@ static void sim_log_msg(const char *msg) {
 
 static const prismanta_hal_t g_sim_hal = {
     .ticks_ms = NULL,
-    .file_read = sim_file_read,
+    .file_read = NULL,
     .file_write_atomic = NULL,
     .lut3d_apply_9x9x9 = NULL,
     .log_msg = sim_log_msg,
 };
 
-static uint8_t map_v9_guide_code(int guides) {
-    switch (guides) {
-        case 0:  return (uint8_t)PRISMANTA_GUIDE_OFF;
-        case 1:  return (uint8_t)PRISMANTA_GUIDE_239;
-        case 2:  return (uint8_t)PRISMANTA_GUIDE_200;
-        case 3:  return (uint8_t)PRISMANTA_GUIDE_185;
-        case 4:  return (uint8_t)PRISMANTA_GUIDE_169;
-        case 5:  return (uint8_t)PRISMANTA_GUIDE_11;
-        case 6:  return (uint8_t)PRISMANTA_GUIDE_11;
-        case 7:  return (uint8_t)PRISMANTA_GUIDE_916;
-        default: return (uint8_t)PRISMANTA_GUIDE_11;
-    }
-}
-
-/* =========================================================================
- * Core shared implementation
- * ========================================================================= */
-
-static int sim_init_impl(const char *lut_pack_path) {
-    prismanta_app_init(&g_sim_app, &g_sim_hal);
-    g_has_live_bg = 0;
-    if (lut_pack_path != NULL && lut_pack_path[0] != '\0') {
-        return prismanta_app_load_lut_pack(
-            &g_sim_app,
-            lut_pack_path,
-            g_lut_pack_buf,
-            sizeof(g_lut_pack_buf)
-        );
-    }
-    return 0;
-}
-
 static void sim_open_impl(void) {
-    g_sim_app.menu_open = 1u;
+    if (!g_sim_app.menu_open) prismanta_app_on_key(&g_sim_app, PRISMANTA_KEY_FN1);
 }
 
 static int sim_is_open_impl(void) {
@@ -107,7 +118,8 @@ static int sim_lut_active_impl(void) {
 }
 
 static void sim_set_hud_demo_impl(int guides, int dim, int safe) {
-    const uint8_t gm = map_v9_guide_code(guides);
+    const uint8_t gm = guides >= 0 && guides < PRISMANTA_GUIDE_COUNT ?
+        (uint8_t)guides : (uint8_t)PRISMANTA_GUIDE_OFF;
     const uint8_t dm = (uint8_t)(dim < 0 ? 0 : (dim > 3 ? 3 : dim));
     const uint8_t sf = (uint8_t)(safe != 0 ? 1u : 0u);
     prismanta_app_set_hud(&g_sim_app, gm, dm, sf);
@@ -210,12 +222,18 @@ static void sim_render_impl(uint32_t dt_ms, void *rgba_out) {
     );
 }
 
-/* =========================================================================
- * Exported ABI: v9_* (used by crates/prismanta-sim)
- * ========================================================================= */
-
-PRISMANTA_EXPORT int v9_init(const char *lut_pack_path) {
-    return sim_init_impl(lut_pack_path);
+/* Composite the camera's notice on a single frame. The host owns its timer. */
+PRISMANTA_EXPORT uint32_t prismanta_sim_ready(uint8_t *rgba, size_t capacity) {
+    if (!rgba || capacity < PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u ||
+        !prismanta_draw_ready(g_library.scratch, sizeof(g_library.scratch), g_sim_app.lang_id))
+        return 0u;
+    const size_t x = (PRISMANTA_SIM_WIDTH - PRISMANTA_READY_WIDTH) / 2u;
+    const size_t bytes = PRISMANTA_READY_WIDTH * 4u;
+    for (size_t y = 0; y < PRISMANTA_READY_HEIGHT; ++y) {
+        size_t offset = ((PRISMANTA_READY_Y + y) * PRISMANTA_SIM_WIDTH + x) * 4u;
+        memcpy(rgba + offset, g_library.scratch + y * bytes, bytes);
+    }
+    return PRISMANTA_READY_MS;
 }
 
 /* The host resolves UTF-8 card roots and restricts writes to the two settings files. */
@@ -239,7 +257,9 @@ PRISMANTA_EXPORT void prismanta_sim_idle(void) {
  * all declared records so a failed reload preserves the running preview. */
 PRISMANTA_EXPORT int prismanta_sim_init_pack(const uint8_t *data, size_t len) {
     if (len == 0u) {
-        return sim_init_impl(NULL);
+        prismanta_app_init(&g_sim_app, &g_sim_hal);
+        g_has_live_bg = 0;
+        return 0;
     }
     if (data == NULL || len > sizeof(g_lut_pack_buf)) {
         return -1;
@@ -261,11 +281,7 @@ PRISMANTA_EXPORT int prismanta_sim_init_pack(const uint8_t *data, size_t len) {
     return 0;
 }
 
-PRISMANTA_EXPORT void v9_open(void) {
-    sim_open_impl();
-}
-
-/* Studio uses zero-based records. An empty film slot (-1) preserves the last grade. */
+/* Pack selections are zero-based. Original (-1) preserves the last grade. */
 PRISMANTA_EXPORT int prismanta_sim_select(int index, int tab, int strength, int warm,
                                           int tint, int contrast, int grain) {
     if (index == -1 && tab == 0) {
@@ -274,6 +290,7 @@ PRISMANTA_EXPORT int prismanta_sim_select(int index, int tab, int strength, int 
         g_sim_app.row_index = 1u;
         g_sim_app.lut_index = 0u;
         g_sim_app.film_cursor = 0u;
+        g_sim_app.lut_cursor = 0u;
         return 0;
     }
     if (index < 0 || index >= g_sim_app.lut_count || tab < 0 || tab > 1 ||
@@ -286,8 +303,8 @@ PRISMANTA_EXPORT int prismanta_sim_select(int index, int tab, int strength, int 
     g_sim_app.dial_edit = 0u;
     g_sim_app.lut_index = id;
     g_sim_app.last_lut_index = id;
-    g_sim_app.film_cursor = id;
-    g_sim_app.lut_cursor = id;
+    g_sim_app.film_cursor = tab == PRISMANTA_TAB_FILMS ? id : 0u;
+    g_sim_app.lut_cursor = tab == PRISMANTA_TAB_LUTS ? id : 0u;
     g_sim_app.tab_index = (uint8_t)tab;
     g_sim_app.row_index = 1u;
     g_sim_app.lut_strength = (uint8_t)strength;
@@ -298,46 +315,6 @@ PRISMANTA_EXPORT int prismanta_sim_select(int index, int tab, int strength, int 
     return 0;
 }
 
-
-PRISMANTA_EXPORT int v9_is_open(void) {
-    return sim_is_open_impl();
-}
-
-PRISMANTA_EXPORT void v9_set_lang(int lang_id) {
-    sim_set_lang_impl(lang_id);
-}
-
-PRISMANTA_EXPORT void v9_key(int key_code) {
-    sim_key_impl(key_code);
-}
-
-PRISMANTA_EXPORT void v9_touch(int x, int y, int phase) {
-    sim_touch_impl(x, y, phase);
-}
-
-PRISMANTA_EXPORT void v9_render(uint32_t dt_ms, void *rgba_out) {
-    sim_render_impl(dt_ms, rgba_out);
-}
-
-PRISMANTA_EXPORT int v9_lut_active(void) {
-    return sim_lut_active_impl();
-}
-
-PRISMANTA_EXPORT void v9_set_hud_demo(int guides, int dim, int safe) {
-    sim_set_hud_demo_impl(guides, dim, safe);
-}
-
-PRISMANTA_EXPORT void v9_set_bg_rgb(const uint8_t *rgb, int w, int h) {
-    sim_set_bg_rgb_impl(rgb, w, h);
-}
-
-/* =========================================================================
- * Exported ABI aliases: prismanta_sim_*
- * ========================================================================= */
-
-PRISMANTA_EXPORT int prismanta_sim_init(const char *lut_pack_path) {
-    return sim_init_impl(lut_pack_path);
-}
 
 PRISMANTA_EXPORT void prismanta_sim_open(void) {
     sim_open_impl();

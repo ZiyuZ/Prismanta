@@ -96,6 +96,7 @@ pub enum SimKey {
     Disp = 6,
     Back = 7,
     Play = 8,
+    Fn2 = 10,
     FrontPrev = 11,
     FrontNext = 12,
     RearPrev = 13,
@@ -121,7 +122,6 @@ pub enum SimLang {
 pub enum SimError {
     LoadLibrary(String),
     MissingSymbol(&'static str),
-    InvalidPath,
     Initialization(i32),
     BufferTooSmall { expected: usize, actual: usize },
     Io(String),
@@ -132,7 +132,6 @@ impl fmt::Display for SimError {
         match self {
             Self::LoadLibrary(msg) => write!(f, "加载模拟器 DLL 失败: {msg}"),
             Self::MissingSymbol(sym) => write!(f, "模拟器 DLL 缺少导出符号: {sym}"),
-            Self::InvalidPath => write!(f, "路径包含无效字符"),
             Self::Initialization(code) => {
                 write!(f, "模拟器初始化失败，请检查 LUT 包是否完整（{code}）")
             }
@@ -149,7 +148,6 @@ impl fmt::Display for SimError {
 
 impl std::error::Error for SimError {}
 
-type FnInit = unsafe extern "C" fn(*const c_char) -> c_int;
 type FnInitPack = unsafe extern "C" fn(*const u8, usize) -> c_int;
 type FnSelect = unsafe extern "C" fn(i32, i32, i32, i32, i32, i32, i32) -> i32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,23 +166,28 @@ type FnSetLang = unsafe extern "C" fn(c_int);
 type FnKey = unsafe extern "C" fn(c_int);
 type FnTouch = unsafe extern "C" fn(c_int, c_int, c_int);
 type FnRender = unsafe extern "C" fn(u32, *mut u8);
+type FnReady = unsafe extern "C" fn(*mut u8, usize) -> u32;
+type FnLcd = unsafe extern "C" fn(*mut u8, usize, u32, u32) -> u32;
 type FnLutActive = unsafe extern "C" fn() -> c_int;
 type FnSetHudDemo = unsafe extern "C" fn(c_int, c_int, c_int);
 type FnSetBgRgb = unsafe extern "C" fn(*const u8, c_int, c_int);
 
 struct SimSymbols {
-    init_pack: Option<FnInitPack>,
-    select: Option<FnSelect>,
-    init: FnInit,
+    init_pack: FnInitPack,
+    select: FnSelect,
+    card: card::Mount,
+    idle: unsafe extern "C" fn(),
     open: FnOpen,
     is_open: FnIsOpen,
     set_lang: FnSetLang,
     key: FnKey,
     touch: FnTouch,
     render: FnRender,
-    lut_active: Option<FnLutActive>,
-    set_hud_demo: Option<FnSetHudDemo>,
-    set_bg_rgb: Option<FnSetBgRgb>,
+    ready: FnReady,
+    lcd: FnLcd,
+    lut_active: FnLutActive,
+    set_hud_demo: FnSetHudDemo,
+    set_bg_rgb: FnSetBgRgb,
 }
 
 /// Safe handle to a loaded camera simulator shared library.
@@ -193,13 +196,12 @@ pub struct SimEngine {
     syms: SimSymbols,
     dll_path: PathBuf,
     lut_pack_path: Option<PathBuf>,
-    event_driven: bool,
     // The DLL owns one global camera state. Keep its handle on the GUI thread.
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
 impl SimEngine {
-    /// Loads a simulator DLL (`v9_*` C ABI) and initializes it with an optional `NOVALUTS.BIN` path.
+    /// Loads a simulator DLL and initializes it with an optional LUT pack.
     pub fn load(dll_path: &Path, lut_pack_path: Option<&Path>) -> Result<Self, SimError> {
         Self::load_impl(dll_path, lut_pack_path, false)
     }
@@ -215,85 +217,55 @@ impl SimEngine {
         preview: bool,
     ) -> Result<Self, SimError> {
         // SAFETY: Loading a user/developer-selected native simulator DLL; symbol signatures
-        // match the documented `v9_*` C ABI contract.
+        // match the documented `prismanta_sim_*` C ABI contract.
         let lib = unsafe { Library::new(dll_path) }
             .map_err(|e| SimError::LoadLibrary(format!("{} ({e})", dll_path.display())))?;
 
-        let syms = unsafe {
-            let init = *lib
-                .get::<FnInit>(b"v9_init\0")
-                .map_err(|_| SimError::MissingSymbol("v9_init"))?;
-            let open = *lib
-                .get::<FnOpen>(b"v9_open\0")
-                .map_err(|_| SimError::MissingSymbol("v9_open"))?;
-            let is_open = *lib
-                .get::<FnIsOpen>(b"v9_is_open\0")
-                .map_err(|_| SimError::MissingSymbol("v9_is_open"))?;
-            let set_lang = *lib
-                .get::<FnSetLang>(b"v9_set_lang\0")
-                .map_err(|_| SimError::MissingSymbol("v9_set_lang"))?;
-            let key = *lib
-                .get::<FnKey>(b"v9_key\0")
-                .map_err(|_| SimError::MissingSymbol("v9_key"))?;
-            let touch = *lib
-                .get::<FnTouch>(b"v9_touch\0")
-                .map_err(|_| SimError::MissingSymbol("v9_touch"))?;
-            let render = *lib
-                .get::<FnRender>(b"v9_render\0")
-                .map_err(|_| SimError::MissingSymbol("v9_render"))?;
-            let lut_active = lib.get::<FnLutActive>(b"v9_lut_active\0").ok().map(|s| *s);
-            let set_hud_demo = lib
-                .get::<FnSetHudDemo>(b"v9_set_hud_demo\0")
-                .ok()
-                .map(|s| *s);
-            let set_bg_rgb = lib.get::<FnSetBgRgb>(b"v9_set_bg_rgb\0").ok().map(|s| *s);
-
-            SimSymbols {
-                init_pack: lib
-                    .get::<FnInitPack>(b"prismanta_sim_init_pack\0")
-                    .ok()
-                    .map(|f| *f),
-                select: lib
-                    .get::<FnSelect>(b"prismanta_sim_select\0")
-                    .ok()
-                    .map(|f| *f),
-                init,
-                open,
-                is_open,
-                set_lang,
-                key,
-                touch,
-                render,
-                lut_active,
-                set_hud_demo,
-                set_bg_rgb,
-            }
+        macro_rules! symbol {
+            ($suffix:literal) => {{
+                const NAME: &str = concat!("prismanta_sim_", $suffix);
+                // SAFETY: Each field has the matching C export's type and the
+                // engine retains the library for the lifetime of these pointers.
+                unsafe {
+                    *lib.get(NAME.as_bytes())
+                        .map_err(|_| SimError::MissingSymbol(NAME))?
+                }
+            }};
+        }
+        let syms = SimSymbols {
+            init_pack: symbol!("init_pack"),
+            select: symbol!("select"),
+            card: symbol!("card"),
+            idle: symbol!("idle"),
+            open: symbol!("open"),
+            is_open: symbol!("is_open"),
+            set_lang: symbol!("set_lang"),
+            key: symbol!("key"),
+            touch: symbol!("touch"),
+            render: symbol!("render"),
+            lcd: symbol!("lcd"),
+            ready: symbol!("ready"),
+            lut_active: symbol!("lut_active"),
+            set_hud_demo: symbol!("set_hud_demo"),
+            set_bg_rgb: symbol!("set_bg_rgb"),
         };
 
         // The native simulator copies the complete slice before returning.
-        let init_pack = syms.init_pack;
-        let result = if let Some(init) = init_pack {
-            let mut bytes = Vec::new();
-            let pack: &[u8] = if let Some(path) = lut_pack_path {
-                std::fs::File::open(path)
-                    .and_then(|file| file.take(MAX_PACK_BYTES + 1).read_to_end(&mut bytes))
-                    .map_err(|e| SimError::Io(format!("{}: {e}", path.display())))?;
-                if bytes.is_empty() || bytes.len() as u64 > MAX_PACK_BYTES {
-                    return Err(SimError::Io("LUT 包为空或超过 4 MiB".into()));
-                }
-                &bytes
-            } else if preview {
-                BUILTIN_FILMS
-            } else {
-                &[]
-            };
-            unsafe { init(pack.as_ptr(), pack.len()) }
+        let mut bytes = Vec::new();
+        let pack: &[u8] = if let Some(path) = lut_pack_path {
+            std::fs::File::open(path)
+                .and_then(|file| file.take(MAX_PACK_BYTES + 1).read_to_end(&mut bytes))
+                .map_err(|e| SimError::Io(format!("{}: {e}", path.display())))?;
+            if bytes.is_empty() || bytes.len() as u64 > MAX_PACK_BYTES {
+                return Err(SimError::Io("LUT 包为空或超过 4 MiB".into()));
+            }
+            &bytes
+        } else if preview {
+            BUILTIN_FILMS
         } else {
-            let path = lut_pack_path.unwrap_or_else(|| Path::new(""));
-            let c_path = CString::new(path.to_str().ok_or(SimError::InvalidPath)?)
-                .map_err(|_| SimError::InvalidPath)?;
-            unsafe { (syms.init)(c_path.as_ptr()) }
+            &[]
         };
+        let result = unsafe { (syms.init_pack)(pack.as_ptr(), pack.len()) };
         if result != 0 {
             return Err(SimError::Initialization(result));
         }
@@ -303,7 +275,6 @@ impl SimEngine {
             syms,
             dll_path: dll_path.to_path_buf(),
             lut_pack_path: lut_pack_path.map(Path::to_path_buf),
-            event_driven: init_pack.is_some(),
             _thread: std::marker::PhantomData,
         })
     }
@@ -314,10 +285,7 @@ impl SimEngine {
 
     /// The DLL copies the pack synchronously and rejects incomplete records.
     pub fn replace_pack(&mut self, bytes: &[u8]) -> Result<(), SimError> {
-        let init = self
-            .syms
-            .init_pack
-            .ok_or(SimError::MissingSymbol("prismanta_sim_init_pack"))?;
+        let init = self.syms.init_pack;
         if bytes.is_empty() || bytes.len() as u64 > MAX_PACK_BYTES {
             return Err(SimError::Io("LUT 包为空或超过 4 MiB".into()));
         }
@@ -330,11 +298,8 @@ impl SimEngine {
     }
 
     pub fn show_original(&mut self) -> Result<(), SimError> {
-        let select = self
-            .syms
-            .select
-            .ok_or(SimError::MissingSymbol("prismanta_sim_select"))?;
-        // The bundled DLL ignores grading fields for the blank film slot.
+        let select = self.syms.select;
+        // The original view ignores the grading fields.
         let code = unsafe { select(-1, 0, 0, 0, 0, 0, 0) };
         if code != 0 {
             return Err(SimError::Initialization(code));
@@ -343,10 +308,7 @@ impl SimEngine {
     }
 
     pub fn select(&mut self, s: Selection) -> Result<(), SimError> {
-        let select = self
-            .syms
-            .select
-            .ok_or(SimError::MissingSymbol("prismanta_sim_select"))?;
+        let select = self.syms.select;
         let index = i32::try_from(s.index).map_err(|_| SimError::Initialization(-1))?;
         let code = unsafe {
             select(
@@ -365,11 +327,6 @@ impl SimEngine {
         Ok(())
     }
 
-    /// Older v9 engines use timers for UI animation. The bundled renderer is static between inputs.
-    pub fn needs_timer(&self) -> bool {
-        !self.event_driven
-    }
-
     pub fn lut_pack_path(&self) -> Option<&Path> {
         self.lut_pack_path.as_deref()
     }
@@ -383,10 +340,7 @@ impl SimEngine {
     }
 
     pub fn is_lut_active(&self) -> bool {
-        match self.syms.lut_active {
-            Some(f) => unsafe { f() != 0 },
-            None => false,
-        }
+        unsafe { (self.syms.lut_active)() != 0 }
     }
 
     pub fn set_lang(&mut self, lang: SimLang) {
@@ -404,17 +358,13 @@ impl SimEngine {
     }
 
     pub fn set_hud_demo(&mut self, guides: i32, dim: i32, safe: i32) {
-        if let Some(f) = self.syms.set_hud_demo {
-            unsafe { f(guides, dim, safe) }
-        }
+        unsafe { (self.syms.set_hud_demo)(guides, dim, safe) }
     }
 
     /// Streams a caller-provided RGB8 image into the simulator Live View background buffer.
-    /// Returns `false` if the loaded DLL does not export `v9_set_bg_rgb` or bounds are invalid.
+    /// Returns `false` if the dimensions or buffer bounds are invalid.
     pub fn set_live_bg_rgb(&mut self, rgb: &[u8], w: u32, h: u32) -> bool {
-        let Some(f) = self.syms.set_bg_rgb else {
-            return false;
-        };
+        let f = self.syms.set_bg_rgb;
         if w == 0 || h == 0 || w > i32::MAX as u32 || h > i32::MAX as u32 {
             return false;
         }
@@ -447,11 +397,44 @@ impl SimEngine {
 
     /// Advances simulation by `dt_ms` and outputs `960x640` BGRA8 (GPUI `RenderImage` format).
     pub fn render_bgra(&mut self, dt_ms: u32, out_bgra: &mut [u8]) -> Result<(), SimError> {
-        self.render_rgba(dt_ms, out_bgra)?;
-        for pixel in out_bgra[..SIM_RGBA_BYTES].chunks_exact_mut(4) {
+        self.render_frame(dt_ms, out_bgra, false).map(|_| ())
+    }
+
+    /// Submit at elapsed zero, then poll for the remaining number of LCD publications.
+    pub fn render_lcd_bgra(
+        &mut self,
+        out: &mut [u8],
+        budget: u32,
+        elapsed: u32,
+    ) -> Result<u32, SimError> {
+        let lcd = self.syms.lcd;
+        if out.len() < SIM_RGBA_BYTES {
+            return Err(SimError::BufferTooSmall {
+                expected: SIM_RGBA_BYTES,
+                actual: out.len(),
+            });
+        }
+        // The DLL writes exactly one BGRA frame and retains no Rust pointers.
+        Ok(unsafe { lcd(out.as_mut_ptr(), SIM_RGBA_BYTES, budget, elapsed) })
+    }
+
+    /// The standalone simulator can preview the camera notice without changing menu state.
+    pub fn render_startup_bgra(&mut self, out: &mut [u8]) -> Result<u32, SimError> {
+        self.render_frame(0, out, true)
+    }
+
+    fn render_frame(&mut self, dt_ms: u32, out: &mut [u8], startup: bool) -> Result<u32, SimError> {
+        self.render_rgba(dt_ms, out)?;
+        let duration = if startup {
+            // render_rgba checked the complete frame, and the DLL is owned by self.
+            unsafe { (self.syms.ready)(out.as_mut_ptr(), SIM_RGBA_BYTES) }
+        } else {
+            0
+        };
+        for pixel in out[..SIM_RGBA_BYTES].chunks_exact_mut(4) {
             pixel.swap(0, 2);
         }
-        Ok(())
+        Ok(duration)
     }
 
     /// Captures the latest rendered frame as a PNG file.

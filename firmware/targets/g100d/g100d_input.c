@@ -1,6 +1,5 @@
 #include "g100d_ui.h"
 
-#define OPEN_MS 550u
 #define MANAGE_MS 520u
 #define REPEAT_DELAY 320u
 #define REPEAT_PERIOD 90u
@@ -9,7 +8,7 @@
 void g100d_ui_close(g100d_input_t *input, prismanta_app_t *app) {
     if (app->menu_open) prismanta_app_close_menu(app);
     input->pending_set = 0u;
-    input->pending_open = 0u;
+    input->opening_key = 0u;
     input->touch_down = 0u;
     input->wait_release = (uint8_t)(input->held != 0u);
 }
@@ -25,25 +24,42 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
     uint32_t edges = held & ~input->held;
     uint32_t released = input->held & ~held;
     input->held = held;
+    /* A release bounce must not turn the opener into SET, DISP or another
+     * trigger. Keep unrelated keys usable during the debounce interval. */
+    if (input->suppressed_key) {
+        if (released & input->suppressed_key) input->release_ms = now;
+        if (input->wait_release || now - input->release_ms < G100D_DEBOUNCE_MS)
+            edges &= ~input->suppressed_key;
+        else input->suppressed_key = 0u;
+    }
     if (input->wait_release) {
         if (!held) input->wait_release = 0u;
         return false;
     }
     if (!app->menu_open) {
-        const bool trigger = g100d_translate_keys(edges, held, app->trigger_mode, 0u) == PRISMANTA_KEY_FN1;
-        if (!trigger) {
-            input->pending_open = 0u;
+        static const uint32_t masks[PRISMANTA_TRIGGER_KEYS] = {
+            G100D_KEY_FN1, G100D_KEY_FN2, G100D_KEY_FN3, G100D_KEY_FN4,
+            G100D_KEY_CENTER, G100D_KEY_DISP
+        };
+        const uint8_t index = prismanta_trigger_index(app->trigger_mode);
+        const uint32_t key = masks[index];
+        const bool hold = app->trigger_mode == prismanta_trigger_pairs[index][1];
+        if ((held & ~key) || app->trigger_mode >= PRISMANTA_TRIGGER_COUNT) {
+            input->opening_key = 0u;
             return false;
         }
-        if (app->trigger_mode != G100D_TRIGGER_FN4_CLICK) {
-            if (!input->pending_open) {
-                input->since_ms = now;
-                input->pending_open = 1u;
-            }
-            if (now - input->since_ms < OPEN_MS) return false;
+        if (edges == key && !released) {
+            input->opening_key = key;
+            input->since_ms = now;
         }
-        input->pending_open = 0u;
-        input->wait_release = 1u;
+        if (input->opening_key != key) return false;
+        const uint32_t elapsed = now - input->since_ms;
+        if (held && (!hold || elapsed < G100D_OPEN_MS)) return false;
+        input->opening_key = 0u;
+        if (elapsed < G100D_DEBOUNCE_MS || hold != (elapsed >= G100D_OPEN_MS)) return false;
+        input->wait_release = (uint8_t)(held != 0u);
+        input->suppressed_key = key;
+        input->release_ms = now;
         return send(input, app, PRISMANTA_KEY_FN1);
     }
     if ((edges & G100D_KEY_S1) && app->half_shutter_exit) {
@@ -68,8 +84,7 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
                     PRISMANTA_KEY_FRONT_PREV : PRISMANTA_KEY_FRONT_NEXT);
     }
     if (input->pending_set) {
-        const bool manage = !app->peek_mode &&
-            (app->tab_index == PRISMANTA_TAB_FILMS || app->tab_index == PRISMANTA_TAB_LUTS);
+        const bool manage = app->row_index && !app->peek_mode && app->tab_index == PRISMANTA_TAB_LUTS;
         if (manage && now - input->since_ms >= MANAGE_MS) {
             input->pending_set = 0u;
             return send(input, app, PRISMANTA_KEY_MANAGE);
@@ -85,7 +100,21 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
         input->repeat_ms = now + REPEAT_PERIOD;
         edges = held & ARROWS;
     }
-    return send(input, app, g100d_translate_keys(edges, held, app->trigger_mode, 1u));
+    return send(input, app, g100d_translate_keys(edges));
+}
+
+bool g100d_input_dial(g100d_input_t *input, prismanta_app_t *app, uint32_t dial) {
+    (void)input;
+    if (!app->menu_open || dial == 0u) return false;
+    if ((dial & G100D_FRONT_DIAL_PREV) != 0u) {
+        prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_PREV);
+        return true;
+    }
+    if ((dial & G100D_FRONT_DIAL_NEXT) != 0u) {
+        prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_NEXT);
+        return true;
+    }
+    return false;
 }
 
 bool g100d_input_touch(g100d_input_t *input, prismanta_app_t *app, uint16_t x, uint16_t y, uint16_t phase) {
