@@ -328,6 +328,34 @@ impl SimulatorApp {
         }));
     }
 
+    /// Export the camera frame without the simulator's desktop controls.
+    #[cfg(feature = "snapshots")]
+    pub fn snapshot_menu(&mut self, dir: &std::path::Path) -> std::io::Result<()> {
+        use std::io::Error;
+        let engine = self
+            .engine
+            .as_mut()
+            .ok_or_else(|| Error::other("Missing simulator"))?;
+        let mut frame = vec![0; SIM_RGBA_BYTES];
+        for (lang, name) in [(SimLang::English, "en"), (SimLang::Chinese, "zh")] {
+            engine.set_lang(lang);
+            engine
+                .render_rgba(0, &mut frame)
+                .map_err(|e| Error::other(e.to_string()))?;
+            let rgb = image::DynamicImage::ImageRgba8(
+                RgbaImage::from_raw(SIM_WIDTH as u32, SIM_HEIGHT as u32, frame.clone())
+                    .ok_or_else(|| Error::other("Invalid frame"))?,
+            )
+            .into_rgb8();
+            let file = std::fs::File::create(dir.join(format!("g100d-{name}.jpg")))?;
+            image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), 94)
+                .encode_image(&rgb)
+                .map_err(Error::other)?;
+        }
+        engine.set_lang(self.lang);
+        Ok(())
+    }
+
     #[cfg(feature = "snapshots")]
     pub fn snapshot_startup(&mut self, show: bool, small: bool, cx: &mut Context<Self>) {
         self.small_screen = small;

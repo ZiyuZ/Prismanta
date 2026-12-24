@@ -8,10 +8,10 @@ extern "C" {
 #endif
 
 /* Firmware releases are independent of Studio and Panasonic's system version. */
-#define PRISMANTA_FIRMWARE_VERSION "0.1.5"
+#define PRISMANTA_FIRMWARE_VERSION "0.1.6"
 #define PRISMANTA_SIM_WIDTH       960u
 #define PRISMANTA_SIM_HEIGHT      640u
-#define PRISMANTA_BAR_HEIGHT      38
+#define PRISMANTA_BAR_HEIGHT      44
 #define PRISMANTA_READY_WIDTH     256u
 #define PRISMANTA_READY_HEIGHT    46u
 #define PRISMANTA_READY_Y         96u

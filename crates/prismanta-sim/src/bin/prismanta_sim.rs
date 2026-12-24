@@ -72,6 +72,7 @@ fn main() {
                 if snapshot {
                     let dir = std::env::current_exe()?.with_file_name("screenshots");
                     std::fs::create_dir_all(&dir)?;
+                    view.update(cx, |app, _| app.snapshot_menu(&dir))?;
                     for name in [
                         "simulator-ready.png",
                         "simulator-small.png",
@@ -82,6 +83,7 @@ fn main() {
                         "simulator-settings.png",
                         "simulator-settings-en.png",
                         "simulator-off.png",
+                        "simulator-tune-off.png",
                         "simulator-luts.png",
                         "simulator-lut-active.png",
                         "simulator-dials.png",
@@ -131,8 +133,16 @@ fn main() {
                                 app.send_key(prismanta_sim::SimKey::RearPrev, cx);
                             });
                         }
+                        if name == "simulator-tune-off.png" {
+                            view.update(cx, |app, cx| {
+                                app.send_key(prismanta_sim::SimKey::FrontNext, cx);
+                                app.send_key(prismanta_sim::SimKey::FrontNext, cx);
+                            });
+                        }
                         if name == "simulator-luts.png" {
                             view.update(cx, |app, cx| {
+                                app.send_key(prismanta_sim::SimKey::FrontPrev, cx);
+                                app.send_key(prismanta_sim::SimKey::FrontPrev, cx);
                                 app.send_key(prismanta_sim::SimKey::RearNext, cx);
                                 app.send_key(prismanta_sim::SimKey::FrontNext, cx);
                             });

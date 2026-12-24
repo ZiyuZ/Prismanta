@@ -103,7 +103,20 @@ static int test_tune_scroll(prismanta_app_t app) {
     prismanta_app_on_touch(&app, 300, 470, PRISMANTA_TOUCH_DOWN);
     prismanta_app_on_touch(&app, 300, 470, PRISMANTA_TOUCH_UP);
     if (app.tab_index != PRISMANTA_TAB_LUTS || app.tune_first) return 92;
-    puts("Tune: three visible rows, focus following, wrap, tab and scroll dragging verified");
+    /* No selection has nowhere to save adjustments. Zero strength still has a target. */
+    app.lut_index = 0u;
+    prismanta_app_on_key(&app, PRISMANTA_KEY_FRONT_NEXT);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_SET);
+    prismanta_app_on_touch(&app, 226, 516, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(&app, 226, 516, PRISMANTA_TOUCH_UP);
+    if (app.tab_index != PRISMANTA_TAB_TUNE || app.row_index || app.dial_edit ||
+        app.lut_strength != strength) return 93;
+    app.lut_index = 1u;
+    app.lut_strength = 0u;
+    prismanta_app_on_key(&app, PRISMANTA_KEY_DOWN);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_RIGHT);
+    if (app.lut_strength != 5u) return 94;
+    puts("Tune: three visible rows, focus following, wrap, drag and inactive state verified");
     return 0;
 }
 
