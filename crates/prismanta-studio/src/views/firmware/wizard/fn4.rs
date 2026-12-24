@@ -192,15 +192,15 @@ pub(super) fn page(lang: UiLang, p: StudioPalette, ejected: bool) -> Div {
             "确认 Fn4 已设为 AF/AE LOCK",
             "Check the Fn4 assignment",
         )))
-        .child(div().text_color(p.muted).child(t(
+        .child(div().child(t(
             lang,
-            "如果 Fn4 旁已显示 AFL/AEL，直接点「下一步」。",
-            "If Fn4 already shows AFL/AEL, click Next.",
+            "在拍摄界面按下 Fn4。如果屏幕左下角出现 AEL，说明已设置好，直接点「下一步」。",
+            "Press Fn4 in shooting mode. If AEL appears at the bottom left of the screen, Fn4 is already set. Click Next.",
         )))
         .child(div().child(t(
             lang,
-            "在拍摄模式下，长按机顶左侧的 Fn4 约 2 秒。",
-            "In shooting mode, hold Fn4 on the top left for about 2 seconds.",
+            "没有出现 AEL 时，长按机顶左侧的 Fn4 约 2 秒。",
+            "If AEL doesn’t appear, hold Fn4 on the top left for about 2 seconds.",
         )))
         .child(div().child(t(
             lang,

@@ -1094,6 +1094,8 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
                     .primary()
                     .label(if studio.usb_observation.is_some() {
                         t(lang, "重试", "Try again")
+                    } else if studio.usb_progress.is_some() || studio.state.sync_feedback_is_error {
+                        t(lang, "我已重新连接", "I’ve reconnected")
                     } else {
                         t(lang, "重新检测", "Check again")
                     })

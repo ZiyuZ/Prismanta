@@ -9,7 +9,7 @@ use gpui_kit::component::{Icon, IconName, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use prismanta_flash::usb_service::ActivationProgress;
-use prismanta_flash::usb_watch::{CONNECTION_WAIT, Observation, Progress, ProgressState};
+use prismanta_flash::usb_watch::{CONNECTION_WAIT, Observation, ProgressState};
 
 mod fn4;
 pub(crate) mod storage;
@@ -153,16 +153,32 @@ fn connection_error(event: &Observation, lang: UiLang) -> Option<&'static str> {
 fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
     let lang = studio.state.lang;
     let checking = studio.usb_watch_stop.is_some();
+    let recovery = if studio.state.sync_feedback_is_error {
+        studio.state.sync_feedback.as_deref()
+    } else {
+        studio.usb_progress.map(|progress| match progress.state {
+            ProgressState::Interrupted => t(lang, "写入中断", "Write interrupted"),
+            _ => t(lang, "安装已暂停", "Installation paused"),
+        })
+    };
     let heading = t(
         lang,
         "按住 Fn4 + WB + DISP 开机",
         "Hold Fn4 + WB + DISP at startup",
     );
-    let action = t(
-        lang,
-        "先关闭相机，同时按住图中三个按键并开机。开机后松开按键，接上 USB 线。",
-        "Turn the camera off. Hold all three buttons while turning it on. Release them and connect USB.",
-    );
+    let action = if recovery.is_some() {
+        t(
+            lang,
+            "请拔下 USB 线并关机。同时按住图中三个按键开机，松开按键后重新连接 USB 线。",
+            "Unplug USB and turn the camera off. Hold all three buttons while turning it on, then release them and reconnect USB.",
+        )
+    } else {
+        t(
+            lang,
+            "先关闭相机，同时按住图中三个按键并开机。开机后松开按键，接上 USB 线。",
+            "Turn the camera off. Hold all three buttons while turning it on. Release them and connect USB.",
+        )
+    };
     let hint = t(
         lang,
         "开机后仍显示正常拍摄画面也没关系。工程模式可能没有特殊标志，Studio 会通过 USB 确认。",
@@ -173,6 +189,16 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
         .min_w_0()
         .gap_3()
         .text_sm()
+        .when_some(
+            recovery.filter(|_| !checking && studio.usb_observation.is_none()),
+            |el, reason| {
+                let message = match lang {
+                    UiLang::Zh => format!("{reason}，请重新进入工程模式。"),
+                    UiLang::En => format!("{reason}. Enter service mode again."),
+                };
+                el.child(div().text_color(rgb(0xdb5252)).child(message))
+            },
+        )
         .child(
             div()
                 .text_lg()
@@ -225,6 +251,25 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
         UiLang::Zh => format!("看到「{notice}」后，{shortcut} 打开菜单。"),
         UiLang::En => format!("Wait for “{notice}”. {shortcut} to open the menu."),
     };
+    let (prefix, restart, suffix) = match lang {
+        UiLang::Zh => (
+            "拔下 USB 线，",
+            "关机后再开机",
+            "。无需按住任何按键，也不用取出电池。",
+        ),
+        UiLang::En => (
+            "Unplug USB and ",
+            "switch the camera off and back on",
+            ". Leave the battery in and don’t hold any buttons.",
+        ),
+    };
+    let restart_text = StyledText::new(format!("{prefix}{restart}{suffix}")).with_highlights([(
+        prefix.len()..prefix.len() + restart.len(),
+        HighlightStyle {
+            font_weight: Some(FontWeight::BOLD),
+            ..Default::default()
+        },
+    )]);
     h_flex()
         .w_full()
         .items_center()
@@ -244,21 +289,26 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
                         .size(px(32.))
                         .text_color(p.green),
                 )
-                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(headline))
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(headline),
+                )
                 .when(update, |el| {
-                    let version = studio.loader.as_ref().and_then(|v| v.version())
-                        .map(|v| format!(" v{v}")).unwrap_or_default();
+                    let version = studio
+                        .loader
+                        .as_ref()
+                        .and_then(|v| v.version())
+                        .map(|v| format!(" v{v}"))
+                        .unwrap_or_default();
                     let message = match lang {
                         UiLang::Zh => format!("Prismanta{version} 已写入并通过校验。"),
                         UiLang::En => format!("Prismanta{version} was written and verified."),
                     };
                     el.child(div().text_color(p.muted).child(message))
                 })
-                .child(t(
-                    lang,
-                    "拔下 USB 线，关闭相机再开机。无需按住任何按键，也不用取出电池。",
-                    "Unplug USB and switch the camera off and back on. Leave the battery in and don’t hold any buttons.",
-                ))
+                .child(restart_text)
                 .child(div().text_color(p.muted).child(instruction)),
         )
 }
@@ -305,28 +355,16 @@ fn progress_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
                 "Connect only one DC-G100D, then check service mode again.",
             ),
         )
-    } else if let Some(Progress { done, total, state }) = history {
-        let reconnected = matches!(studio.usb_observation, Some(Observation::ServiceConnected));
-        let label = match state {
-            ProgressState::Interrupted if !reconnected => {
-                t(lang, "连接中断", "Connection interrupted")
-            }
-            _ => t(lang, "安装已暂停", "Installation paused"),
-        };
-        let hint = if reconnected {
+    } else if let Some(progress) = history {
+        (
+            t(lang, "已重新连接工程模式", "Service mode reconnected"),
+            pending_percent(progress.done, progress.total),
             t(
                 lang,
-                "已重新连接工程模式，可以继续安装。",
-                "Service mode reconnected. Resume setup when ready.",
-            )
-        } else {
-            t(
-                lang,
-                "请拔线并关机，按住 Fn4 + WB + DISP 开机，重新连接 USB 后继续安装。",
-                "Unplug USB and power off. Hold Fn4 + WB + DISP while turning on, reconnect USB and resume setup.",
-            )
-        };
-        (label, pending_percent(done, total), hint)
+                "点击「继续安装」，期间请保持连接。",
+                "Click Resume setup and keep USB connected.",
+            ),
+        )
     } else {
         (
             t(lang, "已检测到工程模式", "Service mode detected"),

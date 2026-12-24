@@ -285,9 +285,11 @@ pub fn run() {
                             "wizard-eject" => StoragePhase::Ejecting,
                             "wizard-eject-retry" => StoragePhase::Preview(true),
                             "wizard-fn4" => StoragePhase::Ejected,
-                            "wizard-connection" | "wizard-retry" => StoragePhase::Connection,
-                            "wizard-confirm" | "firmware-progress" | "firmware-timeout"
-                            | "wizard-interrupted" | "wizard-complete" => StoragePhase::Progress,
+                            "wizard-connection" | "wizard-retry" | "firmware-timeout"
+                            | "wizard-interrupted" => StoragePhase::Connection,
+                            "wizard-confirm" | "firmware-progress" | "wizard-complete" => {
+                                StoragePhase::Progress
+                            }
                             _ if screen == StudioScreen::Install => StoragePhase::Waiting,
                             _ => StoragePhase::Idle,
                         };

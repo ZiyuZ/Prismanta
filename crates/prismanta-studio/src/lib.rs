@@ -46,6 +46,20 @@ use views::firmware::StoragePhase;
 
 const STUDIO_ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.png"));
 
+fn activation_phase(
+    result: Option<&Result<RamStepResult, prismanta_flash::FlashError>>,
+) -> StoragePhase {
+    match result {
+        // Require a fresh, user-initiated service check before another session.
+        None
+        | Some(Ok(RamStepResult::NeedReboot { .. }) | Err(prismanta_flash::FlashError::Usb(_))) => {
+            StoragePhase::Connection
+        }
+        // Show the final result or a safety stop on the installation page.
+        Some(Ok(RamStepResult::Installed { .. }) | Err(_)) => StoragePhase::Progress,
+    }
+}
+
 fn activation_error(lang: i18n::UiLang, error: &prismanta_flash::FlashError) -> &'static str {
     use prismanta_flash::{FlashError, usb_watch::is_usb_timeout};
     match error {
@@ -68,6 +82,39 @@ fn activation_error(lang: i18n::UiLang, error: &prismanta_flash::FlashError) -> 
 #[cfg(test)]
 mod tests {
     use super::STUDIO_ICON;
+
+    #[test]
+    fn interrupted_installation_returns_to_service_instructions() {
+        use super::{RamStepResult, StoragePhase, activation_phase};
+        use prismanta_flash::FlashError;
+        for interrupted in [None, Some("connection lost".into())] {
+            let paused = Ok(RamStepResult::NeedReboot {
+                done: 20,
+                total: 44,
+                remaining: 24,
+                written_this_session: 20,
+                interrupted,
+            });
+            assert!(matches!(
+                activation_phase(Some(&paused)),
+                StoragePhase::Connection
+            ));
+        }
+        let timeout = Err(FlashError::Usb("USB timeout".into()));
+        assert!(matches!(
+            activation_phase(Some(&timeout)),
+            StoragePhase::Connection
+        ));
+        assert!(matches!(activation_phase(None), StoragePhase::Connection));
+        let stopped = Err(FlashError::SafetyAbort("stop".into()));
+        let installed = Ok(RamStepResult::Installed { total: 44 });
+        for result in [stopped, installed] {
+            assert!(matches!(
+                activation_phase(Some(&result)),
+                StoragePhase::Progress
+            ));
+        }
+    }
 
     #[test]
     fn activation_errors_keep_transport_details_in_the_log() {
@@ -920,6 +967,7 @@ impl PrismantaStudio {
     pub fn perform_activate_ram_usb(&mut self, cx: &mut Context<Self>) {
         if self.state.screen != StudioScreen::Install
             || !matches!(self.storage, StoragePhase::Progress)
+            || !matches!(self.usb_observation, Some(Observation::ServiceConnected))
             || self.state.sync_feedback_is_error
             || self.state.ram_activating
             || self.usb_watch_stop.is_some()
@@ -972,6 +1020,7 @@ impl PrismantaStudio {
             let _ = this.update(cx, |this, cx| {
                 this.state.ram_activating = false;
                 this.activation_progress = None;
+                this.storage = activation_phase(res.as_ref().ok());
                 let lang = this.state.lang;
                 match res {
                     Ok(Ok(RamStepResult::Installed { total })) => {
