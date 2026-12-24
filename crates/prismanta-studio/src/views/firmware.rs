@@ -9,7 +9,7 @@ pub(crate) use wizard::storage::{StoragePhase, render as render_install, sync_pa
 
 use crate::palette::StudioPalette;
 use crate::state::{FnShortcut, OsdLanguage, TriggerKey};
-use prismanta_flash::install::{CardFirmware, LoaderImage};
+use prismanta_flash::install::CardFirmware;
 
 impl PrismantaStudio {
     pub(crate) fn watch_firmware_versions(&mut self, cx: &mut Context<Self>) {
@@ -22,7 +22,7 @@ impl PrismantaStudio {
             let local = cx
                 .background_executor()
                 .spawn(async {
-                    LoaderImage::bundled()
+                    prismanta_update::preferred_loader()
                         .ok()
                         .and_then(|image| image.version().map(str::to_owned))
                 })
@@ -154,7 +154,8 @@ pub fn render_firmware_view(
         .min_w_0()
         .gap_3()
         .child(section(t(lang, "机身偏好", "Camera preferences"), p))
-        .child(camera_preferences(studio, p, cx));
+        .child(camera_preferences(studio, p, cx))
+        .child(update_panel(studio, p, cx));
     div()
         .id("firmware-scroll")
         .size_full()
@@ -169,6 +170,73 @@ pub fn render_firmware_view(
                 .py_4()
                 .child(body),
         )
+}
+
+fn update_panel(
+    studio: &PrismantaStudio,
+    p: StudioPalette,
+    cx: &mut Context<PrismantaStudio>,
+) -> Div {
+    use gpui_kit::component::{
+        Disableable,
+        button::{Button, ButtonVariants},
+    };
+    let lang = studio.state.lang;
+    let updates = &studio.updates;
+    let mut version = format!("Studio {}", crate::updates::VERSION);
+    if let Some(fw) = &studio.local_firmware {
+        version.push_str(&format!(
+            "    ·    {} {fw}",
+            t(lang, "本地固件", "Local firmware")
+        ));
+    }
+    let status = if updates.studio.is_some() && studio.state.has_edits() {
+        Some((
+            "请先同步未保存的修改",
+            "Sync pending changes before restarting",
+        ))
+    } else {
+        updates.status
+    };
+    let text = v_flex()
+        .gap_1()
+        .child(div().text_sm().text_color(p.fg).child(version))
+        .when_some(status, |el, (zh, en)| {
+            el.child(div().text_sm().text_color(p.muted).child(t(lang, zh, en)))
+        });
+    let action = if let Some(release) = &updates.studio {
+        Button::new("studio-update")
+            .primary()
+            .small()
+            .disabled(!studio.can_restart())
+            .label(format!(
+                "{} {}",
+                t(lang, "更新并重启至", "Update and restart to"),
+                release.version
+            ))
+            .on_click(cx.listener(|this, _, _, cx| this.update_studio(cx)))
+    } else {
+        Button::new("check-updates")
+            .outline()
+            .small()
+            .disabled(updates.checking || studio.syncing_card || studio.storage.active())
+            .label(if updates.checking {
+                t(lang, "正在检查…", "Checking…")
+            } else {
+                t(lang, "检查更新", "Check for updates")
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.check_updates(true, cx)))
+    };
+    panel(p).child(
+        h_flex()
+            .px_4()
+            .py_3()
+            .gap_3()
+            .items_center()
+            .justify_between()
+            .child(text)
+            .child(action),
+    )
 }
 
 fn section(label: &'static str, p: StudioPalette) -> impl IntoElement {

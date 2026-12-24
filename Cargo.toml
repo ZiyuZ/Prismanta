@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/prismanta-update",
     "crates/prismanta-lut",
     "crates/prismanta-flash",
     "crates/prismanta-sim",

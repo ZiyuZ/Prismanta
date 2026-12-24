@@ -2,7 +2,7 @@
 name = "prismanta-studio"
 default-run = "prismanta-studio"
 build = "../desktop/build.rs"
-version.workspace = true
+version = "0.1.0-alpha.1"
 edition.workspace = true
 license.workspace = true
 
@@ -15,6 +15,7 @@ path = "src/bin/prismanta-snap.rs"
 required-features = ["snapshots"]
 
 [dependencies]
+prismanta-update = { path = "../prismanta-update" }
 async-channel = "2.5"
 prismanta-sim = { path = "../prismanta-sim" }
 gpui-kit = "=1.1.0"

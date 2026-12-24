@@ -8,6 +8,7 @@ mod simulator;
 pub mod snapshots;
 mod state;
 mod titlebar;
+mod updates;
 mod views;
 
 use std::borrow::Cow;
@@ -156,6 +157,7 @@ pub struct PrismantaStudio {
     is_snapshot: bool,
     storage_watch: Option<Task<()>>,
     firmware_watch: Option<Task<()>>,
+    updates: updates::Updates,
     local_firmware: Option<String>,
     card_firmware: Option<prismanta_flash::install::CardFirmware>,
     storage: StoragePhase,
@@ -304,6 +306,7 @@ impl PrismantaStudio {
             is_snapshot: false,
             storage_watch: None,
             firmware_watch: None,
+            updates: updates::Updates::default(),
             local_firmware: None,
             card_firmware: None,
             loader: None,
@@ -362,6 +365,9 @@ impl PrismantaStudio {
     }
 
     pub fn navigate_to(&mut self, screen: StudioScreen, cx: &mut Context<Self>) {
+        if self.updates.installing {
+            return;
+        }
         if self.state.screen != screen {
             let leaving_install = self.state.screen == StudioScreen::Install;
             if self.state.ram_activating
@@ -1235,20 +1241,38 @@ impl Render for PrismantaStudio {
         }
         let anim_gen = self.nav_anim_gen;
 
-        let page = match self.state.screen {
-            StudioScreen::Install => views::firmware::render_install(self, cx).into_any_element(),
-            StudioScreen::Welcome => {
-                views::welcome::render_welcome_view(self, cx).into_any_element()
-            }
-            StudioScreen::Home => views::home::render_home_view(self, cx).into_any_element(),
-            StudioScreen::Films => {
-                views::films::render_films_view(self, window.viewport_size(), cx).into_any_element()
-            }
-            StudioScreen::Luts => {
-                views::luts::render_luts_view(self, window.viewport_size(), cx).into_any_element()
-            }
-            StudioScreen::Firmware => {
-                views::firmware::render_firmware_view(self, cx).into_any_element()
+        let page = if self.updates.installing {
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(i18n::t(
+                    self.state.lang,
+                    "正在更新 Studio，完成后将自动重启…",
+                    "Updating Studio. Restarting when ready…",
+                ))
+                .into_any_element()
+        } else {
+            match self.state.screen {
+                StudioScreen::Install => {
+                    views::firmware::render_install(self, cx).into_any_element()
+                }
+                StudioScreen::Welcome => {
+                    views::welcome::render_welcome_view(self, cx).into_any_element()
+                }
+                StudioScreen::Home => views::home::render_home_view(self, cx).into_any_element(),
+                StudioScreen::Films => {
+                    views::films::render_films_view(self, window.viewport_size(), cx)
+                        .into_any_element()
+                }
+                StudioScreen::Luts => {
+                    views::luts::render_luts_view(self, window.viewport_size(), cx)
+                        .into_any_element()
+                }
+                StudioScreen::Firmware => {
+                    views::firmware::render_firmware_view(self, cx).into_any_element()
+                }
             }
         };
 
@@ -1303,6 +1327,13 @@ pub fn run() {
             window.set_window_title("Prismanta Studio");
             cx.new(|cx| {
                 let mut studio = PrismantaStudio::new(loaded_prefs, window, cx);
+                let view = cx.weak_entity();
+                window.on_window_should_close(cx, move |_, cx| {
+                    view.upgrade()
+                        .is_none_or(|entity| !entity.read(cx).updates.installing)
+                });
+                window.on_next_frame(|_, _| prismanta_update::acknowledge_restart());
+                studio.watch_updates(cx);
                 if std::env::args_os().skip(1).any(|arg| arg == "--firmware") {
                     studio.navigate_to(StudioScreen::Firmware, cx);
                 } else {

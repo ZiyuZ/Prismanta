@@ -135,7 +135,7 @@ pub fn render_titlebar(
                                     "nav-firmware",
                                     t(lang, "偏好", "Preferences").to_string(),
                                     matches!(screen, StudioScreen::Firmware),
-                                    false,
+                                    studio.updates.studio.is_some(),
                                     p,
                                     cx.listener(|this, _, _, cx| {
                                         this.navigate_to(StudioScreen::Firmware, cx);
@@ -183,14 +183,7 @@ pub fn render_titlebar(
                                 .outline()
                                 .small()
                                 .disabled(studio.syncing_card || studio.storage.active())
-                                .label(
-                                    if studio.card_firmware.as_ref().is_some_and(|v| v.is_update())
-                                    {
-                                        t(lang, "更新固件", "Update firmware")
-                                    } else {
-                                        t(lang, "安装固件", "Install firmware")
-                                    },
-                                )
+                                .label(studio.firmware_action())
                                 .tooltip(if versions.is_empty() {
                                     lang.install_firmware().to_string()
                                 } else {

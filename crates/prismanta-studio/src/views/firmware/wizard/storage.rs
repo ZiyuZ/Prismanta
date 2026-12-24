@@ -304,6 +304,13 @@ fn storage_error(lang: UiLang, err: &io::Error) -> String {
 }
 
 impl PrismantaStudio {
+    fn would_downgrade(&self) -> bool {
+        prismanta_update::would_downgrade(
+            self.loader.as_ref().and_then(|image| image.version()),
+            self.card_firmware.as_ref(),
+        )
+    }
+
     fn updating_firmware(&self) -> bool {
         self.state.screen == StudioScreen::Install
             && self
@@ -414,7 +421,7 @@ impl PrismantaStudio {
                         let version = choice.filter(|(v, _)| v == &volume).map(|(_, version)| version);
                         let plan = state.prepare_usb(volume.io_root(), version.as_deref())?;
                         let loader = if installing {
-                            LoaderImage::bundled().ok().filter(LoaderImage::supports_pms2).map(Arc::new)
+                            prismanta_update::preferred_loader().ok().filter(LoaderImage::supports_pms2).map(Arc::new)
                         } else {None};
                         if !installing {
                             LoaderImage::check_library_target(volume.io_root(), None)?;
@@ -528,6 +535,9 @@ impl PrismantaStudio {
                 let Some(image) = self.loader.clone() else {
                     return;
                 };
+                if self.would_downgrade() {
+                    return;
+                }
                 Some(FirmwareWrite {
                     image,
                     cfg: self.state.camera_cfg().to_cfg_text(),
@@ -819,9 +829,13 @@ fn summary(
         .when(installing && ready, |el| {
             if studio.storage.has_loader(loader) {
                 let product = t(lang, "Prismanta 固件", "Prismanta firmware");
-                let label = match loader.and_then(LoaderImage::version) {
-                    Some(version) => format!("{product} v{version}"),
-                    None => product.to_string(),
+                let label = if studio.would_downgrade() {
+                    t(lang, "机内固件版本较新，请先检查更新", "Newer firmware on card. Check for updates first.").into()
+                } else {
+                    match loader.and_then(LoaderImage::version) {
+                        Some(version) => format!("{product} v{version}"),
+                        None => product.to_string(),
+                    }
                 };
                 let card = studio.card_firmware.as_ref().filter(|v| !matches!(v, CardFirmware::Missing));
                 el.child(div().text_base().child(label))
@@ -1072,7 +1086,11 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
         controls = controls.child(
             Button::new("storage-confirm")
                 .primary()
-                .disabled(install && !studio.storage.has_loader(studio.loader.as_deref()))
+                .disabled(
+                    install
+                        && (!studio.storage.has_loader(studio.loader.as_deref())
+                            || studio.would_downgrade()),
+                )
                 .label(if studio.updating_firmware() {
                     t(lang, "更新固件和资源", "Update firmware and library")
                 } else if install {
