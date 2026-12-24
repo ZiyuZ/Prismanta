@@ -66,12 +66,12 @@ fn activation_error(lang: i18n::UiLang, error: &prismanta_flash::FlashError) -> 
         FlashError::Usb(reason) if is_usb_timeout(reason) => i18n::t(
             lang,
             "相机未能及时响应",
-            "The camera didn’t respond in time",
+            "The camera did not respond in time",
         ),
         FlashError::Usb(_) => i18n::t(
             lang,
             "Studio 暂时无法与相机通信",
-            "Studio couldn’t reach the camera over USB",
+            "Studio could not reach the camera over USB",
         ),
         _ => i18n::t(
             lang,
@@ -128,7 +128,7 @@ mod tests {
         );
         assert_eq!(
             activation_error(UiLang::En, &FlashError::Usb("04DA:2370".into())),
-            "Studio couldn’t reach the camera over USB"
+            "Studio could not reach the camera over USB"
         );
         assert!(
             activation_error(UiLang::Zh, &FlashError::SafetyAbort("stop".into()))
@@ -650,7 +650,7 @@ impl PrismantaStudio {
                         if e.kind() == std::io::ErrorKind::InvalidInput {
                             i18n::t(
                                 this.state.lang,
-                                "请只连接一台相机",
+                                "请仅连接一台相机",
                                 "Connect only one camera",
                             )
                             .into()
@@ -1041,7 +1041,7 @@ impl PrismantaStudio {
                             i18n::t(
                                 lang,
                                 "Studio 未能确认安装结果",
-                                "Studio couldn’t confirm the installation",
+                                "Studio could not confirm the installation",
                             )
                             .to_string(),
                             true,
@@ -1097,7 +1097,7 @@ impl PrismantaStudio {
                             .unwrap_or(LUTS_FILENAME);
                         let msg = match lang {
                             i18n::UiLang::Zh => {
-                                format!("已导出 {count} 个 LUT ({kb} KB) 到 {filename}")
+                                format!("已将 {count} 个 LUT（{kb} KB）导出至 {filename}")
                             }
                             i18n::UiLang::En => {
                                 format!("Exported {count} LUTs ({kb} KB) to {filename}")

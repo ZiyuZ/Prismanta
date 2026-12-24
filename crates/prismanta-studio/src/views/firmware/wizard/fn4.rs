@@ -194,18 +194,18 @@ pub(super) fn page(lang: UiLang, p: StudioPalette, ejected: bool) -> Div {
         )))
         .child(div().child(t(
             lang,
-            "在拍摄界面按下 Fn4。如果屏幕左下角出现 AEL，说明已设置好，直接点「下一步」。",
+            "在拍摄界面按下 Fn4。若屏幕左下角显示 AEL，表示设置正确，请选择「下一步」。",
             "Press Fn4 in shooting mode. If AEL appears at the bottom left of the screen, Fn4 is already set. Click Next.",
         )))
         .child(div().child(t(
             lang,
-            "没有出现 AEL 时，长按机顶左侧的 Fn4 约 2 秒。",
-            "If AEL doesn’t appear, hold Fn4 on the top left for about 2 seconds.",
+            "若未显示 AEL，请长按机顶左侧的 Fn4 约 2 秒。",
+            "If AEL does not appear, hold Fn4 on the top left for about 2 seconds.",
         )))
         .child(div().child(t(
             lang,
-            "若长按未打开设置，请进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」，选择 Fn4。",
-            "If settings don’t open, go to Custom → Operation → Fn Button Set → Setting in REC mode → Fn4.",
+            "若长按后未显示设置菜单，请进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」，选择 Fn4。",
+            "If the settings menu does not appear, go to Custom → Operation → Fn Button Set → Setting in REC mode → Fn4.",
         )))
         .child(div().child(t(
             lang,

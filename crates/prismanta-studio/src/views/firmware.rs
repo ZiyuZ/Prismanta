@@ -136,20 +136,20 @@ pub(crate) fn version_label(
             CardFirmware::Version(v) => format!("{} v{v}", t(lang, "机内 SD 卡", "Camera SD card")),
             CardFirmware::Unversioned => t(
                 lang,
-                "卡上固件版本未知",
+                "机内 SD 卡中的固件版本未知",
                 "Unknown firmware version on SD card",
             )
             .into(),
             CardFirmware::Missing => t(
                 lang,
-                "机内 SD 卡未找到固件",
+                "机内 SD 卡中未找到固件",
                 "No firmware on camera SD card",
             )
             .into(),
             CardFirmware::Unreadable => t(
                 lang,
-                "无法读取机内 SD 卡固件",
-                "Can’t read firmware on camera SD card",
+                "无法读取机内 SD 卡中的固件",
+                "Cannot read firmware on camera SD card",
             )
             .into(),
         });
@@ -173,7 +173,7 @@ mod tests {
         );
         assert_eq!(
             version_label(UiLang::Zh, None, Some(&CardFirmware::Unversioned)),
-            "卡上固件版本未知"
+            "机内 SD 卡中的固件版本未知"
         );
         assert!(!version_label(UiLang::En, None, Some(&CardFirmware::Missing)).contains("v1."));
     }
@@ -230,7 +230,7 @@ fn update_panel(
     }
     let status = if updates.studio.is_some() && studio.state.has_edits() {
         Some((
-            "请先同步未保存的修改",
+            "重启前请先将修改应用到相机",
             "Sync pending changes before restarting",
         ))
     } else {
@@ -482,7 +482,7 @@ fn camera_preferences(
         ))
         .child(switch_pref_row(
             "pref-backup",
-            t(lang, "写卡前自动备份", "Back up before writing to SD"),
+            t(lang, "写入 SD 卡前自动备份", "Back up before writing to SD"),
             prefs.backup_before_sync,
             false,
             p,

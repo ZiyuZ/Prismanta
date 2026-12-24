@@ -104,7 +104,7 @@ fn connect(lang: UiLang, p: StudioPalette, problem: bool) -> Div {
         )
         .child(div().text_sm().text_color(p.muted).child(t(
             lang,
-            "用 USB 线连接相机和电脑，打开相机电源。",
+            "使用 USB 线连接相机和电脑，然后开启相机。",
             "Connect the camera to your computer via USB and turn it on.",
         )))
         .child(div().text_sm().child(t(
@@ -268,21 +268,21 @@ impl<V> StoragePhase<V> {
 
 fn storage_error(lang: UiLang, err: &io::Error) -> String {
     match err.kind() {
-        io::ErrorKind::InvalidInput => t(lang, "请只连接一台相机", "Connect only one camera"),
+        io::ErrorKind::InvalidInput => t(lang, "请仅连接一台相机", "Connect only one camera"),
         io::ErrorKind::Unsupported => {
             t(lang, "目前仅支持 Windows", "Currently available on Windows")
         }
         io::ErrorKind::NotConnected | io::ErrorKind::NotFound => t(
             lang,
-            "暂时无法访问机内 SD 卡。请确认是同一张卡，重新连接后选择 PC (Storage)。",
-            "Studio can’t access the SD card. Check that it’s the same card, reconnect and select PC (Storage).",
+            "暂时无法访问机内 SD 卡。请确认 SD 卡未更换，重新连接相机并选择 PC (Storage)。",
+            "Studio cannot access the SD card. Confirm that the original card is in the camera, reconnect and select PC (Storage).",
         ),
         io::ErrorKind::PermissionDenied => t(
             lang,
-            "无法写入，请检查相机存储的写保护",
+            "无法写入，请检查 SD 卡的写保护设置",
             "Check camera storage write protection.",
         ),
-        io::ErrorKind::StorageFull => t(lang, "相机存储空间不足", "Camera storage is full."),
+        io::ErrorKind::StorageFull => t(lang, "机内 SD 卡空间不足", "Camera storage is full."),
         io::ErrorKind::InvalidData if lang == UiLang::Zh => return err.to_string(),
         io::ErrorKind::InvalidData
             if err.to_string() == prismanta_flash::install::INVALID_TARGET_MESSAGE =>
@@ -375,7 +375,7 @@ impl PrismantaStudio {
                     }
                     let lang = this.state.lang;
                     let error = match scan {
-                        Ok(Some(v)) if v.read_only => t(lang, "相机存储为只读", "Camera storage is read-only").to_string(),
+                        Ok(Some(v)) if v.read_only => t(lang, "机内 SD 卡为只读状态", "Camera storage is read-only").to_string(),
                         Ok(Some(v)) if this.storage.volume() == Some(&v) => return Some(None),
                         Ok(Some(v)) => {
                             // Remove the previous confirmation before a potentially slow card read.
@@ -524,7 +524,7 @@ impl PrismantaStudio {
             self.state.set_sync_feedback(
                 t(
                     self.state.lang,
-                    "配置已变化，请重新确认。",
+                    "配置已更改，请重新确认。",
                     "Settings changed. Confirm again.",
                 )
                 .into(),
@@ -879,14 +879,14 @@ fn summary(
         .when(blocked, |el| {
             el.child(div().text_sm().child(t(
                 lang,
-                "未能自动弹出。请关闭占用相机磁盘的文件后重试，或在 Windows 中安全弹出。",
-                "Couldn’t eject the camera. Close open files and retry, or safely eject it in Windows.",
+                "未能自动弹出相机磁盘。请关闭正在使用该磁盘的程序后重试，或在 Windows 中手动安全弹出。",
+                "Studio could not eject the camera drive. Close applications using the drive and retry, or safely eject it in Windows.",
             )))
         })
         .when(done && !installing, |el| {
             el.child(div().text_sm().text_color(p.muted).child(t(
                 lang,
-                "如需拔线，请先在电脑上安全弹出相机磁盘。",
+                "拔下 USB 线前，请先在电脑上安全弹出相机磁盘。",
                 "Safely eject the camera drive before unplugging USB.",
             )))
         })
@@ -911,8 +911,8 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
                     .small()
                     .label(t(
                         lang,
-                        "重启后未加载？重新激活",
-                        "Didn't load after restart? Reactivate",
+                        "重新激活（仅限重启后未加载）",
+                        "Reactivate if firmware fails to load after restart",
                     ))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if matches!(this.storage, StoragePhase::Restart) {
@@ -1178,7 +1178,7 @@ fn write_pane(stage: WriteProgress, lang: UiLang, p: StudioPalette) -> Div {
         .child(div().w(px(320.)).child(bar))
         .child(div().text_sm().text_color(p.muted).child(t(
             lang,
-            "请保持 USB 连接，不要关闭相机。",
+            "请保持相机开机，勿断开 USB 连接。",
             "Keep the camera on and connected.",
         )))
 }

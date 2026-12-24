@@ -128,23 +128,23 @@ fn connection_error(event: &Observation, lang: UiLang) -> Option<&'static str> {
     Some(match event {
         Observation::Absent => t(
             lang,
-            "还没检测到相机。请确认 USB 线已接好，再点「重试」。",
-            "No camera detected yet. Check the USB cable and try again.",
+            "未检测到相机。请检查 USB 连接后重试。",
+            "No camera detected. Check the USB connection and try again.",
         ),
         Observation::Storage => t(
             lang,
-            "相机仍在存储模式。请安全弹出磁盘，按上方步骤重新开机后重试。",
+            "相机当前处于存储模式。请安全弹出相机磁盘，按上述步骤重新开机后重试。",
             "Storage mode detected. Eject the drive, repeat the steps above and try again.",
         ),
         Observation::Multiple => t(
             lang,
-            "请只连接一台相机后重试。",
+            "检测到多台相机。请断开其他相机后重试。",
             "Connect only one camera and try again.",
         ),
         Observation::Error(_) => t(
             lang,
             "暂时无法识别相机。请检查 USB 连接后重试。",
-            "Studio couldn’t identify the camera. Check the USB connection and try again.",
+            "Studio could not identify the camera. Check the USB connection and try again.",
         ),
         _ => return None,
     })
@@ -161,12 +161,12 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
             .and_then(|progress| match progress.state {
                 ProgressState::Interrupted => Some(t(
                     lang,
-                    "相机可能没来得及响应 USB 请求",
+                    "相机可能未及时响应 USB 请求",
                     "The camera may not have responded in time",
                 )),
                 ProgressState::Paused => Some(t(
                     lang,
-                    "已完成部分安装，请重新连接相机继续",
+                    "安装已部分完成，请重新连接相机",
                     "Part of the installation is complete. Reconnect the camera to continue",
                 )),
                 _ => None,
@@ -180,19 +180,19 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
     let action = if recovery.is_some() {
         t(
             lang,
-            "拔下 USB 线并关机。按住图中三个按键开机，松开按键后重新连接 USB 线。",
+            "请拔下 USB 线并关闭相机。同时按住图示的三个按键开机，松开按键后重新连接 USB 线。",
             "Unplug USB and turn the camera off. Hold all three buttons as you turn it on, then release them and reconnect USB.",
         )
     } else {
         t(
             lang,
-            "先关闭相机，同时按住图中三个按键并开机。开机后松开按键，接上 USB 线。",
+            "请关闭相机，同时按住图示的三个按键开机。开机后松开按键，连接 USB 线。",
             "Turn the camera off. Hold all three buttons while turning it on. Release them and connect USB.",
         )
     };
     let hint = t(
         lang,
-        "工程模式下也可能显示拍摄画面，Studio 会自动识别。",
+        "工程模式下仍可能显示拍摄画面，Studio 将自动识别。",
         "The usual shooting screen may appear in service mode. Studio will check over USB.",
     );
     let mut instructions = v_flex()
@@ -204,7 +204,7 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
             recovery.filter(|_| !checking && studio.usb_observation.is_none()),
             |el, reason| {
                 let message = match lang {
-                    UiLang::Zh => format!("{reason}。完成安装有时需要进入工程模式 2–3 次。"),
+                    UiLang::Zh => format!("{reason}。部分情况下，需要进入工程模式 2–3 次才能完成安装。"),
                     UiLang::En => format!("{reason}. You may need to enter service mode two or three times to finish setup."),
                 };
                 el.child(div().text_color(p.fg).child(message))
@@ -259,19 +259,19 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
         t(lang, "Prismanta 安装完成", "Prismanta installed")
     };
     let instruction = match lang {
-        UiLang::Zh => format!("看到「{notice}」后，{shortcut} 打开菜单。"),
+        UiLang::Zh => format!("屏幕显示「{notice}」后，{shortcut} 打开菜单。"),
         UiLang::En => format!("Wait for “{notice}”. {shortcut} to open the menu."),
     };
     let (prefix, restart, suffix) = match lang {
         UiLang::Zh => (
-            "拔下 USB 线，",
+            "请拔下 USB 线，",
             "关机后再开机",
-            "。无需按住任何按键，也不用取出电池。",
+            "。无需按键或取出电池。",
         ),
         UiLang::En => (
             "Unplug USB and ",
             "switch the camera off and back on",
-            ". Leave the battery in and don’t hold any buttons.",
+            ". Leave the battery in place. No buttons need to be held during startup.",
         ),
     };
     let restart_text = StyledText::new(format!("{prefix}{restart}{suffix}")).with_highlights([(
@@ -348,7 +348,7 @@ fn progress_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
             value,
             t(
                 lang,
-                "请保持相机开机和 USB 连接。",
+                "请保持相机开机，勿断开 USB 连接。",
                 "Keep the camera on and connected.",
             ),
         )
@@ -362,17 +362,17 @@ fn progress_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
             None,
             t(
                 lang,
-                "请确认只连接了一台 DC-G100D，然后重新检测工程模式。",
+                "请确认仅连接了一台 DC-G100D，然后重新检测工程模式。",
                 "Connect only one DC-G100D, then check service mode again.",
             ),
         )
     } else if let Some(progress) = history {
         (
-            t(lang, "已重新连接工程模式", "Service mode reconnected"),
+            t(lang, "相机已重新进入工程模式", "Service mode reconnected"),
             pending_percent(progress.done, progress.total),
             t(
                 lang,
-                "点击「继续安装」，期间请保持连接。",
+                "请选择「继续安装」。安装期间请保持 USB 连接。",
                 "Click Resume setup and keep USB connected.",
             ),
         )
@@ -382,7 +382,7 @@ fn progress_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
             None,
             t(
                 lang,
-                "点击「完成安装」激活 Prismanta。安装期间请保持连接。",
+                "请选择「完成安装」以激活 Prismanta。安装期间请保持 USB 连接。",
                 "Click Finish installation to activate Prismanta. Keep USB connected.",
             ),
         )
