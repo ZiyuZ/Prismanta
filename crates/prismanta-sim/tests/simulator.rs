@@ -190,7 +190,8 @@ fn preview_and_reloads() {
     library::save(&dir, &items, &layout).unwrap();
     standalone.mount_card(&dir).unwrap();
     let untouched = Layout::read(&dir).unwrap().unwrap();
-    for key in [FrontNext, FrontNext, FrontNext, FrontNext, Back] {
+    // Browse LUTs and Settings, then return to Films before closing the menu.
+    for key in [FrontNext, FrontNext, FrontPrev, FrontPrev, Back] {
         standalone.send_key(key);
     }
     assert!(!standalone.is_menu_open());

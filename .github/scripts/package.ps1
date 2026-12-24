@@ -43,7 +43,7 @@ Copy-Item -LiteralPath 'third_party/nova/LICENSE' -Destination (Join-Path $input
 Copy-Item -LiteralPath 'third_party/nova/OFL-Barlow.txt' -Destination (Join-Path $inputDir 'Barlow-OFL.txt')
 Copy-Item -LiteralPath 'firmware/core/src/UI_FONT_LICENSE.txt' -Destination (Join-Path $inputDir 'NotoSansSC-OFL.txt')
 foreach ($doc in 'README.md','README.zh-CN.md') {
-    $text = (Get-Content -LiteralPath $doc -Raw).Replace('src="docs/assets/', 'src="https://raw.githubusercontent.com/ZiyuZ/Prismanta/main/docs/assets/')
+    $text = (Get-Content -LiteralPath $doc -Raw) -replace '(src|srcset)="docs/assets/', '$1="https://raw.githubusercontent.com/ZiyuZ/Prismanta/main/docs/assets/'
     Set-Content -LiteralPath (Join-Path $inputDir $doc) -Value $text -Encoding utf8
 }
 cargo build --locked -p prismanta-update --bin prismanta-release

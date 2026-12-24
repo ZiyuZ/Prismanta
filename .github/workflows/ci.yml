@@ -44,4 +44,4 @@ jobs:
         run: |
           $dir = (Get-Content CMakePresets.json -Raw | ConvertFrom-Json).configurePresets | Where-Object name -eq 'sim-zig-cc'
           $env:PRISMANTA_TEST_DLL = Join-Path ($dir.binaryDir.Replace('${sourceDir}', (Get-Location).Path)) 'prismanta_sim.dll'
-          cargo +stable test --locked -p prismanta-sim --test simulator -- --ignored
+          cargo +stable test --locked -p prismanta-sim --test simulator --test shooting_menu -- --ignored --test-threads=1

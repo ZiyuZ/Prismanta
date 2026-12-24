@@ -293,7 +293,7 @@ pub fn run() {
                         studio.state.luts_dirty = matches!(name, "pending" | "apply");
                         studio.last_boot =
                             matches!(name, "recent-boot" | "home-connected").then(|| {
-                                prismanta_flash::install::LastBoot::Loaded(Some("0.1.6".into()))
+                                prismanta_flash::install::LastBoot::Loaded(studio.local_firmware.clone())
                             });
                         studio.storage = match name {
                             "apply" => StoragePhase::Preview(false),
