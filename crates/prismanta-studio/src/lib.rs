@@ -63,13 +63,15 @@ fn activation_phase(
 fn activation_error(lang: i18n::UiLang, error: &prismanta_flash::FlashError) -> &'static str {
     use prismanta_flash::{FlashError, usb_watch::is_usb_timeout};
     match error {
-        FlashError::Usb(reason) if is_usb_timeout(reason) => {
-            i18n::t(lang, "相机响应超时", "Camera response timed out")
-        }
+        FlashError::Usb(reason) if is_usb_timeout(reason) => i18n::t(
+            lang,
+            "相机未能及时响应",
+            "The camera didn’t respond in time",
+        ),
         FlashError::Usb(_) => i18n::t(
             lang,
-            "无法与相机通信",
-            "Couldn’t communicate with the camera",
+            "Studio 暂时无法与相机通信",
+            "Studio couldn’t reach the camera over USB",
         ),
         _ => i18n::t(
             lang,
@@ -122,11 +124,11 @@ mod tests {
         use prismanta_flash::FlashError;
         assert_eq!(
             activation_error(UiLang::Zh, &FlashError::Usb("USB timeout (3000 ms)".into())),
-            "相机响应超时"
+            "相机未能及时响应"
         );
         assert_eq!(
             activation_error(UiLang::En, &FlashError::Usb("04DA:2370".into())),
-            "Couldn’t communicate with the camera"
+            "Studio couldn’t reach the camera over USB"
         );
         assert!(
             activation_error(UiLang::Zh, &FlashError::SafetyAbort("stop".into()))
@@ -1036,7 +1038,12 @@ impl PrismantaStudio {
                     }
                     Err(_) => {
                         this.state.set_sync_feedback(
-                            i18n::t(lang, "安装意外中断", "Installation interrupted").to_string(),
+                            i18n::t(
+                                lang,
+                                "Studio 未能确认安装结果",
+                                "Studio couldn’t confirm the installation",
+                            )
+                            .to_string(),
                             true,
                         );
                     }

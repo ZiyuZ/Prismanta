@@ -128,8 +128,8 @@ fn connection_error(event: &Observation, lang: UiLang) -> Option<&'static str> {
     Some(match event {
         Observation::Absent => t(
             lang,
-            "连接超时。请检查 USB 线后重试。",
-            "Connection timed out. Check the USB cable and try again.",
+            "还没检测到相机。请确认 USB 线已接好，再点「重试」。",
+            "No camera detected yet. Check the USB cable and try again.",
         ),
         Observation::Storage => t(
             lang,
@@ -143,8 +143,8 @@ fn connection_error(event: &Observation, lang: UiLang) -> Option<&'static str> {
         ),
         Observation::Error(_) => t(
             lang,
-            "检测失败。请检查 USB 连接后重试。",
-            "Check failed. Check the USB connection and try again.",
+            "暂时无法识别相机。请检查 USB 连接后重试。",
+            "Studio couldn’t identify the camera. Check the USB connection and try again.",
         ),
         _ => return None,
     })
@@ -156,10 +156,21 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
     let recovery = if studio.state.sync_feedback_is_error {
         studio.state.sync_feedback.as_deref()
     } else {
-        studio.usb_progress.map(|progress| match progress.state {
-            ProgressState::Interrupted => t(lang, "写入中断", "Write interrupted"),
-            _ => t(lang, "安装已暂停", "Installation paused"),
-        })
+        studio
+            .usb_progress
+            .and_then(|progress| match progress.state {
+                ProgressState::Interrupted => Some(t(
+                    lang,
+                    "相机可能没来得及响应 USB 请求",
+                    "The camera may not have responded in time",
+                )),
+                ProgressState::Paused => Some(t(
+                    lang,
+                    "已完成部分安装，请重新连接相机继续",
+                    "Part of the installation is complete. Reconnect the camera to continue",
+                )),
+                _ => None,
+            })
     };
     let heading = t(
         lang,
@@ -169,8 +180,8 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
     let action = if recovery.is_some() {
         t(
             lang,
-            "请拔下 USB 线并关机。同时按住图中三个按键开机，松开按键后重新连接 USB 线。",
-            "Unplug USB and turn the camera off. Hold all three buttons while turning it on, then release them and reconnect USB.",
+            "拔下 USB 线并关机。按住图中三个按键开机，松开按键后重新连接 USB 线。",
+            "Unplug USB and turn the camera off. Hold all three buttons as you turn it on, then release them and reconnect USB.",
         )
     } else {
         t(
@@ -181,8 +192,8 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
     };
     let hint = t(
         lang,
-        "开机后仍显示正常拍摄画面也没关系。工程模式可能没有特殊标志，Studio 会通过 USB 确认。",
-        "The usual shooting screen may appear without a service mode indicator. Studio will check over USB.",
+        "工程模式下也可能显示拍摄画面，Studio 会自动识别。",
+        "The usual shooting screen may appear in service mode. Studio will check over USB.",
     );
     let mut instructions = v_flex()
         .flex_1()
@@ -193,10 +204,10 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
             recovery.filter(|_| !checking && studio.usb_observation.is_none()),
             |el, reason| {
                 let message = match lang {
-                    UiLang::Zh => format!("{reason}，请重新进入工程模式。"),
-                    UiLang::En => format!("{reason}. Enter service mode again."),
+                    UiLang::Zh => format!("{reason}。完成安装有时需要进入工程模式 2–3 次。"),
+                    UiLang::En => format!("{reason}. You may need to enter service mode two or three times to finish setup."),
                 };
-                el.child(div().text_color(rgb(0xdb5252)).child(message))
+                el.child(div().text_color(p.fg).child(message))
             },
         )
         .child(
@@ -219,7 +230,7 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
         .as_ref()
         .and_then(|event| connection_error(event, lang))
     {
-        instructions = instructions.child(div().text_color(rgb(0xdb5252)).child(error));
+        instructions = instructions.child(div().text_color(p.fg).child(error));
     }
     h_flex()
         .w_full()

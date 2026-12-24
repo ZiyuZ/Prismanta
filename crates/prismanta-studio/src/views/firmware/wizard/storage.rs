@@ -274,8 +274,8 @@ fn storage_error(lang: UiLang, err: &io::Error) -> String {
         }
         io::ErrorKind::NotConnected | io::ErrorKind::NotFound => t(
             lang,
-            "相机已断开或存储已变化，请重新连接",
-            "Storage changed or disconnected. Reconnect the camera.",
+            "暂时无法访问机内 SD 卡。请确认是同一张卡，重新连接后选择 PC (Storage)。",
+            "Studio can’t access the SD card. Check that it’s the same card, reconnect and select PC (Storage).",
         ),
         io::ErrorKind::PermissionDenied => t(
             lang,
