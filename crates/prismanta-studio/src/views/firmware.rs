@@ -442,8 +442,8 @@ fn camera_preferences(
                                 prefs.osd_language == language,
                                 p,
                                 cx.listener(move |this, _, _, cx| {
-                                    this.state.prefs.osd_language = language;
-                                    this.state.slots_dirty = true;
+                                    this.state.set_camera_language(language);
+                                    this.queue_simulator_update(cx);
                                     cx.notify();
                                 }),
                             )

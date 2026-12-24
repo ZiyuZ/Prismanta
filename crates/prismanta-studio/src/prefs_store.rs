@@ -30,7 +30,7 @@ impl Default for StudioPrefs {
     fn default() -> Self {
         Self {
             skip_welcome_next: true,
-            lang: UiLang::Zh,
+            lang: UiLang::system(),
             dark_mode: true,
             boot_mode: BootMode::Ram,
             trigger: FnShortcut::default(),
@@ -320,6 +320,13 @@ fn parse_prefs_json(text: &str) -> StudioPrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_language_takes_priority_over_the_system() {
+        assert_eq!(parse_prefs_json("{}").lang, UiLang::system());
+        assert_eq!(parse_prefs_json(r#"{"lang":"zh"}"#).lang, UiLang::Zh);
+        assert_eq!(parse_prefs_json(r#"{"lang":"en"}"#).lang, UiLang::En);
+    }
 
     #[test]
     fn trigger_survives_restart() {

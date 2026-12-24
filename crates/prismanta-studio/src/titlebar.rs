@@ -222,7 +222,8 @@ pub fn render_titlebar(
                             .label(lang.toggle_label())
                             .tooltip(lang.toggle_tooltip())
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.state.lang = this.state.lang.toggle();
+                                this.state.set_ui_language(this.state.lang.toggle());
+                                this.queue_simulator_update(cx);
                                 let placeholder =
                                     t(this.state.lang, "搜索 LUT...", "Search LUTs...");
                                 this.lut_search_input

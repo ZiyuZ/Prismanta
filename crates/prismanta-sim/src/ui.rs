@@ -129,6 +129,7 @@ pub struct SimulatorApp {
     live_bg: Option<(Arc<[u8]>, u32, u32)>,
     active_sample: Option<usize>,
     lang: SimLang,
+    preview_language: Option<SimLang>,
     lut_pack_path: Option<PathBuf>,
     status_msg: String,
     touch_down: bool,
@@ -138,6 +139,7 @@ pub struct SimulatorApp {
 }
 
 pub struct StudioPreview {
+    pub language: SimLang,
     pub pack: std::collections::HashMap<String, Vec<u8>>,
     pub lut_tab: bool,
     pub photo: Arc<[u8]>,
@@ -153,6 +155,11 @@ impl SimulatorApp {
             .ok_or_else(|| std::io::Error::other(self.status_msg.clone()))?;
         engine.mount_preview(preview.pack)?;
         self.preview_loaded = true;
+        // Keep a manual simulator override across slider updates.
+        if self.preview_language != Some(preview.language) {
+            self.preview_language = Some(preview.language);
+            self.lang = preview.language;
+        }
         engine.set_lang(self.lang);
         if preview.lut_tab {
             engine.send_key(SimKey::FrontNext);
@@ -204,7 +211,8 @@ impl SimulatorApp {
             frame_image: placeholder,
             live_bg: initial_bg.map(|(v, w, h)| (v.into(), w, h)),
             active_sample,
-            lang: SimLang::Chinese,
+            lang: SimLang::system(),
+            preview_language: None,
             lut_pack_path: initial_lut,
             status_msg: String::new(),
             touch_down: false,
@@ -226,7 +234,11 @@ impl SimulatorApp {
             (|| {
                 let root = match &pack {
                     Some(root) => root.clone(),
-                    None => crate::card::demo_root()?,
+                    None => {
+                        let (path, lang) = crate::card::demo_root(self.lang)?;
+                        self.lang = lang;
+                        path
+                    }
                 };
                 let mut eng = SimEngine::load(&dll_path, None)?;
                 eng.mount_card(&root)?;

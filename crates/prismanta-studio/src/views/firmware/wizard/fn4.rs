@@ -17,6 +17,26 @@ pub(super) enum Diagram {
     },
 }
 
+pub(super) fn loaded_badge(notice: &'static str) -> Div {
+    h_flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .px_2()
+        .py_1()
+        .border_1()
+        .border_color(rgb(0x949699))
+        .bg(rgb(0x101113))
+        .text_color(rgb(0xffffff))
+        .text_size(px(12.))
+        .child(
+            Icon::new(IconName::Check)
+                .size(px(14.))
+                .text_color(rgb(0xffdf00)),
+        )
+        .child(notice)
+}
+
 pub(super) fn camera(diagram: Diagram) -> Div {
     let unit = |n: f32| px(n * 1.8);
     let yellow = rgb(0xffdf00);
@@ -140,20 +160,7 @@ pub(super) fn camera(diagram: Diagram) -> Div {
                 .bg(black)
                 .justify_center()
                 .items_center()
-                .child(
-                    h_flex()
-                        .items_center()
-                        .gap_1()
-                        .px_2()
-                        .py_1()
-                        .border_1()
-                        .border_color(rgb(0x949699))
-                        .bg(rgb(0x101113))
-                        .text_color(rgb(0xffffff))
-                        .text_size(px(12.))
-                        .child(Icon::new(IconName::Check).size(px(14.)).text_color(yellow))
-                        .child(notice),
-                ),
+                .child(loaded_badge(notice)),
         ),
         Diagram::Service => body
             .child(pointer("WB", 172.6, 111.))

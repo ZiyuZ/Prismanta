@@ -1,5 +1,5 @@
 use super::panel;
-use crate::state::{OsdLanguage, shortcut_label};
+use crate::state::shortcut_label;
 use crate::{
     PrismantaStudio,
     i18n::{UiLang, t},
@@ -242,11 +242,7 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
 
 fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> Div {
     let lang = studio.state.lang;
-    let prefs = studio.state.prefs;
-    let camera_lang = match prefs.osd_language {
-        OsdLanguage::Chinese => UiLang::Zh,
-        OsdLanguage::English => UiLang::En,
-    };
+    let camera_lang = studio.state.installed_language();
     let notice = t(camera_lang, "Prismanta 已加载", "Prismanta loaded");
     let installed = studio.state.installed_shortcut();
     let shortcut = shortcut_label(installed, lang);
@@ -260,8 +256,8 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
         t(lang, "Prismanta 安装完成", "Prismanta installed")
     };
     let instruction = match lang {
-        UiLang::Zh => format!("屏幕显示「{notice}」后，{shortcut} 打开菜单。"),
-        UiLang::En => format!("Wait for “{notice}”. {shortcut} to open the menu."),
+        UiLang::Zh => format!("{shortcut} 打开菜单。"),
+        UiLang::En => format!("{shortcut} to open the menu."),
     };
     let (prefix, restart, suffix) = match lang {
         UiLang::Zh => ("请拔下 USB 线，", "关机后再开机", "。无需按键或取出电池。"),
@@ -317,7 +313,18 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
                     el.child(div().text_color(p.muted).child(message))
                 })
                 .child(restart_text)
-                .child(div().child(instruction))
+                .child(
+                    v_flex()
+                        .gap_1()
+                        .child(
+                            h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(t(lang, "等待屏幕显示", "Wait for"))
+                                .child(fn4::loaded_badge(notice)),
+                        )
+                        .child(instruction),
+                )
                 .child(div().text_color(p.muted).child(t(
                     lang,
                     "可在相机「设置」或 Studio「偏好」中修改菜单快捷键。",

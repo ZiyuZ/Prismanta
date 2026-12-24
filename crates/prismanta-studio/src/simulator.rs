@@ -61,6 +61,7 @@ impl PrismantaStudio {
         };
         let photo = &self.reference_photos[self.state.active_photo_idx];
         let preview = StudioPreview {
+            language: self.state.prefs.osd_language,
             pack,
             lut_tab: self.state.screen == StudioScreen::Luts,
             photo: photo.rgb.clone(),

@@ -21,6 +21,45 @@ pub const LUTS_BACKUP_FILENAME: &str = "PRISMLUT.BAK";
 pub const CFG_FILENAME: &str = "PRISM.CFG";
 pub const CFG_BACKUP_FILENAME: &str = "PRISM.BAK";
 
+/// Settings available when an installed camera has no library layout.
+#[derive(Default)]
+pub struct BootPreferences {
+    pub trigger: trigger::Trigger,
+    pub osd_english: Option<bool>,
+}
+
+impl BootPreferences {
+    pub fn read(root: &Path) -> io::Result<Self> {
+        use io::Read;
+        let file = match fs::File::open(root.join(CFG_FILENAME)) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e),
+        };
+        // Match the G100D boot buffer and the last valid assignment.
+        let mut bytes = Vec::new();
+        file.take(512).read_to_end(&mut bytes)?;
+        let mut prefs = Self::default();
+        for (key, value) in String::from_utf8_lossy(&bytes)
+            .lines()
+            .filter_map(|s| s.split_once('='))
+        {
+            if key.trim().eq_ignore_ascii_case("trigger") {
+                if let Some(trigger) = trigger::Trigger::parse(value) {
+                    prefs.trigger = trigger;
+                }
+            } else if key.trim().eq_ignore_ascii_case("lang") {
+                prefs.osd_english = match value.trim().to_ascii_lowercase().as_str() {
+                    "1" | "en" | "en-us" => Some(true),
+                    "0" | "zh" | "zh-cn" | "cn" => Some(false),
+                    _ => continue,
+                };
+            }
+        }
+        Ok(prefs)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CameraModel {
     LumixG100D,

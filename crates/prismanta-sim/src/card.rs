@@ -1,4 +1,4 @@
-use crate::{SimEngine, SimError};
+use crate::{SimEngine, SimError, SimLang};
 use prismanta_lut::library::{self, Layout};
 use std::collections::HashMap;
 use std::{
@@ -110,19 +110,27 @@ unsafe extern "C" fn write(name: *const c_char, buf: *const u8, len: usize) -> i
     len as i32
 }
 
-pub fn demo_root() -> Result<PathBuf, SimError> {
-    seed("sim-card")
+pub(super) fn demo_root(lang: SimLang) -> Result<(PathBuf, SimLang), SimError> {
+    seed_card("sim-card", lang)
 }
+
 pub fn seed(name: &str) -> Result<PathBuf, SimError> {
+    seed_card(name, SimLang::Chinese).map(|(path, _)| path)
+}
+
+fn seed_card(name: &str, lang: SimLang) -> Result<(PathBuf, SimLang), SimError> {
     let root = std::env::current_exe()
         .map_err(|e| SimError::Io(e.to_string()))?
         .with_file_name(name);
-    let result = (|| -> std::io::Result<()> {
+    let result = (|| -> std::io::Result<SimLang> {
         fs::create_dir_all(&root)?;
         match Layout::read(&root)? {
             None => {
                 let items = library::builtin_resources();
-                library::save(&root, &items, &Layout::initial(&items))?;
+                let mut layout = Layout::initial(&items);
+                layout.language = lang as u8;
+                library::save(&root, &items, &layout)?;
+                Ok(lang)
             }
             Some(mut layout) if layout.films.len() < library::SLOT_COUNT => {
                 let mut items = library::builtin_resources();
@@ -134,13 +142,13 @@ pub fn seed(name: &str) -> Result<PathBuf, SimError> {
                     }
                 }
                 library::save(&root, &items, &layout)?;
+                Ok(SimLang::from_wire(layout.language))
             }
-            Some(_) => {}
+            Some(layout) => Ok(SimLang::from_wire(layout.language)),
         }
-        Ok(())
     })();
-    result.map_err(|e| SimError::Io(e.to_string()))?;
-    Ok(root)
+    let language = result.map_err(|e| SimError::Io(e.to_string()))?;
+    Ok((root, language))
 }
 
 impl SimEngine {

@@ -333,7 +333,10 @@ pub fn run() {
                             });
                         }
                         if matches!(name, "wizard-complete" | "wizard-restart") {
-                            let mut layout = prismanta_lut::library::Layout::default();
+                            let mut layout = prismanta_lut::library::Layout {
+                                language: crate::state::OsdLanguage::from(options.lang) as u8,
+                                ..Default::default()
+                            };
                             if name == "wizard-restart" {
                                 layout.trigger = crate::state::FnShortcut {
                                     key: crate::state::TriggerKey::Fn2,

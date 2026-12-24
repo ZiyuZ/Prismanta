@@ -427,8 +427,10 @@ impl PrismantaStudio {
                             LoaderImage::check_library_target(volume.io_root(), None)?;
                         }
                         let card_firmware = installing.then(|| CardFirmware::inspect(volume.io_root()));
-                        if let (Ok(plan), Some(firmware)) = (&mut plan, &card_firmware) {
-                            plan.prepare_install_shortcut(volume.io_root(), firmware.is_update())?;
+                        if let (Ok(plan), Some(firmware)) = (&mut plan, &card_firmware)
+                            && firmware.is_update()
+                        {
+                            plan.prepare_update(volume.io_root(), &state)?;
                         }
                         volume.verify_writable()?;
                         Ok::<_, io::Error>((volume, state, plan, loader, card_firmware))
@@ -556,8 +558,11 @@ impl PrismantaStudio {
             StudioScreen::Welcome => return,
         };
         let volume = volume.clone();
-        let plan = plan.clone();
+        let mut plan = plan.clone();
         let installing = install.is_some();
+        if installing && !self.updating_firmware() {
+            Arc::make_mut(&mut plan).prepare_first_install(&self.state);
+        }
         let target = volume.clone();
         self.storage_watch = None;
         self.state.clear_sync_feedback();

@@ -245,9 +245,12 @@ pub struct PrismantaStudio {
 
 impl PrismantaStudio {
     fn new(loaded_prefs: Option<StudioPrefs>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut state = StudioState::new();
+        let mut state = StudioState::with_language(
+            loaded_prefs
+                .as_ref()
+                .map_or_else(i18n::UiLang::system, |p| p.lang),
+        );
         if let Some(prefs) = loaded_prefs {
-            state.lang = prefs.lang;
             state.prefs.fn_shortcut = prefs.trigger;
             state.skip_welcome_next = prefs.skip_welcome_next;
             state.screen = if prefs.skip_welcome_next {

@@ -124,11 +124,7 @@ pub fn lut_group_name(group: u8, lang: UiLang) -> &'static str {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OsdLanguage {
-    Chinese,
-    English,
-}
+pub use prismanta_sim::SimLang as OsdLanguage;
 
 pub use prismanta_flash::trigger::{Trigger as FnShortcut, TriggerKey};
 
@@ -259,6 +255,7 @@ pub struct StudioState {
     // Camera Preferences
     pub prefs: CameraPrefs,
     trigger_dirty: bool,
+    language_dirty: bool,
 }
 
 struct FilmMeta {
@@ -516,7 +513,12 @@ const BUILTIN_FILM_META: [FilmMeta; library::SLOT_COUNT] = [
 ];
 
 impl StudioState {
+    #[cfg(test)]
     pub fn new() -> Self {
+        Self::with_language(UiLang::Zh)
+    }
+
+    pub fn with_language(lang: UiLang) -> Self {
         let film_pack = NlutPack::builtin_films();
         let film_presets: Vec<FilmPreset> = BUILTIN_FILM_META
             .iter()
@@ -586,7 +588,7 @@ impl StudioState {
             .unwrap_or(0);
 
         Self {
-            lang: UiLang::Zh,
+            lang,
             screen: StudioScreen::Welcome,
             skip_welcome_next: true,
             target_model: CameraModel::LumixG100D,
@@ -611,6 +613,7 @@ impl StudioState {
             lut_tweak_open: false,
             slots_dirty: false,
             trigger_dirty: false,
+            language_dirty: false,
             luts,
             selected_lut_idx: initial_lut_idx,
             lut_group_filter: LutGroupFilter::All,
@@ -622,13 +625,29 @@ impl StudioState {
             preview_zoom: false,
             split_ratio: 0.5,
             prefs: CameraPrefs {
-                osd_language: OsdLanguage::Chinese,
+                osd_language: lang.into(),
                 fn_shortcut: FnShortcut::default(),
                 auto_apply_last: true,
                 half_shutter_exit: true,
                 backup_before_sync: true,
             },
         }
+    }
+
+    pub fn set_ui_language(&mut self, lang: UiLang) {
+        self.lang = lang;
+        if self.card_version.layout.is_none() && !self.language_dirty {
+            self.prefs.osd_language = lang.into();
+        }
+    }
+
+    pub(crate) fn set_camera_language(&mut self, language: OsdLanguage) {
+        self.prefs.osd_language = language;
+        self.language_dirty = self
+            .card_version
+            .layout
+            .as_ref()
+            .is_none_or(|layout| layout.language != language as u8);
     }
 
     pub fn synced_lut_count(&self) -> usize {
@@ -784,6 +803,10 @@ impl StudioState {
         FnShortcut::from_wire(self.card_layout.trigger).unwrap_or_default()
     }
 
+    pub(crate) fn installed_language(&self) -> UiLang {
+        OsdLanguage::from_wire(self.card_layout.language).into()
+    }
+
     fn enabled_records(&self) -> impl Iterator<Item = NlutRecord> + '_ {
         self.luts
             .iter()
@@ -881,6 +904,10 @@ impl StudioState {
     }
 
     pub fn accept_sync(&mut self, root: &Path, layout: Layout, version: CardVersion) {
+        if self.screen == StudioScreen::Install {
+            self.prefs.osd_language = OsdLanguage::from_wire(layout.language);
+        }
+        self.language_dirty = self.prefs.osd_language as u8 != layout.language;
         if self.screen == StudioScreen::Install && !self.trigger_dirty {
             self.prefs.fn_shortcut = FnShortcut::from_wire(layout.trigger).unwrap_or_default();
         }
@@ -902,7 +929,7 @@ impl StudioState {
     }
 
     pub fn has_edits(&self) -> bool {
-        self.slots_dirty || self.luts_dirty || self.trigger_dirty
+        self.slots_dirty || self.luts_dirty || self.trigger_dirty || self.language_dirty
     }
 
     pub(crate) fn set_trigger(&mut self, shortcut: FnShortcut) {
@@ -925,11 +952,15 @@ impl StudioState {
         self.selected_lut_idx = other.selected_lut_idx;
         self.slots_dirty = other.slots_dirty;
         self.trigger_dirty = other.trigger_dirty;
+        self.language_dirty = other.language_dirty;
         self.luts_dirty = other.luts_dirty;
         self.prefs = CameraPrefs {
             backup_before_sync: self.prefs.backup_before_sync,
             ..other.prefs
         };
+        if self.card_version.layout.is_none() && !self.language_dirty {
+            self.prefs.osd_language = self.lang.into();
+        }
     }
 
     pub fn read_card(&mut self, root: &Path) -> io::Result<bool> {
@@ -1016,11 +1047,7 @@ impl StudioState {
                     .position(|e| Self::resource(e).id == slot.id)
             })
             .unwrap_or(0);
-        self.prefs.osd_language = if layout.language == 1 {
-            OsdLanguage::English
-        } else {
-            OsdLanguage::Chinese
-        };
+        self.prefs.osd_language = OsdLanguage::from_wire(layout.language);
         self.prefs.fn_shortcut = trigger;
         self.prefs.auto_apply_last = layout.auto_apply;
         self.prefs.half_shutter_exit = layout.half_exit;
@@ -1056,17 +1083,23 @@ impl StudioState {
         reload: Option<&CardVersion>,
     ) -> io::Result<Result<SyncPlan, CardVersion>> {
         let version = CardVersion::read(root)?;
-        // A shortcut chosen before the first connection can be applied on top
+        // Preferences chosen before the first connection can be applied on top
         // of the actual camera slots. Once loaded, retain normal conflict checks.
-        if self.trigger_dirty
+        if (self.trigger_dirty || self.language_dirty)
             && !self.slots_dirty
             && !self.luts_dirty
             && self.card_root.is_none()
             && reload.is_none()
         {
-            let shortcut = self.prefs.fn_shortcut;
+            let shortcut = self.trigger_dirty.then_some(self.prefs.fn_shortcut);
+            let language = self.language_dirty.then_some(self.prefs.osd_language);
             self.apply_card(root, version.clone())?;
-            self.set_trigger(shortcut);
+            if let Some(shortcut) = shortcut {
+                self.set_trigger(shortcut);
+            }
+            if let Some(language) = language {
+                self.set_camera_language(language);
+            }
         } else if self.has_edits() && version.layout.is_some() && reload != Some(&version) {
             if self.card_version != version {
                 return Ok(Err(version));
@@ -1109,14 +1142,30 @@ pub(crate) enum WriteProgress {
 }
 
 impl SyncPlan {
-    /// The installer must not apply an unrelated desktop shortcut to the camera.
-    pub(crate) fn prepare_install_shortcut(&mut self, root: &Path, update: bool) -> io::Result<()> {
-        self.layout.trigger = match (update, &self.version.layout) {
-            (false, _) => FnShortcut::default().wire_id(),
-            (true, Some(saved)) => saved.trigger,
-            (true, None) => FnShortcut::from_boot_config(root)?.wire_id(),
-        };
+    pub(crate) fn prepare_update(&mut self, root: &Path, state: &StudioState) -> io::Result<()> {
+        if let Some(saved) = &self.version.layout {
+            self.layout.trigger = saved.trigger;
+        } else {
+            let boot = prismanta_flash::BootPreferences::read(root)?;
+            self.layout.trigger = boot.trigger.wire_id();
+            if !state.language_dirty {
+                self.layout.language = boot
+                    .osd_english
+                    .map(u8::from)
+                    .unwrap_or(OsdLanguage::from(state.lang) as u8);
+            }
+        }
         Ok(())
+    }
+
+    /// The title bar can change languages while the confirmation page is open.
+    pub(crate) fn prepare_first_install(&mut self, state: &StudioState) {
+        self.layout.trigger = FnShortcut::default().wire_id();
+        self.layout.language = if state.language_dirty {
+            state.prefs.osd_language
+        } else {
+            state.lang.into()
+        } as u8;
     }
 
     fn camera_cfg(&self) -> CameraCfg<'static> {
@@ -1250,14 +1299,31 @@ mod tests {
     }
 
     #[test]
-    fn wizard_defaults_to_fn4_and_preserves_the_camera_shortcut_on_update() -> io::Result<()> {
+    fn language_follows_studio_until_the_camera_language_is_chosen() {
+        let mut state = StudioState::with_language(UiLang::En);
+        assert_eq!(state.prefs.osd_language, OsdLanguage::English);
+        state.set_ui_language(UiLang::Zh);
+        assert_eq!(state.prefs.osd_language, OsdLanguage::Chinese);
+        assert!(!state.has_edits());
+        state.set_camera_language(OsdLanguage::Chinese);
+        state.set_ui_language(UiLang::En);
+        assert_eq!(state.prefs.osd_language, OsdLanguage::Chinese);
+        assert!(state.has_edits());
+    }
+
+    #[test]
+    fn wizard_installs_studio_language_and_fn4_and_preserves_camera_settings_on_update()
+    -> io::Result<()> {
         use prismanta_flash::{CFG_FILENAME, install::LoaderImage};
         use std::{fs, sync::Arc};
         let root = std::env::current_exe()?
             .with_file_name(format!("studio-trigger-{}", std::process::id()));
         fs::create_dir(&root)?;
         let cfg = root.join(CFG_FILENAME);
-        fs::write(&cfg, "custom=keep\ntrigger=fn2_hold\n")?;
+        fs::write(
+            &cfg,
+            "custom=keep\ntrigger=fn2_hold\nlang=EN-US\nlang=invalid\n",
+        )?;
         let mut state = StudioState::new();
         state.screen = StudioScreen::Install;
         state.prefs.fn_shortcut = FnShortcut {
@@ -1266,9 +1332,14 @@ mod tests {
         };
         state.luts_dirty = true;
         let mut plan = state.prepare_usb(&root, None)?.ok().unwrap();
-        plan.prepare_install_shortcut(&root, true)?;
+        plan.prepare_update(&root, &state)?;
         assert_eq!(plan.camera_cfg().trigger_key, "fn2_hold");
-        plan.prepare_install_shortcut(&root, false)?;
+        assert!(plan.camera_cfg().osd_english);
+        plan.prepare_first_install(&state);
+        assert!(!plan.camera_cfg().osd_english);
+        state.set_ui_language(UiLang::En);
+        plan.prepare_first_install(&state);
+        assert!(plan.camera_cfg().osd_english);
         assert_eq!(plan.layout.trigger, FnShortcut::default().wire_id());
         Arc::make_mut(&mut plan.items).truncate(library::SLOT_COUNT);
         plan.layout.quick.clear();
@@ -1283,6 +1354,8 @@ mod tests {
         installed.firmware?;
         state.accept_sync(&root, installed.layout, installed.version);
         assert_eq!(state.installed_shortcut(), FnShortcut::default());
+        assert_eq!(state.installed_language(), UiLang::En);
+        assert_eq!(state.prefs.osd_language, OsdLanguage::English);
         assert_eq!(state.prefs.fn_shortcut, FnShortcut::default());
         use library::LibraryProgress::{Verifying, Writing};
         let expected = (1..=library::SLOT_COUNT)
@@ -1294,13 +1367,16 @@ mod tests {
         let text = fs::read_to_string(&cfg)?;
         assert!(text.contains("trigger=fn4_click\n") && text.contains("custom=keep"));
         assert_eq!(text.matches("trigger").count(), 1);
+        assert!(text.contains("lang=1\n"));
         let saved = Layout::read(&root)?.unwrap();
+        assert_eq!(saved.language, 1);
         assert_eq!(saved.trigger, FnShortcut::default().wire_id());
         // An explicit pre-connection choice must leave the camera library intact.
         let mut desktop = StudioState::new();
         desktop.set_trigger(FnShortcut::from_wire(5).unwrap());
         let edit = desktop.prepare_usb(&root, None)?.ok().unwrap();
         assert_eq!(edit.layout.trigger, 5);
+        assert_eq!(edit.layout.language, 1);
         assert_eq!(edit.layout.films, saved.films);
         let mut edit = Arc::new(edit);
         let old_confirmation = edit.clone();
@@ -1311,6 +1387,7 @@ mod tests {
         // A camera-side edit wins over the older boot file and invalidates our plan.
         let mut camera = saved;
         camera.trigger = 11;
+        camera.language = 0;
         library::save(&root, &plan.items, &camera)?;
         assert!(desktop.prepare_usb(&root, None)?.is_err());
         let mut reopened = StudioState::new();
@@ -1319,12 +1396,23 @@ mod tests {
         reopened.screen = StudioScreen::Install;
         reopened.set_trigger(FnShortcut::from_wire(5).unwrap());
         let mut update = reopened.prepare_usb(&root, None)?.ok().unwrap();
-        update.prepare_install_shortcut(&root, true)?;
+        reopened.set_ui_language(UiLang::En);
+        update.prepare_update(&root, &reopened)?;
+        assert!(!update.camera_cfg().osd_english);
         assert_eq!(update.camera_cfg().trigger_key, "fn4_hold");
         reopened.accept_sync(&root, update.layout, update.version);
         assert_eq!(reopened.installed_shortcut().wire_id(), 11);
+        assert_eq!(reopened.installed_language(), UiLang::Zh);
+        assert_eq!(reopened.prefs.osd_language, OsdLanguage::Chinese);
         assert_eq!(reopened.prefs.fn_shortcut.wire_id(), 5);
         assert!(reopened.has_edits());
+        let mut manual = StudioState::with_language(UiLang::Zh);
+        manual.set_camera_language(OsdLanguage::English);
+        let mut plan = manual.prepare_usb(&root, None)?.ok().unwrap();
+        plan.prepare_update(&root, &manual)?;
+        assert!(plan.camera_cfg().osd_english);
+        assert_eq!(plan.layout.trigger, 11);
+        assert_eq!(plan.layout.films, camera.films);
         fs::remove_dir_all(root)
     }
 

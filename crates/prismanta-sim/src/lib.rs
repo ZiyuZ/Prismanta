@@ -128,6 +128,42 @@ pub enum SimLang {
     English = 1,
 }
 
+impl SimLang {
+    pub fn system() -> Self {
+        Self::from_locale(sys_locale::get_locale().as_deref().unwrap_or_default())
+    }
+
+    fn from_locale(locale: &str) -> Self {
+        if locale
+            .split(['-', '_', '.'])
+            .next()
+            .is_some_and(|s| s.eq_ignore_ascii_case("zh"))
+        {
+            Self::Chinese
+        } else {
+            Self::English
+        }
+    }
+
+    pub fn from_wire(language: u8) -> Self {
+        if language & 1 == 1 {
+            Self::English
+        } else {
+            Self::Chinese
+        }
+    }
+}
+
+#[test]
+fn system_language_uses_the_primary_locale_subtag() {
+    for locale in ["zh", "zh-Hans-CN", "zh-TW", "ZH_CN.UTF-8"] {
+        assert_eq!(SimLang::from_locale(locale), SimLang::Chinese);
+    }
+    for locale in ["en-US", "ja-JP", "zhx", ""] {
+        assert_eq!(SimLang::from_locale(locale), SimLang::English);
+    }
+}
+
 #[derive(Debug)]
 pub enum SimError {
     LoadLibrary(String),
