@@ -1,8 +1,10 @@
+<p align="right"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+
 <div align="center">
 
-# Prismanta · Film Simulation and LUT Firmware for the LUMIX G100D
+# Prismanta
 
-Prismanta is third-party firmware for the Panasonic LUMIX G100D with 24 film simulations and support for custom LUTs.
+Third-party firmware for the Panasonic LUMIX G100D with 24 film simulations and custom LUT support.
 
 <p>
   <img src="docs/assets/badges/status-wip.svg" alt="Work in progress" />
@@ -12,7 +14,7 @@ Prismanta is third-party firmware for the Panasonic LUMIX G100D with 24 film sim
   <img src="docs/assets/badges/license-mit.svg" alt="Prismanta code · MIT" />
 </p>
 
-**English** · [简体中文](README.zh-CN.md) · [Downloads and release notes](https://github.com/ZiyuZ/Prismanta/releases)
+**[Download](https://github.com/ZiyuZ/Prismanta/releases)**
 
 </div>
 
@@ -23,9 +25,12 @@ Prismanta is third-party firmware for the Panasonic LUMIX G100D with 24 film sim
 
 ## First installation
 
-> **Alpha** · Only for the Panasonic LUMIX **DC-G100D** running stock firmware **V1.5 / MC3231**.
+> [!WARNING]
+> Prismanta supports only the Panasonic LUMIX **DC-G100D** running stock firmware **V1.5 / MC3231**.
+>
+> Third-party firmware may cause camera malfunctions or loss of data on the SD card. Before installing or updating, back up the card and charge the battery. Keep the camera on and USB connected during writes and activation.
 
-You'll need a Windows x64 PC and a USB data cable. Leave the SD card in the camera throughout setup. Back up the card and charge the battery before you begin. Keep USB connected during writes and activation.
+You'll need a Windows x64 PC and a USB data cable. Leave the SD card in the camera throughout setup.
 
 1. Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes the G100D firmware. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install Prismanta firmware**.
 2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version, then click **Write firmware and library**. Wait for Studio to confirm safe ejection before unplugging USB.

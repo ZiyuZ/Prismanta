@@ -1,8 +1,10 @@
+<p align="right"><a href="README.md">English</a> · <strong>简体中文</strong></p>
+
 <div align="center">
 
-# Prismanta · LUMIX G100D 胶片模拟与 LUT 固件
+# Prismanta
 
-Prismanta 是 Panasonic LUMIX G100D 的第三方固件，提供 24 款胶片模拟，支持导入自定义 LUT。
+适用于 Panasonic LUMIX G100D 的第三方固件，内置 24 款胶片模拟，支持自定义 LUT。
 
 <p>
   <img src="docs/assets/badges/status-wip.svg" alt="开发中" />
@@ -12,7 +14,7 @@ Prismanta 是 Panasonic LUMIX G100D 的第三方固件，提供 24 款胶片模�
   <img src="docs/assets/badges/license-mit.svg" alt="Prismanta 自有代码采用 MIT 许可" />
 </p>
 
-[English](README.md) · **简体中文** · [下载与版本说明](https://github.com/ZiyuZ/Prismanta/releases)
+**[下载](https://github.com/ZiyuZ/Prismanta/releases)**
 
 </div>
 
@@ -23,9 +25,12 @@ Prismanta 是 Panasonic LUMIX G100D 的第三方固件，提供 24 款胶片模�
 
 ## 首次安装
 
-> **Alpha 测试版**　仅支持 Panasonic LUMIX **DC-G100D**，原厂固件 **V1.5 / MC3231**。
+> [!WARNING]
+> Prismanta 仅支持原厂固件为 **V1.5 / MC3231** 的 Panasonic LUMIX **DC-G100D**。
+>
+> 使用第三方固件可能导致相机运行异常或 SD 卡数据丢失。安装或更新前，请备份 SD 卡并确保电量充足。写入和激活期间，请勿关机或断开 USB 连接。
 
-安装需要一台 Windows x64 电脑和一根 USB 数据线。无需取出 SD 卡或使用读卡器。安装前请备份 SD 卡，确保相机电量充足。写入和激活期间请保持连接。
+安装需要一台 Windows x64 电脑和一根 USB 数据线。无需取出 SD 卡或使用读卡器。
 
 1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** 的 Windows x64 ZIP。安装包已包含 G100D 固件。完整解压到可写目录，运行 `prismanta-studio.exe`，选择「安装 Prismanta 固件」。
 2. 使用 USB 数据线连接相机和电脑，在相机上选择 **PC (Storage)**。确认机型和版本后，选择「写入固件和资源」。待 Studio 提示磁盘已安全弹出后，拔下 USB 线。
