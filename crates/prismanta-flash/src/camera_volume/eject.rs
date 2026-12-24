@@ -7,6 +7,7 @@ use std::{
     io,
     os::windows::{ffi::OsStringExt, fs::OpenOptionsExt, io::AsRawHandle},
     ptr::{null, null_mut},
+    time::Duration,
 };
 use windows_sys::Win32::{
     Devices::{
@@ -16,7 +17,8 @@ use windows_sys::Win32::{
             CM_Get_Device_Interface_PropertyW, CM_Get_Parent, CM_Get_Sibling,
             CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CM_Request_Device_EjectW,
             CR_NO_SUCH_DEVNODE, CR_QUERY_VETOED, CR_REMOVE_VETOED, CR_SUCCESS, MAX_DEVICE_ID_LEN,
-            PNP_VetoOutstandingOpen, PNP_VetoPendingClose,
+            PNP_VETO_TYPE, PNP_VetoOutstandingOpen, PNP_VetoPendingClose, PNP_VetoWindowsApp,
+            PNP_VetoWindowsService,
         },
         Properties::{DEVPKEY_Device_InstanceId, DEVPROP_TYPE_STRING},
     },
@@ -192,43 +194,55 @@ fn request(target: &Target) -> io::Result<()> {
             0,
         )
     };
-    if matches!(status, CR_REMOVE_VETOED | CR_QUERY_VETOED)
-        && (veto == PNP_VetoPendingClose || veto == PNP_VetoOutstandingOpen)
-    {
-        return Err(io::ErrorKind::ResourceBusy.into());
+    eject_result(status, veto)
+}
+
+fn eject_result(status: u32, veto: PNP_VETO_TYPE) -> io::Result<()> {
+    if matches!(status, CR_REMOVE_VETOED | CR_QUERY_VETOED) {
+        let busy = [
+            PNP_VetoPendingClose,
+            PNP_VetoOutstandingOpen,
+            PNP_VetoWindowsApp,
+            PNP_VetoWindowsService,
+        ]
+        .contains(&veto);
+        let kind = if busy {
+            io::ErrorKind::ResourceBusy
+        } else {
+            io::ErrorKind::Other
+        };
+        return Err(io::Error::new(
+            kind,
+            format!("Windows PnP status {status:#x}, veto {veto}"),
+        ));
     }
     check(status)
 }
 
 pub(super) fn safely_remove(volume: &CameraVolume) -> io::Result<()> {
-    checked_request(
-        || resolve(volume),
-        request,
-        || {
-            std::thread::sleep(std::time::Duration::from_millis(650));
-        },
-    )
+    checked_request(|| resolve(volume), request, std::thread::sleep)
 }
 
 fn checked_request(
     mut lookup: impl FnMut() -> io::Result<Target>,
     mut remove: impl FnMut(&Target) -> io::Result<()>,
-    wait: impl FnOnce(),
+    mut wait: impl FnMut(Duration),
 ) -> io::Result<()> {
     let target = lookup()?;
-    let mut attempt = || {
+    let mut delays = [750, 1500].into_iter();
+    loop {
         if lookup()? != target {
             return Err(io::ErrorKind::NotConnected.into());
         }
-        remove(&target)
-    };
-    match attempt() {
-        // Let the last handle close, then revalidate the original device.
-        Err(e) if e.kind() == io::ErrorKind::ResourceBusy => {
-            wait();
-            attempt()
+        match remove(&target) {
+            Err(e) if e.kind() == io::ErrorKind::ResourceBusy => {
+                let Some(ms) = delays.next() else {
+                    return Err(e);
+                };
+                wait(Duration::from_millis(ms));
+            }
+            result => return result,
         }
-        result => result,
     }
 }
 
@@ -252,7 +266,7 @@ fn a_retry_can_only_remove_the_original_camera() {
                     Ok(())
                 }
             },
-            || {},
+            |_| {},
         );
         assert_eq!(calls, expected);
         assert_eq!(result.is_ok(), expected == 2);
@@ -260,9 +274,45 @@ fn a_retry_can_only_remove_the_original_camera() {
     let denied = checked_request(
         || Ok(target(1)),
         |_| Err(io::ErrorKind::PermissionDenied.into()),
-        || panic!("do not retry a denied removal"),
+        |_| panic!("do not retry a denied removal"),
     );
     assert_eq!(denied.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[test]
+fn transient_veto_retries_are_bounded_and_stop_on_success() {
+    for busy_attempts in 0..=3 {
+        let mut attempts = 0;
+        let mut waits = Vec::new();
+        let result = checked_request(
+            || {
+                Ok(Target {
+                    node: 1,
+                    instance: "camera".into(),
+                    disk: (7, 1),
+                })
+            },
+            |_| {
+                attempts += 1;
+                if attempts <= busy_attempts {
+                    eject_result(CR_REMOVE_VETOED, PNP_VetoWindowsService)
+                } else {
+                    Ok(())
+                }
+            },
+            |delay| waits.push(delay.as_millis()),
+        );
+        assert_eq!(attempts, (busy_attempts + 1).min(3));
+        assert_eq!(waits, [750, 1500][..busy_attempts.min(2)]);
+        assert_eq!(result.is_ok(), busy_attempts < 3);
+    }
+}
+
+#[test]
+fn permanent_veto_does_not_trigger_retries() {
+    use windows_sys::Win32::Devices::DeviceAndDriverInstallation::PNP_VetoInsufficientRights;
+    let error = eject_result(CR_QUERY_VETOED, PNP_VetoInsufficientRights).unwrap_err();
+    assert_ne!(error.kind(), io::ErrorKind::ResourceBusy);
 }
 
 #[test]

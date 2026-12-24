@@ -15,7 +15,7 @@ use gpui_kit::*;
 use prismanta_flash::camera_volume::{self, CameraVolume};
 use prismanta_flash::{
     install::{CardFirmware, LoaderImage},
-    usb_watch::ProgressState,
+    usb_watch::{ProgressState, UsbLog},
 };
 use prismanta_lut::library::{CardVersion, LibraryProgress};
 use std::{io, sync::Arc, time::Duration};
@@ -622,16 +622,25 @@ impl PrismantaStudio {
     }
 
     fn eject_camera(&mut self, volume: CameraVolume, cx: &mut Context<Self>) {
+        let just_written = matches!(self.storage, StoragePhase::Ejecting);
         self.storage_watch = None;
         self.storage = StoragePhase::Ejecting;
         self.syncing_card = true;
         self.state.clear_sync_feedback();
         cx.notify();
         cx.spawn(async move |view, cx| {
+            // Give Windows time to release handles after the write. A manual
+            // retry has already waited on the user and can start immediately.
+            if just_written {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
             let (volume, result) = cx
                 .background_executor()
                 .spawn(async move {
                     let result = volume.eject();
+                    if let Err(error) = &result {
+                        UsbLog::beside_executable().record(format_args!("Eject failed: {error}"));
+                    }
                     (volume, result)
                 })
                 .await;
