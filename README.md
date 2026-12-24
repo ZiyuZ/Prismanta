@@ -4,7 +4,7 @@
 
 # Prismanta
 
-Third-party firmware for the Panasonic LUMIX G100D with 24 film simulations and custom LUT support.
+Third-party firmware for the Panasonic LUMIX G100D with 98 film simulations and custom LUT support.
 
 <p>
   <img src="docs/assets/badges/status-alpha.svg" alt="Status: Alpha" />
@@ -33,7 +33,7 @@ Third-party firmware for the Panasonic LUMIX G100D with 24 film simulations and 
 You'll need a Windows x64 PC and a USB data cable. Leave the SD card in the camera throughout setup.
 
 1. Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes the G100D firmware. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install Prismanta firmware**.
-2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version, then click **Write firmware and library**. Wait for Studio to confirm safe ejection before unplugging USB.
+2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version. On a new card, choose the films and LUTs to install. The defaults include 16 films and 6 LUTs. Click **Write firmware and library**. Wait for Studio to confirm safe ejection before unplugging USB.
 3. In shooting mode, press **Fn4**. If **AEL** appears at the bottom left of the screen, continue to the next step. Otherwise, hold Fn4 for about two seconds and select **AF/AE LOCK**. If the settings don’t open, go to **Custom → Operation → Fn Button Set → Setting in REC mode** and assign Fn4 there.
 4. Switch the camera off. Hold **Fn4 + WB + DISP** while switching it on. Release the buttons and reconnect USB. The normal shooting screen may still appear in service mode. Once Studio detects the camera, click **Finish installation**.
 5. When the wizard reports that installation is complete, unplug USB and switch the camera off and back on normally. Look for **Prismanta loaded**, then briefly press **Fn4** to open the menu.
@@ -43,7 +43,7 @@ You'll need a Windows x64 PC and a USB data cable. Leave the SD card in the came
 You can change the menu shortcut in Prismanta **Settings** on the camera or **Preferences** in Studio. Firmware updates preserve the camera’s shortcut. Choose **Film Simulation** or **LUT** and press **MENU/SET**.
 
 - Use the **front dial** or up/down to switch categories and the **rear dial** or left/right to choose a look.
-- Press **Fn1** to fine-tune the current look. Press **MENU/SET** or half-press the shutter to apply and exit. Press **Back** to cancel the current change.
+- Press **Fn1** to fine-tune the current look. For films with multiple scans, choose **Version** to switch between them. Press **MENU/SET** or half-press the shutter to apply and exit. Press **Back** to cancel the current change.
 - Only one film simulation or LUT can be active at a time. Choose **No Film Simulation** or **No LUT** to turn it off.
 
 ## Manage the camera in Studio
@@ -59,13 +59,20 @@ Connect the camera via USB and select **PC (Storage)**. In Studio, you can reord
 
 ## Updates
 
+> [!IMPORTANT]
+> **Upgrading from G100D firmware 0.1.7 or earlier** requires a one-time reinstall. Download the [Studio Alpha 3 ZIP](https://github.com/ZiyuZ/Prismanta/releases/tag/studio-v0.1.0-alpha.3) manually and follow the full installation wizard. The camera now loads `PRISM/FW.BIN`. Replacing the old file at the root of the card will not activate this version. Keep the existing `PRISM` folder to preserve your library and settings.
+
 Studio checks for firmware and app updates separately at launch. You can also check in **Preferences**.
 
-- **Camera firmware** — Connect the camera, select **PC (Storage)**, click **Update firmware** and confirm the write. After safe ejection, unplug USB and **switch the camera off and back on to load the update**. A normal update requires no reactivation. Check the running version at the top of Prismanta’s **Settings** screen on the camera.
+- **Camera firmware** — Connect the camera, select **PC (Storage)**, click **Update firmware** and confirm the write. After safe ejection, unplug USB and open the Prismanta menu. Starting with 0.1.8, you can try **Settings → Reload firmware** without restarting the camera. If the version shown in **Settings** hasn’t changed, switch the camera off and back on with the battery in place.
 - **Studio** — Apply pending changes to the camera, then choose **Update and restart**.
+
+## Uninstall
+
+Disconnect USB, switch the camera off and wait for the indicator to go out. **Remove and reinsert the battery** to clear Prismanta from memory. The camera will start with its stock firmware. Your files and settings stay on the SD card. To use Prismanta again, reactivate it in Studio.
 
 ## Credits
 
-Prismanta's own code is licensed under MIT. Film data draws on t3mujinpack and NOVA. Thanks to ColorReps for the [GR Positive](https://colorreps.com/lut/ricoh-gr-positive-film) and [GR Negative](https://colorreps.com/lut/ricoh-gr-negative-film) LUTs, adapted to the G100D color grid. GR Hi-Contrast B&W uses a separate monochrome curve developed for Prismanta. NOVA components are subject to the [MIT license with the Commons Clause](third_party/nova/LICENSE). Fonts include Noto Sans SC and Barlow Condensed. Preview photos come from Unsplash.
+Prismanta's own code is licensed under the [MIT License](LICENSE). Film data draws on t3mujinpack and NOVA. Thanks to ColorReps for the [GR Positive](https://colorreps.com/lut/ricoh-gr-positive-film) and [GR Negative](https://colorreps.com/lut/ricoh-gr-negative-film) LUTs, adapted to the G100D color grid. GR Hi-Contrast B&W uses a separate monochrome curve developed for Prismanta. NOVA components are subject to the [MIT license with the Commons Clause](third_party/nova/LICENSE). Fonts include Noto Sans SC and Barlow Condensed. Preview photos come from Unsplash.
 
 Special thanks to [frxncyyy/nova](https://github.com/frxncyyy/nova) for the original NOVA firmware and to [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) for bringing NOVA to the LUMIX G100D.

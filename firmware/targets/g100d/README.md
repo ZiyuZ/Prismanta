@@ -7,7 +7,8 @@ Platform adaptation layer for Panasonic DC-G100D (MC3231, fw V1.5) implementing 
 - `g100d_hal.h` / `g100d_hal.c` — Target HAL adapter static library (`prismanta_g100d`):
   - `g100d_lut3d_pack()` — Pure-integer `9×9×9` YCbCr6 (`2,187 B`) to ISP hardware node (`1,458 × u16` / `2,916 B`) packer across the 8 parity sub-lattices and 8 core/face/edge/corner groups.
   - `g100d_translate_keys()` maps the known directional and button masks. Half-shutter identification remains provisional.
-  - `PRISM/INDEX.PMI` holds the catalog. The runtime reads individual `PRISM/<ID>.LUT` files on demand and caches up to five tables. `PRISM/USER0.DAT` and `USER1.DAT` alternate when saving the film slots, quick LUTs, tuning and camera preferences. The latest valid revision takes precedence over `PRISM.CFG`. The PMS2 film count is the total row count minus the stored LUT count. The loader marker `PRISM:PMS2F` indicates support for variable film counts.
+  - The distribution file `G100DLDR.BIN` is installed as `PRISM/FW.BIN`. Boot settings, status and backups use `BOOT.CFG`, `BOOT.RUN`, `BOOT.BAK` and `FW.BAK` in the same directory. Switching from the root layout requires a fresh activation.
+  - `PRISM/INDEX.PMI` holds the catalog. The runtime reads individual `PRISM/<ID>.LUT` files on demand and caches up to five tables. `PRISM/USER0.DAT` and `USER1.DAT` alternate when saving the film slots, quick LUTs, tuning and camera preferences. The latest valid revision takes precedence over `PRISM/BOOT.CFG`. The PMS2 film count is the total row count minus the stored LUT count. The `PRISM:LIB3` marker identifies the directory layout and film variants. Film records with category zero are alternate scans of the family in index byte 7. Bits 3–7 in slot byte 9 select the scan in catalog order, with zero selecting the primary record.
   - `g100d_verify_original_words()` — Pre-patch live RAM instruction word verifier required before installing any hook.
   - `g100d_target_hal()` — Static `prismanta_hal_t` table ready to bind to `prismanta_app_init()` (zero `.bss`/`.data` footprint).
 
@@ -33,5 +34,5 @@ Platform adaptation layer for Panasonic DC-G100D (MC3231, fw V1.5) implementing 
 - Always call `g100d_verify_original_words()` before installing any runtime RAM hook; abort and roll back on mismatch.
 - Never write Flash/EEPROM from camera runtime code.
 - Perform D-cache clean/invalidate and all-core I-cache/branch-predictor invalidation (`ICIALLUIS`/`BPIALLIS`) around code patches.
-- Maintain crash-loop boot guard (`a:\PRISM.RUN`) and stock-recovery key bypass in the loader.
+- Maintain crash-loop boot guard (`a:\PRISM\BOOT.RUN`) and stock-recovery key bypass in the loader.
 - `G100D_KEY_S1` is provisional (`0x00000100u`) and must be verified against the live key table (`0x05165AB8`) before enabling the hardware hook.
