@@ -7,6 +7,10 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/ci.yml
+
   build:
     runs-on: windows-2025
     timeout-minutes: 75
@@ -33,7 +37,7 @@ jobs:
           retention-days: 7
 
   draft:
-    needs: build
+    needs: [build, tests]
     if: github.event_name == 'push'
     permissions:
       contents: write
