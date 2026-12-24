@@ -3,7 +3,7 @@ use crate::{
     PrismantaStudio,
     i18n::{UiLang, t},
     palette::StudioPalette,
-    state::{FirmwareWrite, StudioScreen, SyncPlan, WriteProgress},
+    state::{FirmwareWrite, OsdLanguage, StudioScreen, SyncPlan, WriteProgress},
 };
 use gpui_kit::component::{
     ActiveTheme, Disableable, Icon, IconName, Sizable,
@@ -671,6 +671,20 @@ mod tests {
     use prismanta_lut::library;
 
     #[test]
+    fn language_notice_only_for_mismatched_menus() {
+        use super::{OsdLanguage, UiLang, language_notice};
+        assert_eq!(language_notice(UiLang::En, OsdLanguage::English), None);
+        assert_eq!(language_notice(UiLang::Zh, OsdLanguage::Chinese), None);
+        assert!(
+            language_notice(UiLang::En, OsdLanguage::Chinese)
+                .is_some_and(|s| s.contains("Simplified Chinese"))
+        );
+        assert!(
+            language_notice(UiLang::Zh, OsdLanguage::English).is_some_and(|s| s.contains("英语"))
+        );
+    }
+
+    #[test]
     fn unplug_invalidates_confirmation_and_success_but_keeps_write_errors() {
         let plan = Arc::new(SyncPlan {
             items: Arc::default(),
@@ -780,6 +794,16 @@ fn resource_summary(lang: UiLang, films: usize, luts: usize, quick: usize) -> St
     groups.join("  ·  ")
 }
 
+fn language_notice(lang: UiLang, camera: OsdLanguage) -> Option<&'static str> {
+    match (lang, camera) {
+        (UiLang::Zh, OsdLanguage::English) => Some("机身菜单将使用英语。"),
+        (UiLang::En, OsdLanguage::Chinese) => {
+            Some("The camera menu will be in Simplified Chinese.")
+        }
+        _ => None,
+    }
+}
+
 fn summary(
     studio: &PrismantaStudio,
     name: String,
@@ -793,6 +817,19 @@ fn summary(
     let ready = studio.storage.ready();
     let state = &studio.state;
     let lang = state.lang;
+    let notice = if installing && ready {
+        let camera = match &studio.storage {
+            StoragePhase::Ready(_, plan) if studio.updating_firmware() => {
+                OsdLanguage::from_wire(plan.layout.language)
+            }
+            #[cfg(feature = "snapshots")]
+            StoragePhase::Preview(_) if studio.updating_firmware() => state.prefs.osd_language,
+            _ => state.first_install_language(),
+        };
+        language_notice(lang, camera)
+    } else {
+        None
+    };
     let films = state.slots.len();
     let (lut_count, quick) = match &studio.storage {
         StoragePhase::Ready(_, plan) => (
@@ -878,6 +915,24 @@ fn summary(
         })
         .when(!text.is_empty(), |el| {
             el.child(div().text_sm().text_color(p.muted).child(text))
+        })
+        .when_some(notice, |el, message| {
+            el.child(
+                h_flex()
+                    .items_center()
+                    .gap_1()
+                    .text_sm()
+                    .child(message)
+                    .child(
+                        Button::new("camera-language-preferences")
+                            .link()
+                            .small()
+                            .label(t(lang, "前往偏好修改", "Change in Preferences"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.navigate_to(StudioScreen::Firmware, cx);
+                            })),
+                    ),
+            )
         })
         .when(blocked, |el| {
             el.child(div().text_sm().child(t(

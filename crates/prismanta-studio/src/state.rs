@@ -650,6 +650,14 @@ impl StudioState {
             .is_none_or(|layout| layout.language != language as u8);
     }
 
+    pub(crate) fn first_install_language(&self) -> OsdLanguage {
+        if self.language_dirty {
+            self.prefs.osd_language
+        } else {
+            self.lang.into()
+        }
+    }
+
     pub fn synced_lut_count(&self) -> usize {
         self.luts.iter().filter(|l| l.in_camera).count()
     }
@@ -1161,11 +1169,7 @@ impl SyncPlan {
     /// The title bar can change languages while the confirmation page is open.
     pub(crate) fn prepare_first_install(&mut self, state: &StudioState) {
         self.layout.trigger = FnShortcut::default().wire_id();
-        self.layout.language = if state.language_dirty {
-            state.prefs.osd_language
-        } else {
-            state.lang.into()
-        } as u8;
+        self.layout.language = state.first_install_language() as u8;
     }
 
     fn camera_cfg(&self) -> CameraCfg<'static> {

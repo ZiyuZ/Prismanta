@@ -297,7 +297,11 @@ pub fn run() {
                             });
                         studio.storage = match name {
                             "apply" => StoragePhase::Preview(false),
-                            "wizard-write" | "wizard-update" => StoragePhase::Preview(false),
+                            "wizard-write" => StoragePhase::Preview(false),
+                            "wizard-update" => {
+                                studio.state.prefs.osd_language = options.lang.toggle().into();
+                                StoragePhase::Preview(false)
+                            }
                             "wizard-writing" => {
                                 StoragePhase::PreviewWrite(crate::state::WriteProgress::Library(
                                     prismanta_lut::library::LibraryProgress::Verifying(134),
