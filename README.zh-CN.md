@@ -1,56 +1,42 @@
 <div align="center">
 
-<img src="docs/assets/Prismanta-symbol.svg" alt="Prismanta Logo" width="140" />
+# Prismanta · LUMIX G100D 增强固件
 
-# Prismanta
+**给 G100D 加上 21 款胶片模拟和自定义 LUT。转动拨轮，在取景画面里直接选色。**
 
-**面向松下 LUMIX G100D 的开源拍摄增强固件与原生桌面工作台。**
+[English](README.md) · **简体中文** · [下载与版本说明](https://github.com/ZiyuZ/Prismanta/releases)
 
-[English](README.md) · **简体中文**
+<img src="docs/assets/g100d-zh.jpg" alt="Prismanta 模拟器中的 G100D 胶片选择菜单" width="720" />
 
-<p>
-  <img src="docs/assets/badges/status-wip.svg" alt="状态: 开发中" />
-  <img src="docs/assets/badges/target-g100d.svg" alt="支持机型: LUMIX G100D" />
-  <img src="docs/assets/badges/firmware-c11.svg" alt="固件: C11 + ARM Thumb-2" />
-  <img src="docs/assets/badges/studio-gpui.svg" alt="桌面端: Rust + GPUI Kit 1.0" />
-  <img src="docs/assets/badges/license-mit.svg" alt="协议: MIT" />
-</p>
+*模拟器画面 · 实机显示和成像效果可能有所不同*
 
 </div>
 
-## 简介
+## 在相机上选色
 
-Prismanta 致力于为 **Panasonic LUMIX G100D** 提供更现代化的拍摄体验，并配套原生桌面工作台 **Prismanta Studio**，让 LUT 管理与固件安装更简单直观。
+按下快捷键打开菜单，前拨轮切换胶片、LUT、微调和设置，后拨轮选择效果。画面随选择变化，按 MENU/SET 确认。想回到原来的色彩，就选「无胶片模拟」或「无 LUT」。
 
-### 规划中的核心功能
+- **胶片模拟**　从 Classic Neg、Portra 400 到 Acros 100，全部 21 款都能直接选。常用的可以排到最前面。
+- **自定义 LUT**　导入自己的 `.cube` 文件，保存到机内 SD 卡。胶片与 LUT 一次启用一种。
+- **微调**　调节强度、色温、色调和对比度。各款胶片和 LUT 分别保留自己的参数。
 
-- **相机端增强**：现代化菜单与界面、实时胶片模拟与 LUT 快捷切换、收藏与自定义排序、统一输入与自定义按键、清晰的配置管理。
-- **Prismanta Studio（桌面工作台）**：基于 Rust 与 GPUI Kit 打造的原生桌面应用，集成 `.cube` LUT 导入与预览、SD 卡资源打包、安全引导式安装/恢复，以及实时相机 UI 模拟器，普通用户开箱即用，无需安装 Python 环境。
+## 第一次安装
 
-## 目录结构
+> **Alpha 测试阶段。** 仅适用于 Panasonic LUMIX **DC-G100D**，原厂固件 **V1.5 / MC3231**。这是第三方增强固件。请先备份 SD 卡，确保电量充足，写入期间保持连接。
 
-```text
-Prismanta/
-├── docs/assets/               # 项目 Logo 与视觉资源
-├── firmware/                  # C11 + 最小 ARM 汇编（相机核心、HAL、G100D 适配与模拟器 DLL）
-├── crates/                    # Rust 工作区（LUT 工具、刷机、模拟器宿主与 Prismanta Studio）
-├── CMakeLists.txt             # 固件与模拟器 DLL 构建配置
-├── Cargo.toml                 # Rust 工作区清单
-└── ARCHITECTURE.md            # 技术架构与硬件约束说明
-```
+1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 选择 **Prismanta Studio** 的 Windows x64 压缩包。首次安装只需这一个包，里面已带 G100D 固件。若尚无安装包，请等待首个测试版。
+2. 将整个 ZIP 解压到可写目录，运行 `prismanta-studio.exe`，选择「安装固件」。
+3. 用 USB 数据线连接相机，选择 **PC (Storage)**。在向导中核对版本，确认写入，再按提示完成首次激活。SD 卡可以一直留在相机里。
 
-## 本地开发
+Studio 也可以用来预览效果、调整胶片顺序、管理 LUT 和设置机身快捷键。改好后通过 USB 同步。
 
-```shell
-# 检查 Rust 工作区（CLI 与 Prismanta Studio）
-cargo check
+## 更新
 
-# 启动 Prismanta Studio
-cargo run -p prismanta-studio
-```
+Studio 和 G100D 固件独立发布。Studio 启动时会检查两者的更新，也可以在「偏好」中手动检查。
 
-## 开源协议与致谢
+- **相机固件**　新版先下载到电脑。连接相机后，点标题栏的「更新固件」，确认写入，安全弹出后重启相机。SD 卡上的版本表示已写入的文件，重启后可在机身 Prismanta 设置页确认运行版本。
+- **Studio**　点「更新并重启」完成替换。更新前请先同步尚未保存的修改。
 
-- Prismanta 本体源代码基于 **MIT 协议**开源。
-- 内置胶片模拟 LUT 数据（`crates/prismanta-lut/assets/builtin_films.nlut`）源自 **t3mujinpack**（MIT）与 **NOVA**（`frxncyyy/nova`，MIT + Commons Clause 非商用协议），在此致谢。
-- 内置参考样片采用 Unsplash 免费许可，仅用于色彩效果预览。
+## 致谢
+
+Prismanta 自有代码采用 MIT 许可。胶片数据来自 t3mujinpack 和 [NOVA](https://github.com/frxncyyy/nova)。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](https://github.com/ZiyuZ/Prismanta/blob/main/third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考样片来自 Unsplash。

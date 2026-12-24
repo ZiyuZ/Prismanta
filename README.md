@@ -1,56 +1,42 @@
 <div align="center">
 
-<img src="docs/assets/Prismanta-symbol.svg" alt="Prismanta Logo" width="140" />
+# Prismanta · Firmware for the LUMIX G100D
 
-# Prismanta
+**Add 21 film simulations and custom LUTs to your G100D. Turn the dial to preview each look in live view.**
 
-**An open-source shooting enhancement suite & native desktop studio for Panasonic LUMIX G100D.**
+**English** · [简体中文](README.zh-CN.md) · [Downloads and release notes](https://github.com/ZiyuZ/Prismanta/releases)
 
-**English** · [简体中文](README.zh-CN.md)
+<img src="docs/assets/g100d-en.jpg" alt="The G100D film selector in the Prismanta simulator" width="720" />
 
-<p>
-  <img src="docs/assets/badges/status-wip.svg" alt="Status: WIP" />
-  <img src="docs/assets/badges/target-g100d.svg" alt="Target: LUMIX G100D" />
-  <img src="docs/assets/badges/firmware-c11.svg" alt="Firmware: C11 + ARM Thumb-2" />
-  <img src="docs/assets/badges/studio-gpui.svg" alt="Studio: Rust + GPUI Kit 1.0" />
-  <img src="docs/assets/badges/license-mit.svg" alt="License: MIT" />
-</p>
+*Simulator preview · The camera display and final image may differ.*
 
 </div>
 
-## Overview
+## Choose a look on the camera
 
-Prismanta brings a modern shooting experience to the **Panasonic LUMIX G100D**, paired with **Prismanta Studio**—a native desktop app for LUT management and guided installation.
+Press your shortcut to open the menu. Turn the front dial to switch between film, LUTs, tuning and settings. Turn the rear dial to preview a look and press MENU/SET to confirm. Select **No Film Simulation** or **No LUT** to turn the effect off.
 
-### Planned Capabilities
+- **Film simulations** — All 21 stocks are available, including Classic Neg, Portra 400 and Acros 100. Put your favorites first.
+- **Custom LUTs** — Import your own `.cube` files and keep them on the SD card. Use one film or LUT at a time.
+- **Fine tuning** — Adjust strength, warmth, tint and contrast. Each film and LUT remembers its own settings.
 
-- **On-Camera Experience**: Modernized UI, real-time film simulation and LUT quick switching, favorites and custom ordering, unified custom key mapping, and clean configuration management.
-- **Prismanta Studio**: Native desktop workbench built with Rust and GPUI Kit for importing/previewing `.cube` LUTs, packing SD card resources, safe RAM/Flash installation, and running the live camera UI simulator—with zero Python runtime required.
+## First installation
 
-## Repository Layout
+> **Alpha testing.** Only for the Panasonic LUMIX **DC-G100D** running stock firmware **V1.5 / MC3231**. This is third-party firmware. Back up the SD card, charge the battery and keep the camera connected during writes.
 
-```text
-Prismanta/
-├── docs/assets/               # Logos and visual assets
-├── firmware/                  # C11 + minimal ARM ASM (camera core, HAL, G100D target, sim DLL)
-├── crates/                    # Rust workspace (LUT tools, flasher, simulator host, Prismanta Studio)
-├── CMakeLists.txt             # Firmware & simulator DLL build definition
-├── Cargo.toml                 # Rust workspace manifest
-└── ARCHITECTURE.md            # Technical architecture & hardware constraints
-```
+1. Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes G100D firmware, so you only need one download. If no package is listed yet, please wait for the first test release.
+2. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install firmware**.
+3. Connect the camera with a USB data cable and choose **PC (Storage)**. Review the version, confirm the write and follow the wizard through activation. Leave the SD card in the camera.
 
-## Development
+Use Studio to preview looks, reorder films, manage LUTs and set the camera shortcut. Sync your changes over USB.
 
-```shell
-# Check the Rust workspace (CLI & Prismanta Studio)
-cargo check
+## Updates
 
-# Launch Prismanta Studio
-cargo run -p prismanta-studio
-```
+Studio and G100D firmware ship separately. Studio checks both on launch. You can also check in **Preferences**.
 
-## License & Acknowledgments
+- **G100D firmware** — Studio downloads the update to your computer. Connect the camera, choose **Update firmware** in the title bar and confirm the write. Eject safely and restart the camera. The SD card version describes the file on the card. Check the running version in Prismanta settings on the camera after restarting.
+- **Studio** — Sync pending changes, then choose **Update and restart** to replace the application.
 
-- Prismanta source code is licensed under the **MIT License**.
-- Built-in film simulation LUT tables (`crates/prismanta-lut/assets/builtin_films.nlut`) are derived from **t3mujinpack** (MIT) and **NOVA** (`frxncyyy/nova`, MIT + Commons Clause — non-commercial use only).
-- Sample reference photographs are provided under the Unsplash License for preview purposes.
+## Credits
+
+Prismanta's own code is licensed under MIT. Film data draws on t3mujinpack and [NOVA](https://github.com/frxncyyy/nova). NOVA components are subject to the [MIT license with the Commons Clause](https://github.com/ZiyuZ/Prismanta/blob/main/third_party/nova/LICENSE). Fonts include Noto Sans SC and Barlow Condensed. Preview photos come from Unsplash.
