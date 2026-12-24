@@ -75,6 +75,9 @@ fn options() -> Option<Options> {
     if page == "firmware-progress" {
         pages.push(("firmware-progress", StudioScreen::Install));
     }
+    if page == "lut-drag" {
+        pages.push(("lut-drag", StudioScreen::Luts));
+    }
     if matches!(page.as_str(), "home" | "all") {
         pages.push(("home-connected", StudioScreen::Home));
     }
@@ -137,7 +140,7 @@ fn options() -> Option<Options> {
 pub fn run() {
     let Some(options) = options() else {
         eprintln!(
-            "Usage: just snap [all|welcome|home|films|gr|luts|grain|apply|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
+            "Usage: just snap [all|welcome|home|films|gr|luts|lut-drag|grain|apply|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
         );
         std::process::exit(2);
     };
@@ -293,7 +296,9 @@ pub fn run() {
                         studio.state.luts_dirty = matches!(name, "pending" | "apply");
                         studio.last_boot =
                             matches!(name, "recent-boot" | "home-connected").then(|| {
-                                prismanta_flash::install::LastBoot::Loaded(studio.local_firmware.clone())
+                                prismanta_flash::install::LastBoot::Loaded(
+                                    studio.local_firmware.clone(),
+                                )
                             });
                         studio.storage = match name {
                             "apply" => StoragePhase::Preview(false),
@@ -415,6 +420,9 @@ pub fn run() {
                     if options.slots {
                         handle.update(cx, |_, window, cx| check_drag(&view, window, cx))??;
                     }
+                    if name == "lut-drag" {
+                        handle.update(cx, |_, window, cx| check_lut_drag(&view, window, cx))??;
+                    }
                     let image = handle.update(cx, |_, window, cx| {
                         window.refresh();
                         window.draw(cx).clear(cx);
@@ -449,17 +457,7 @@ pub fn run() {
 }
 
 // Exercise the same hit testing and GPUI drag threshold as a real pointer.
-fn check_drag(view: &Entity<PrismantaStudio>, window: &mut Window, cx: &mut App) -> Result<()> {
-    let scroll = view.read(cx).slot_scroll.clone();
-    let row = |index| {
-        scroll
-            .bounds_for_item(index)
-            .ok_or_else(|| std::io::Error::other("Missing camera slot"))
-    };
-    let first = row(0)?;
-    let target = row(2)?;
-    let start = first.center();
-    let end = target.center();
+fn pointer_action(start: Point<Pixels>, end: Point<Pixels>, window: &mut Window, cx: &mut App) {
     window.simulate_mouse_move(start, cx);
     window.dispatch_event(
         MouseDownEvent {
@@ -471,6 +469,9 @@ fn check_drag(view: &Entity<PrismantaStudio>, window: &mut Window, cx: &mut App)
         cx,
     );
     for position in [start + point(px(0.), px(10.)), end] {
+        if start == end {
+            break;
+        }
         window.dispatch_event(
             MouseMoveEvent {
                 position,
@@ -493,6 +494,52 @@ fn check_drag(view: &Entity<PrismantaStudio>, window: &mut Window, cx: &mut App)
     );
     window.refresh();
     window.draw(cx).clear(cx);
+}
+
+fn check_lut_drag(view: &Entity<PrismantaStudio>, window: &mut Window, cx: &mut App) -> Result<()> {
+    let quick_ids = |cx: &App| {
+        view.read(cx)
+            .state
+            .luts
+            .iter()
+            .filter(|e| e.visible() && e.in_camera)
+            .map(|e| e.id.clone())
+            .collect::<Vec<_>>()
+    };
+    let selected = view.read(cx).state.selected_lut().unwrap().id.clone();
+    let mut expected = quick_ids(cx);
+    let (bounds, height) = {
+        let scroll = view.read(cx).enabled_scroll.0.borrow();
+        (
+            scroll.base_handle.bounds(),
+            scroll.last_item_size.unwrap().contents.height / expected.len() as f32,
+        )
+    };
+    let grip = bounds.origin + point(px(12.), height / 2.);
+    pointer_action(grip, grip + point(px(0.), height * 2.), window, cx);
+    expected[..3].rotate_left(1);
+    if quick_ids(cx) != expected {
+        return Err(std::io::Error::other("Quick LUT drag failed").into());
+    }
+    let remove = point(bounds.right() - px(18.), grip.y);
+    pointer_action(remove, remove, window, cx);
+    expected.remove(0);
+    if quick_ids(cx) != expected || view.read(cx).state.selected_lut().unwrap().id != selected {
+        return Err(std::io::Error::other("Quick LUT removal or preview selection failed").into());
+    }
+    Ok(())
+}
+
+fn check_drag(view: &Entity<PrismantaStudio>, window: &mut Window, cx: &mut App) -> Result<()> {
+    let scroll = view.read(cx).slot_scroll.clone();
+    let row = |index| {
+        scroll
+            .bounds_for_item(index)
+            .ok_or_else(|| std::io::Error::other("Missing camera slot"))
+    };
+    let first = row(0)?;
+    let target = row(2)?;
+    pointer_action(first.center(), target.center(), window, cx);
     let state = &view.read(cx).state;
     if state.selected_slot_idx != 2
         || state.film_presets[state.selected_slot().preset_index].id != "classic-neg"

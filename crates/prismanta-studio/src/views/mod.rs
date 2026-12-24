@@ -110,6 +110,51 @@ fn paint_divider(window: &mut Window, bounds: Bounds<Pixels>, x: Pixels) {
     }
 }
 
+fn paint_comparison_labels(
+    bounds: Bounds<Pixels>,
+    divider: Pixels,
+    labels: [&'static str; 2],
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let margin = px(10.);
+    let pad = px(9.);
+    let height = px(23.);
+    if bounds.size.height < height + margin * 2. {
+        return;
+    }
+    for (side, label) in labels.into_iter().enumerate() {
+        let mut run = window.text_style().to_run(label.len());
+        run.font.weight = FontWeight::MEDIUM;
+        run.color = rgb(0xffffff).into();
+        let line = window
+            .text_system()
+            .shape_line(label.into(), px(12.), &[run], None);
+        let width = line.width + pad * 2.;
+        let (left, available) = if side == 0 {
+            (bounds.left() + margin, divider - bounds.left())
+        } else {
+            (bounds.right() - margin - width, bounds.right() - divider)
+        };
+        if available < width + margin * 2. {
+            continue;
+        }
+        let origin = point(left, bounds.top() + margin);
+        window.paint_quad(
+            fill(Bounds::new(origin, size(width, height)), rgba(0x111318b8))
+                .corner_radii(height / 2.),
+        );
+        let _ = line.paint(
+            origin + point(pad, px(0.)),
+            height,
+            TextAlign::Left,
+            None,
+            window,
+            cx,
+        );
+    }
+}
+
 // The exact same rectangle drives hit testing, both textures and the divider.
 // Only the clip changes on pointer moves. No CPU pixel work or new uploads.
 fn comparison(
@@ -124,6 +169,15 @@ fn comparison(
     let original = photo.original.clone();
     let graded = studio.graded.clone();
     let split = enabled && studio.state.split_compare;
+    let lang = studio.state.lang;
+    let labels = [
+        t(lang, "原图", "Original"),
+        if studio.state.screen == crate::state::StudioScreen::Luts {
+            t(lang, "应用 LUT 后", "With LUT")
+        } else {
+            t(lang, "胶片效果", "With film")
+        },
+    ];
     let ratio = studio.state.split_ratio;
     let zoom = studio.state.preview_zoom;
     let measured = studio.preview_stage_bounds.clone();
@@ -171,7 +225,7 @@ fn comparison(
                     measured.set(bounds);
                     (bounds, image)
                 },
-                move |_, (bounds, image), window, _| {
+                move |_, (bounds, image), window, cx| {
                     let x = bounds.left() + bounds.size.width * ratio;
                     if split || graded.is_none() {
                         let _ = window.paint_image(
@@ -200,6 +254,9 @@ fn comparison(
                                 false,
                             );
                         });
+                        if split {
+                            paint_comparison_labels(bounds, x, labels, window, cx);
+                        }
                     }
                     if split {
                         paint_divider(window, bounds, x);

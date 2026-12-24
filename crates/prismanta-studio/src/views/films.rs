@@ -49,7 +49,7 @@ impl Render for SlotDrag {
 }
 
 // Keep scrolling while the pointer is held at the edge, even without new mouse events.
-fn scroll_during_drag(scroll: ScrollHandle, window: &Window) {
+pub(super) fn scroll_during_drag(scroll: ScrollHandle, window: &Window) {
     window.on_next_frame(move |window, cx| {
         if !cx.has_active_drag() {
             return;

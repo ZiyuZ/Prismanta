@@ -712,15 +712,30 @@ impl StudioState {
 
     pub fn move_quick_lut(&mut self, from: usize, to: usize) -> bool {
         if from == to
-            || ![from, to]
-                .iter()
-                .all(|i| self.luts.get(*i).is_some_and(|l| l.in_camera))
+            || ![from, to].iter().all(|i| {
+                self.luts
+                    .get(*i)
+                    .is_some_and(|l| l.in_camera && l.visible())
+            })
         {
             return false;
         }
-        let entry = self.luts.remove(from);
-        self.luts.insert(to, entry);
-        self.selected_lut_idx = to;
+        // Rotate only the entries in Quick. Unpinned LUTs keep their library
+        // positions, and the preview follows its LUT even when another row moves.
+        let mut current = from;
+        for step in 1..=from.abs_diff(to) {
+            let next = if from < to { from + step } else { from - step };
+            if !self.luts[next].in_camera || !self.luts[next].visible() {
+                continue;
+            }
+            self.luts.swap(current, next);
+            if self.selected_lut_idx == current {
+                self.selected_lut_idx = next;
+            } else if self.selected_lut_idx == next {
+                self.selected_lut_idx = current;
+            }
+            current = next;
+        }
         self.luts_dirty = true;
         true
     }
@@ -1583,6 +1598,52 @@ mod tests {
         assert!(!state.slots_dirty);
         assert_eq!(state.selected_slot_idx, 11);
         assert_eq!(films(&state), expected);
+    }
+
+    #[test]
+    fn quick_lut_drag_preserves_preview_tuning_and_unpinned_positions() {
+        let mut state = StudioState::new();
+        let indices: Vec<_> = state
+            .luts
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.visible())
+            .take(5)
+            .map(|(idx, _)| idx)
+            .collect();
+        let [a, b, c, d, e] = indices[..] else {
+            panic!("Missing LUT fixtures")
+        };
+        for (idx, entry) in state.luts.iter_mut().enumerate() {
+            entry.in_camera = [a, c, e].contains(&idx);
+        }
+        state.selected_lut_idx = c;
+        state.luts[c].strength = 37.;
+        let ids = [a, b, c, d, e].map(|i| state.luts[i].id.clone());
+        let wire = [a, c, e].map(|i| StudioState::resource(&state.luts[i]).id);
+        assert!(!state.move_quick_lut(b, e));
+        assert!(!state.move_quick_lut(a, a));
+        assert!(!state.move_quick_lut(a, state.luts.len()));
+        assert!(!state.luts_dirty);
+        assert!(state.move_quick_lut(a, e));
+        assert_eq!(state.selected_lut_idx, a);
+        assert_eq!(state.selected_lut().unwrap().strength, 37.);
+        assert_eq!(state.luts[b].id, ids[1]);
+        assert_eq!(state.luts[d].id, ids[3]);
+        let (_, layout) = state.card_contents();
+        let order: Vec<_> = layout
+            .quick
+            .iter()
+            .filter(|s| !s.unlisted)
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(order, [wire[1], wire[2], wire[0]]);
+        assert!(state.move_quick_lut(e, a));
+        assert_eq!(state.selected_lut_idx, c);
+        assert_eq!([a, b, c, d, e].map(|i| state.luts[i].id.clone()), ids);
+        assert!(state.move_quick_lut(c, a));
+        assert_eq!(state.selected_lut().unwrap().id, ids[2]);
+        assert!(state.luts_dirty);
     }
 
     #[test]

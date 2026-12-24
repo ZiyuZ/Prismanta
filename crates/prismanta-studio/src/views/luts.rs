@@ -31,6 +31,7 @@ impl Render for LutDrag {
             .px_3()
             .py_2()
             .rounded(px(7.))
+            .shadow_md()
             .bg(p.surface)
             .border_1()
             .border_color(p.accent)
@@ -39,6 +40,14 @@ impl Render for LutDrag {
             .truncate()
             .child(self.name.clone())
     }
+}
+
+fn drag_grip(p: StudioPalette) -> Div {
+    v_flex().flex_none().gap(px(3.)).children((0..3).map(|_| {
+        h_flex()
+            .gap(px(3.))
+            .children((0..2).map(|_| div().size(px(2.)).rounded_full().bg(p.dim)))
+    }))
 }
 
 fn toggle(studio: &mut PrismantaStudio, idx: usize, cx: &mut Context<PrismantaStudio>) {
@@ -101,7 +110,18 @@ fn library(
                             let group = lut_group_name(entry.group, lang);
                             h_flex()
                                 .id((id, idx))
-                                .tooltip(move |window, cx| Tooltip::new(group).build(window, cx))
+                                .tooltip({
+                                    let tip = if rail {
+                                        format!(
+                                            "{} · {}",
+                                            entry.name,
+                                            t(lang, "拖动排序", "Drag to reorder")
+                                        )
+                                    } else {
+                                        group.to_string()
+                                    };
+                                    move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                                })
                                 .h_full()
                                 .min_w_0()
                                 .gap_2()
@@ -122,24 +142,44 @@ fn library(
                                     this.select_lut(idx, window, cx)
                                 }))
                                 .when(rail, |el| {
-                                    el.cursor_grab()
+                                    let scroll = this.enabled_scroll.0.borrow().base_handle.clone();
+                                    el.px_2()
+                                        .gap_2()
+                                        .cursor_grab()
+                                        .child(drag_grip(p))
                                         .on_drag(
                                             LutDrag {
                                                 from: idx,
                                                 name: entry.name.clone(),
                                             },
-                                            |drag, _, _, cx| cx.new(|_| drag.clone()),
-                                        )
-                                        .drag_over::<LutDrag>(move |style, _, _, _| {
-                                            style.bg(p.accent_soft).border_color(p.accent)
-                                        })
-                                        .on_drop(cx.listener(
-                                            move |this, drag: &LutDrag, window, cx| {
-                                                if this.state.move_quick_lut(drag.from, idx) {
-                                                    this.select_lut(idx, window, cx);
-                                                }
+                                            move |drag, _, window, cx| {
+                                                super::films::scroll_during_drag(
+                                                    scroll.clone(),
+                                                    window,
+                                                );
+                                                cx.new(|_| drag.clone())
                                             },
-                                        ))
+                                        )
+                                        .drag_over::<LutDrag>(move |style, drag, _, _| {
+                                            if drag.from == idx {
+                                                return style;
+                                            }
+                                            let mark = style
+                                                .border_0()
+                                                .border_color(p.accent)
+                                                .rounded_none();
+                                            if drag.from < idx {
+                                                mark.border_b_2()
+                                            } else {
+                                                mark.border_t_2()
+                                            }
+                                        })
+                                        .on_drop(cx.listener(move |this, drag: &LutDrag, _, cx| {
+                                            if this.state.move_quick_lut(drag.from, idx) {
+                                                this.queue_simulator_update(cx);
+                                                cx.notify();
+                                            }
+                                        }))
                                 })
                                 .child(
                                     div()
@@ -151,30 +191,37 @@ fn library(
                                         .text_color(p.fg)
                                         .child(entry.name.clone()),
                                 )
-                                .when(!rail, |el| {
-                                    el.child(
-                                        Button::new(("lut-enable", idx))
-                                            .ghost()
-                                            .xsmall()
-                                            .icon(
-                                                Icon::new(if enabled {
-                                                    IconName::CircleCheck
-                                                } else {
-                                                    IconName::Plus
-                                                })
-                                                .text_color(if enabled { p.accent } else { p.dim }),
-                                            )
-                                            .tooltip(if enabled {
-                                                t(lang, "移出快捷", "Unpin")
-                                            } else {
-                                                t(lang, "加入快捷", "Pin")
-                                            })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                cx.stop_propagation();
-                                                toggle(this, idx, cx);
-                                            })),
+                                .child(
+                                    Button::new((
+                                        if rail { "lut-unpin" } else { "lut-enable" },
+                                        idx,
+                                    ))
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(
+                                        Icon::new(if rail {
+                                            IconName::Close
+                                        } else if enabled {
+                                            IconName::CircleCheck
+                                        } else {
+                                            IconName::Plus
+                                        })
+                                        .text_color(
+                                            if enabled && !rail { p.accent } else { p.dim },
+                                        ),
                                     )
-                                })
+                                    .tooltip(if enabled {
+                                        t(lang, "移出快捷", "Unpin")
+                                    } else {
+                                        t(lang, "加入快捷", "Pin")
+                                    })
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            toggle(this, idx, cx);
+                                        },
+                                    )),
+                                )
                         }))
                 })
                 .collect::<Vec<_>>()
