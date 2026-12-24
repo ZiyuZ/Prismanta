@@ -636,6 +636,7 @@ impl SimulatorApp {
             "escape" | "backspace" => self.send_key(SimKey::Back, cx),
             "d" => self.send_key(SimKey::Disp, cx),
             "p" => self.send_key(SimKey::Play, cx),
+            "f1" => self.send_key(SimKey::Fn1, cx),
             "f2" => self.send_key(SimKey::Fn2, cx),
             "o" | "f4" => self.open_menu(cx),
             _ => {}
@@ -982,7 +983,7 @@ impl SimulatorApp {
         let actions = [
             ("key-disp", "DISP", "取景 · D", SimKey::Disp),
             ("key-back", "BACK", "返回 · Esc", SimKey::Back),
-            ("key-play", "PLAY", "收藏 LUT · P", SimKey::Play),
+            ("key-play", "PLAY", "重置微调 · P", SimKey::Play),
         ];
         let keys = div()
             .w_full()

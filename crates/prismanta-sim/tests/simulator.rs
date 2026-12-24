@@ -258,7 +258,8 @@ fn preview_and_reloads() {
     }
     assert!(standalone.is_lut_active());
     standalone.open_menu();
-    for key in [FrontNext, Manage, FrontNext, Set] {
+    // An empty quick list goes straight to Add with a short SET.
+    for key in [Up, Right, Down, Set, Fn2, Fn1, Down, Up, Set] {
         standalone.send_key(key);
     }
     standalone.render_rgba(0, &mut frame).unwrap();
@@ -293,7 +294,7 @@ fn preview_and_reloads() {
     standalone.send_key(Play);
     let saved = Layout::read(&dir).unwrap().unwrap();
     assert_eq!(saved.active, last_quick);
-    assert!(saved.quick[326].favorite);
+    assert!(!saved.quick[326].favorite);
     assert_eq!(
         library::load_resources(&dir)
             .unwrap()
@@ -306,20 +307,22 @@ fn preview_and_reloads() {
     standalone.send_key(RearNext);
     assert!(
         !standalone.is_lut_active(),
-        "the next row after the last LUT is No LUT"
+        "the next card after the last LUT is No LUT"
     );
     standalone.send_key(Set);
     assert!(!standalone.is_menu_open());
     assert_eq!(Layout::read(&dir).unwrap().unwrap().active, 0);
     standalone.open_menu();
-    standalone.send_key(RearNext);
-    standalone.send_key(Left);
-    standalone.send_key(Play);
+    // Only physical buttons: preview the first LUT, go to Tune, change strength.
+    for key in [Right, Up, Right, Down, Left] {
+        standalone.send_key(key);
+    }
     let adjusted = Layout::read(&dir).unwrap().unwrap();
     assert_eq!(adjusted.active, library::FIRST_QUICK);
     assert_eq!(adjusted.quick[0].params.strength, 95.);
-    standalone.send_key(Fn2);
-    standalone.send_key(Set);
+    for key in [Right, Up, Left, Down, Set] {
+        standalone.send_key(key);
+    }
     assert!(!standalone.is_menu_open());
     let confirmed = Layout::read(&dir).unwrap().unwrap();
     assert_eq!(confirmed.active, library::FIRST_QUICK);

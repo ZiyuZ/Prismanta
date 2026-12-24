@@ -147,7 +147,7 @@ static int test_effect_switch(prismanta_app_t *app) {
     if (!has_detail(82u, 499u, 65u, 75u) || !has_detail(56u, 582u, 118u, 22u) ||
         has_detail(160u, 480u, 16u, 16u)) return 22;
     prismanta_app_on_key(app, PRISMANTA_KEY_PLAY);
-    if (app->fav_mask != 0u) return 23;
+    if (app->lut_index || !app->menu_open) return 23;
     prismanta_app_on_key(app, PRISMANTA_KEY_SET);
     if (app->menu_open || app->lut_index != 0u) return 60;
     prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
@@ -182,19 +182,23 @@ static int test_effect_switch(prismanta_app_t *app) {
     prismanta_app_on_touch(app, 100, 484, PRISMANTA_TOUCH_DOWN);
     prismanta_app_on_touch(app, 100, 484, PRISMANTA_TOUCH_UP);
     if (app->lut_index != 1u || app->lut_cursor || app->film_cursor != 1u) return 16;
-    prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
+    prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
     if (app->film_cursor || app->lut_cursor != 1u || app->lut_index != 1u) return 63;
     prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_PREV);
     prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
     if (app->film_cursor != 1u || app->lut_cursor || app->lut_index != 1u) return 64;
     prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_NEXT);
-    prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
+    prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
+    if (app->lut_strength != 65u) return 65;
     prismanta_app_on_key(app, PRISMANTA_KEY_SET);
     if (app->menu_open || app->lut_index != 1u || app->lut_cursor != 1u) return 17;
     prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
     if (app->row_index != 1u) return 79;
     if (app->lut_index != 1u) return 18;
     prismanta_app_on_key(app, PRISMANTA_KEY_UP);
+    if (app->row_index || app->lut_index != 1u) return 66;
+    prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
+    prismanta_app_on_key(app, PRISMANTA_KEY_LEFT);
     if (app->lut_index || app->lut_cursor || app->row_index != 1u) return 19;
     prismanta_app_on_key(app, PRISMANTA_KEY_UP);
     if (app->row_index) return 61;

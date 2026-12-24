@@ -125,6 +125,13 @@ static void lib_confirm(prismanta_app_t *a) {
     pm_notify_hal_lut(a);
     (void)prismanta_library_save(a);
 }
+/* Hardware and touch arrows both jump to the first card of a page. */
+static void lib_page(prismanta_library_t *l, bool next) {
+    if (l->mode == PM_ACTIONS || l->visible <= 5u) return;
+    const unsigned pages = (l->visible + 4u) / 5u;
+    const unsigned page = l->cursor / 5u;
+    l->cursor = (uint16_t)(((page + (next ? 1u : pages - 1u)) % pages) * 5u);
+}
 static void lib_key(prismanta_app_t *a, prismanta_key_t key) {
     prismanta_library_t *l = pm_lib(a);
     const int groups = 8;
@@ -136,6 +143,10 @@ static void lib_key(prismanta_app_t *a, prismanta_key_t key) {
         return;
     case PRISMANTA_KEY_SET:
         lib_confirm(a);
+        return;
+    case PRISMANTA_KEY_FN1:
+    case PRISMANTA_KEY_FN2:
+        lib_page(l, key == PRISMANTA_KEY_FN2);
         return;
     case PRISMANTA_KEY_FRONT_PREV:
     case PRISMANTA_KEY_UP:
@@ -183,12 +194,7 @@ static void lib_touch(prismanta_app_t *a, int32_t x, int32_t y) {
     if (l->mode == PM_ACTIONS)
         l->cursor = (uint16_t)((x - CONTENT_X) / (CONTENT_W / 4));
     else if (x < CONTENT_X + 30 || x >= CONTENT_X + CONTENT_W - 30) {
-        if (l->visible) {
-            const unsigned pages = (l->visible + 4u) / 5u;
-            l->cursor =
-                (uint16_t)((((unsigned)l->cursor / 5u + (x < CONTENT_X + 30 ? pages - 1u : 1u)) % pages) *
-                           5u);
-        }
+        lib_page(l, x >= CONTENT_X + CONTENT_W - 30);
         return;
     } else {
         const int i = (x - CONTENT_X - 30) / ((CONTENT_W - 60) / 5);
@@ -230,8 +236,10 @@ static void lib_draw(const prismanta_app_t *a, const pm_theme_t *th, pm_layer_t 
                             160, 160, 170, 255);
         return;
     }
-    pm_icon_chevron_l(fb, CONTENT_X + 8, CONTENT_Y + 64, th->r, th->g, th->b, 255);
-    pm_icon_chevron_r(fb, CONTENT_X + CONTENT_W - 15, CONTENT_Y + 64, th->r, th->g, th->b, 255);
+    if (l->visible > 5u) {
+        pm_icon_chevron_l(fb, CONTENT_X + 8, CONTENT_Y + 64, th->r, th->g, th->b, 255);
+        pm_icon_chevron_r(fb, CONTENT_X + CONTENT_W - 15, CONTENT_Y + 64, th->r, th->g, th->b, 255);
+    }
     const int w = (CONTENT_W - 60) / 5;
     for (int i = 0; i < 5; ++i) {
         const uint16_t k = (uint16_t)(lib_page_start(l) + i);

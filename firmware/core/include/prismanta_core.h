@@ -102,16 +102,15 @@ typedef struct {
     };
     size_t lut_pack_len;
     uint32_t elapsed_ms;
-    uint32_t fav_mask;          /* Bit (idx - 1) set when film idx is starred */
 
     uint16_t lut_count;
     uint16_t lut_rec_size;
 
-    /* Selection & favorite state (compact bitmask for up to 32 films). */
+    /* Active resource and shelf positions. */
     uint16_t lut_index;         /* 0 = BYPASS, 1..lut_count = active pack record + 1 */
     uint16_t last_lut_index;    /* Last non-zero resource in the card layout */
     uint16_t film_cursor;       /* Film shelf selection: 0 = original, 1..lut_count = film */
-    uint16_t lut_cursor;        /* Quick list row, 0 = No LUT */
+    uint16_t lut_cursor;        /* Quick LUT card, 0 = No LUT */
 
     /* UI navigation state. */
     uint8_t menu_open;

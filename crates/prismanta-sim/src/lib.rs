@@ -96,6 +96,7 @@ pub enum SimKey {
     Disp = 6,
     Back = 7,
     Play = 8,
+    Fn1 = 9,
     Fn2 = 10,
     FrontPrev = 11,
     FrontNext = 12,

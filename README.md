@@ -1,8 +1,10 @@
 <div align="center">
 
-# Prismanta · Firmware for the LUMIX G100D
+# Prismanta · Film Simulation and LUT Firmware for the LUMIX G100D
 
-**Add 21 film simulations and custom LUTs to your G100D. Turn the dial to preview each look in live view.**
+**Change film with a turn of the dial.**
+
+Preview 21 film simulations and your own LUTs in the viewfinder.
 
 **English** · [简体中文](README.zh-CN.md) · [Downloads and release notes](https://github.com/ZiyuZ/Prismanta/releases)
 
@@ -14,7 +16,9 @@
 
 ## Choose a look on the camera
 
-Press your shortcut to open the menu. Turn the front dial to switch between film, LUTs, tuning and settings. Turn the rear dial to preview a look and press MENU/SET to confirm. Select **No Film Simulation** or **No LUT** to turn the effect off.
+Press your shortcut to open the menu. Turn the front dial to switch between film, LUTs, tuning and settings. Use the rear dial or left and right buttons to preview a look, then press MENU/SET to confirm. Select **No Film Simulation** or **No LUT** to turn the effect off.
+
+On the LUT tab, hold MENU/SET to add, move, reset or remove a quick LUT. If the list is empty, press MENU/SET once to add one. In the LUT library, use up and down to switch categories and Fn1 / Fn2 to turn pages.
 
 - **Film simulations** — All 21 stocks are available, including Classic Neg, Portra 400 and Acros 100. Put your favorites first.
 - **Custom LUTs** — Import your own `.cube` files and keep them on the SD card. Use one film or LUT at a time.
