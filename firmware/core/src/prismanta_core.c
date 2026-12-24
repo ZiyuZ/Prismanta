@@ -939,7 +939,7 @@ static void pm_notify_hal_lut(const prismanta_app_t *app) {
 /* A card has disjoint slot ranges. A standalone NLUT pack can be browsed
  * from either tab, so only the active category owns a nonzero cursor. */
 static bool pm_quick_active(const prismanta_app_t *app) {
-    return pm_lib(app) ? app->lut_index > PM_FILM_SLOTS : app->lut_cursor != 0u;
+    return pm_lib(app) ? app->lut_index > pm_lib(app)->films : app->lut_cursor != 0u;
 }
 
 static bool pm_browsing_quick(const prismanta_app_t *app) {
@@ -1004,6 +1004,7 @@ static void pm_card_title(pm_layer_t *fb, int32_t x, int32_t y, int32_t w, const
     /* The full name stays in the header and identifies the sprite. */
     const bool kodachrome = film && pm_strlen(name) == sizeof("Kodak Kodachrome 64") - 1u &&
                             pm_str_contains_ci(name, "Kodak Kodachrome 64");
+    if (film && pm_str_contains_ci(name, "GR Hi-Contrast B&W")) name = "GR HC B&W";
     if (kodachrome) name += sizeof("Kodak ") - 1u;
     char title[32];
     pm_str_copy(title, sizeof(title), name);
@@ -1331,7 +1332,7 @@ static void pm_draw_top_bar(const prismanta_app_t *app, pm_layer_t *fb) {
     pm_fill_rect(fb, 0, TOPBAR_H - 1, (int32_t)fb->width, 1, 255u, 255u, 255u, app->peek_mode ? 16u : 20u);
     if (!app->home && app->tab_index == PRISMANTA_TAB_PREFS && !app->peek_mode) {
         /* Studio reads this same NUL-terminated label from the loader. */
-        pm_heading(fb, 20, TOPBAR_H / 2, "Prismanta v" PRISMANTA_FIRMWARE_VERSION "\0PRISM:PMS2", 1,
+        pm_heading(fb, 20, TOPBAR_H / 2, "Prismanta v" PRISMANTA_FIRMWARE_VERSION "\0PRISM:PMS2F", 1,
                      COL_TEXT_R, COL_TEXT_G, COL_TEXT_B, 255u);
     } else {
         pm_draw_active_film(app, fb, th);
@@ -2127,7 +2128,7 @@ static void pm_tune(prismanta_app_t *a) {
 static void pm_finish_pins(prismanta_app_t *a, bool apply) {
     prismanta_library_t *l = pm_lib(a);
     if (!l) return;
-    for (uint16_t i = PM_FILM_SLOTS + 1u; i <= a->lut_count; ++i) {
+    for (uint16_t i = (uint16_t)(l->films + 1u); i <= a->lut_count; ++i) {
         uint8_t *s = lib_row(l, i);
         if (s[9] & PM_TOGGLE) {
             s[9] &= (uint8_t)~PM_TOGGLE;
@@ -2250,7 +2251,7 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
     } else if (pm_picker(a) && (key == PRISMANTA_KEY_FN2 || key == PRISMANTA_KEY_FN3)) {
         pm_page(a, key == PRISMANTA_KEY_FN3);
     } else if (key == PRISMANTA_KEY_MANAGE && pm_lib(a) && a->tab_index == PRISMANTA_TAB_LUTS &&
-               pm_lib(a)->cursor && a->lut_index > PM_FILM_SLOTS) {
+               pm_lib(a)->cursor && a->lut_index > pm_lib(a)->films) {
         lib_row(pm_lib(a), a->lut_index)[9] ^= PM_TOGGLE;
     } else if (key == PRISMANTA_KEY_PLAY && a->tab_index == PRISMANTA_TAB_TUNE) {
         a->lut_strength = 100u;

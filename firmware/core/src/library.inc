@@ -53,12 +53,14 @@ static uint32_t lib_valid(const uint8_t *p, int len, unsigned file) {
     if (lib_u32(p) != 0x32534D50u) return 0u;
     const uint32_t rev = lib_u32(p + 4);
     const uint32_t q = pm_read_le16(p + 12);
-    if ((rev & 1u) != file || q > PM_LIB_ITEMS || (uint32_t)len != 24u + (q + PM_FILM_SLOTS) * 12u)
+    /* The header counts LUTs only. All preceding rows are film slots. */
+    const uint32_t rows = ((uint32_t)len - 24u) / 12u;
+    if ((rev & 1u) != file || rows > PM_LIB_ITEMS || q >= rows || (uint32_t)len != 24u + rows * 12u)
         return 0u;
     if (lib_u32(p + 8) != (rev ^ lib_sum(p + 12, (size_t)len - 12u)))
         return 0u;
     /* Validate both candidates before picking the newer revision. */
-    for (unsigned i = 0; i < PM_FILM_SLOTS; ++i) {
+    for (unsigned i = 0; i < rows - q; ++i) {
         const uint8_t *row = p + 24u + i * 12u;
         const uint32_t id = lib_u32(row);
         if (!id || (row[9] & PM_UNLISTED)) return 0u;
@@ -86,7 +88,7 @@ static int lib_fetch(prismanta_library_t *l, uint16_t pos, int select) {
     uint8_t *p = l->scratch;
     if (l->read(path, p, PM_RESOURCE_BYTES) != (int)PM_RESOURCE_BYTES || lib_u32(p) != 0x54554C4Eu ||
         pm_read_le16(p + 4) != 1u || pm_read_le16(p + 6) != PRISMANTA_NLUT_REC_SIZE ||
-        (lib_sum(p, PM_RESOURCE_BYTES) ^ (pos <= PM_FILM_SLOTS ? 0x80000000u : 0u)) != id)
+        (lib_sum(p, PM_RESOURCE_BYTES) ^ (pos <= l->films ? 0x80000000u : 0u)) != id)
         return 0;
     do {
         l->hand = (uint8_t)((l->hand + 1u) % PM_CACHE_SIZE);
@@ -129,8 +131,8 @@ static int lib_select(prismanta_app_t *a, uint16_t pos) {
         a->grain_level = s[8];
         /* Last confirmed selection stays pinned until SET or half shutter. */
     }
-    a->lut_cursor = pos > PM_FILM_SLOTS ? (uint16_t)(pos - PM_FILM_SLOTS) : 0u;
-    a->film_cursor = pos <= PM_FILM_SLOTS ? pos : 0u;
+    a->lut_cursor = pos > l->films ? (uint16_t)(pos - l->films) : 0u;
+    a->film_cursor = pos <= l->films ? pos : 0u;
     a->lut_index = pos;
     l->prefetch = 0u;
     if (l->error == 1u)
@@ -167,14 +169,16 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     if (v1 > v0)
         lib_copy(l->layout, l->scratch, (size_t)n1);
     const uint8_t *p = l->layout;
-    uint16_t total = (uint16_t)(PM_FILM_SLOTS + pm_read_le16(p + 12));
+    uint16_t total = (uint16_t)(((v1 > v0 ? n1 : n0) - 24) / 12);
+    if (total > l->items) return -4;
+    l->films = (uint16_t)(total - pm_read_le16(p + 12));
     /* Build the in-memory catalog once. The index remains resident, tables
      * are still loaded on demand. Row bytes 10..11 are RAM-only metadata. */
     for (uint16_t i = 0; i < l->items; ++i) l->scratch[i] = 0u;
     for (uint16_t i = 1; i <= total; ++i) {
         const uint8_t *s = lib_row(l, i);
         const uint8_t *r = lib_find(l, lib_u32(s));
-        if (!r || (r[4] != 0u) != (i <= PM_FILM_SLOTS) || s[4] > 100u || (int8_t)s[5] < -12 ||
+        if (!r || (r[4] != 0u) != (i <= l->films) || s[4] > 100u || (int8_t)s[5] < -12 ||
             (int8_t)s[5] > 12 || (int8_t)s[6] < -12 || (int8_t)s[6] > 12 || (int8_t)s[7] < -20 ||
             (int8_t)s[7] > 20 || s[8] >= PRISMANTA_GRAIN_COUNT)
             return -4;
@@ -188,7 +192,7 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     for (uint16_t i = 0; i < l->items; ++i) {
         const uint8_t *r = lib_item(l, i);
         if (r[4] || l->scratch[i]) continue;
-        if (total >= PM_FILM_SLOTS + PM_LIB_ITEMS) return -4;
+        if (total >= PM_LIB_ITEMS) return -4;
         uint8_t *row = lib_row(l, ++total);
         lib_copy(row, r, 4u);
         row[4] = 100u;
@@ -223,7 +227,7 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     const uint16_t pos = pm_read_le16(p + 14);
     if (!a->auto_apply || pos > total || !lib_select(a, pos))
         (void)lib_select(a, 0u);
-    if (a->lut_index > PM_FILM_SLOTS && (lib_row(l, pos)[9] & PM_UNLISTED))
+    if (a->lut_index > l->films && (lib_row(l, pos)[9] & PM_UNLISTED))
         l->groups[1] = 1u;
     a->previous = a->lut_index;
     return 0;
@@ -252,7 +256,7 @@ int prismanta_library_save(prismanta_app_t *a) {
         if (i == a->lut_index) lib_put(out + 14, count, 2u);
         if (i == a->last_lut_index) lib_put(out + 16, count, 2u);
     }
-    lib_put(out + 12, count - PM_FILM_SLOTS, 2u);
+    lib_put(out + 12, count - l->films, 2u);
     out[18] = a->trigger_mode;
     out[19] = (uint8_t)(a->auto_apply | (a->half_shutter_exit << 1));
     out[20] = a->accent_mode;

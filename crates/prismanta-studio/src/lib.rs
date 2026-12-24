@@ -153,7 +153,7 @@ mod tests {
                     film.id
                 );
             }
-            assert_eq!(images.len(), 21);
+            assert_eq!(images.len(), prismanta_lut::library::SLOT_COUNT);
         }
     }
 

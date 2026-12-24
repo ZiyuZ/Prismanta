@@ -8,11 +8,12 @@ use std::{
     path::Path,
 };
 
-pub const SLOT_COUNT: usize = 21;
+pub const SLOT_COUNT: usize =
+    u16::from_le_bytes([crate::BUILTIN_FILMS_NLUT[4], crate::BUILTIN_FILMS_NLUT[5]]) as usize;
 pub const FIRST_QUICK: u16 = SLOT_COUNT as u16 + 1;
 // Preserve the familiar opening four, followed by the rest of the catalog.
 pub const FILM_ORDER: [usize; SLOT_COUNT] = [
-    0, 2, 13, 18, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20,
+    0, 2, 13, 18, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 23,
 ];
 pub const MAX_ITEMS: usize = 4096;
 pub const DIRECTORY: &str = "PRISM";
@@ -128,6 +129,9 @@ fn builtin_films() -> impl Iterator<Item = Resource> {
         (4, 1),
         (4, 3),
         (4, 2),
+        (2, 0), // GR Positive
+        (1, 0), // GR Negative
+        (4, 0), // GR Hi-Contrast B&W
     ];
     NlutPack::builtin_films()
         .records
@@ -163,7 +167,7 @@ pub struct Slot {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub revision: u32,
-    pub films: [Slot; SLOT_COUNT],
+    pub films: Vec<Slot>,
     pub quick: Vec<Slot>,
     pub active: u16,
     pub last: u16,
@@ -177,7 +181,7 @@ impl Default for Layout {
     fn default() -> Self {
         Self {
             revision: 0,
-            films: [Slot::default(); SLOT_COUNT],
+            films: vec![Slot::default(); SLOT_COUNT],
             quick: vec![],
             active: 0,
             last: 0,
@@ -219,9 +223,49 @@ impl Layout {
     }
 
     fn valid_film_order(&self) -> bool {
-        self.films.iter().enumerate().all(|(i, slot)| {
-            slot.id != 0 && !slot.unlisted && !self.films[..i].iter().any(|s| s.id == slot.id)
-        })
+        let mut seen = std::collections::HashSet::new();
+        !self.films.is_empty()
+            && self
+                .films
+                .iter()
+                .all(|slot| slot.id != 0 && !slot.unlisted && seen.insert(slot.id))
+    }
+
+    /// Append only missing stocks. LUT positions follow the film rows on disk.
+    pub fn extend_films(&mut self, catalog: &[Resource]) -> io::Result<()> {
+        let previous = self.films.len();
+        let stocks = catalog
+            .get(..SLOT_COUNT)
+            .ok_or_else(|| invalid("胶片资源不完整"))?;
+        if !self.valid_film_order()
+            || stocks.iter().any(|r| !r.film)
+            || self
+                .films
+                .iter()
+                .any(|slot| !stocks.iter().any(|stock| stock.id == slot.id))
+            || self.quick.len() + SLOT_COUNT > MAX_ITEMS
+        {
+            return Err(invalid("胶片槽位与资源库不匹配"));
+        }
+        if previous == SLOT_COUNT {
+            return Ok(());
+        }
+        for index in FILM_ORDER {
+            let stock = &stocks[index];
+            if !self.films.iter().any(|slot| slot.id == stock.id) {
+                self.films.push(stock.slot());
+            }
+        }
+        for cursor in [&mut self.active, &mut self.last] {
+            if usize::from(*cursor) > previous {
+                *cursor = if usize::from(*cursor) <= previous + self.quick.len() {
+                    *cursor + (SLOT_COUNT - previous) as u16
+                } else {
+                    0
+                };
+            }
+        }
+        Ok(())
     }
 
     fn encode(&self, revision: u32) -> Vec<u8> {
@@ -260,15 +304,19 @@ impl Layout {
         let revision = word(&data[4..]);
         let short = |n| u16::from_le_bytes([data[n], data[n + 1]]);
         let count = short(12) as usize;
+        // PMS2 stores the LUT count. The preceding rows are all film slots.
+        let rows = (data.len() - HEADER) / ROW;
         if revision == 0
-            || count > MAX_ITEMS
-            || data.len() != HEADER + (SLOT_COUNT + count) * ROW
+            || rows > MAX_ITEMS
+            || count >= rows
+            || data.len() != HEADER + rows * ROW
             || word(&data[8..]) != checksum(&data[12..]) ^ revision
         {
             return None;
         }
         let mut out = Self {
             revision,
+            films: Vec::with_capacity(rows - count),
             active: short(14),
             last: short(16),
             trigger: data[18],
@@ -291,8 +339,8 @@ impl Layout {
                 unlisted: b[9] & 4 != 0,
                 modified: b[9] & 2 != 0,
             };
-            if i < SLOT_COUNT {
-                out.films[i] = s;
+            if i < rows - count {
+                out.films.push(s);
             } else {
                 out.quick.push(s);
             }
@@ -308,7 +356,7 @@ impl Layout {
                 continue;
             }
             present = true;
-            let data = match read(&path, HEADER + (SLOT_COUNT + MAX_ITEMS) * ROW) {
+            let data = match read(&path, HEADER + MAX_ITEMS * ROW) {
                 Ok(b) => b,
                 Err(e) if e.kind() == ErrorKind::InvalidData => continue,
                 Err(e) => return Err(e),
@@ -492,7 +540,7 @@ fn save_checked(
     if !root.is_dir()
         || items.is_empty()
         || items.len() > MAX_ITEMS
-        || layout.quick.len() > MAX_ITEMS
+        || layout.films.len() + layout.quick.len() > MAX_ITEMS
     {
         return Err(invalid("无效的资源库大小或卡目录"));
     }
@@ -516,11 +564,11 @@ fn save_checked(
             return Err(invalid("资源 ID 重复"));
         }
     }
-    if !layout.valid_film_order() {
+    if !layout.valid_film_order() || layout.films.len() != items.iter().filter(|r| r.film).count() {
         return Err(invalid("胶片列表必须包含全部胶片且不能重复"));
     }
     for (i, s) in layout.films.iter().chain(&layout.quick).enumerate() {
-        if ids.get(&s.id) != Some(&(i < SLOT_COUNT)) {
+        if ids.get(&s.id) != Some(&(i < layout.films.len())) {
             return Err(invalid("槽位引用的资源不存在"));
         }
     }
@@ -592,10 +640,10 @@ fn verify_files(
 
 /// An isolated virtual SD card for Studio's live preview.
 pub fn preview_card(items: &[Resource], layout: &Layout) -> io::Result<HashMap<String, Vec<u8>>> {
-    if items.len() > MAX_ITEMS || layout.quick.len() > MAX_ITEMS {
+    if items.len() > MAX_ITEMS || layout.films.len() + layout.quick.len() > MAX_ITEMS {
         return Err(invalid("资源库已满"));
     }
-    if !layout.valid_film_order() {
+    if !layout.valid_film_order() || layout.films.len() != items.iter().filter(|r| r.film).count() {
         return Err(invalid("胶片列表必须包含全部胶片且不能重复"));
     }
     let mut files = HashMap::new();
@@ -636,6 +684,53 @@ fn encode_resources(
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn gr_films_append_without_changing_the_selected_lut_or_film_tuning() {
+        let items = builtin_resources();
+        let mut layout = Layout::initial(&items);
+        let count = layout.films.len() - 3;
+        layout.films.truncate(count);
+        layout.films.swap(0, 4);
+        layout.films[0].params.contrast = -8.;
+        layout.last = 1;
+        layout.active = count as u16 + 2;
+        let mut next = Layout::parse(&layout.encode(1)).unwrap();
+        next.extend_films(&items).unwrap();
+        assert_eq!(&next.films[..count], layout.films);
+        assert_eq!(next.quick, layout.quick);
+        assert_eq!(next.last, 1);
+        assert_eq!(next.active, FIRST_QUICK + 1);
+        assert_eq!(next.films.len(), SLOT_COUNT);
+        assert_eq!(Layout::parse(&next.encode(1)), Some(next));
+    }
+
+    #[test]
+    fn gr_films_use_separate_categories_and_a_neutral_high_contrast_curve() {
+        let items = builtin_resources();
+        let find = |name: &str| {
+            items
+                .iter()
+                .find(|r| r.film && r.record.name == name)
+                .unwrap()
+        };
+        let positive = find("GR Positive");
+        let negative = find("GR Negative");
+        let mono = find("GR Hi-Contrast B&W");
+        assert_eq!(
+            (positive.category, negative.category, mono.category),
+            (2, 1, 4)
+        );
+        let sample = [188, 92, 48];
+        assert_ne!(
+            positive.record.sample_rgb(sample),
+            negative.record.sample_rgb(sample)
+        );
+        let gray = mono.record.sample_rgb(sample);
+        assert_eq!(gray, [gray[0]; 3]);
+        assert!(mono.record.sample_rgb([64; 3])[0] < 40.);
+        assert!(mono.record.sample_rgb([192; 3])[0] > 215.);
+    }
 
     #[test]
     fn film_order_requires_the_whole_catalog_once() {

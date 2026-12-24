@@ -272,7 +272,7 @@ struct FilmMeta {
     grain: GrainLevel,
 }
 
-const BUILTIN_FILM_META: [FilmMeta; 21] = [
+const BUILTIN_FILM_META: [FilmMeta; library::SLOT_COUNT] = [
     FilmMeta {
         id: "classic-neg",
         brand: "FUJIFILM",
@@ -482,6 +482,36 @@ const BUILTIN_FILM_META: [FilmMeta; 21] = [
         desc_en: "Monochrome · soft contrast",
         category: FilmCategory::Monochrome,
         grain: GrainLevel::Standard,
+    },
+    FilmMeta {
+        id: "gr-positive",
+        brand: "RICOH",
+        name: "GR Positive",
+        iso: "",
+        desc_zh: "GR 正片 · 色彩饱和度较高",
+        desc_en: "GR positive film · higher saturation",
+        category: FilmCategory::Slide,
+        grain: GrainLevel::Off,
+    },
+    FilmMeta {
+        id: "gr-negative",
+        brand: "RICOH",
+        name: "GR Negative",
+        iso: "",
+        desc_zh: "GR 负片 · 柔和反差",
+        desc_en: "GR negative film · soft contrast",
+        category: FilmCategory::Negative,
+        grain: GrainLevel::Off,
+    },
+    FilmMeta {
+        id: "gr-hi-contrast-bw",
+        brand: "RICOH",
+        name: "GR Hi-Contrast B&W",
+        iso: "",
+        desc_zh: "GR 黑白 · 高反差",
+        desc_en: "GR monochrome · high contrast",
+        category: FilmCategory::Monochrome,
+        grain: GrainLevel::Off,
     },
 ];
 
@@ -695,7 +725,7 @@ impl StudioState {
     }
 
     pub fn restore_slots(&mut self, saved: &[SavedSlot]) {
-        if saved.len() != self.slots.len() {
+        if saved.is_empty() || saved.len() > self.slots.len() {
             return;
         }
         // Apply the order atomically. Every film must appear exactly once.
@@ -720,6 +750,15 @@ impl StudioState {
                 },
                 modified: entry.modified,
             });
+        }
+        // Newly shipped presets follow the user's saved order.
+        for slot in &self.slots {
+            if !seen.contains(&slot.preset_index) {
+                slots.push(CameraSlot {
+                    number: slots.len() + 1,
+                    ..slot.clone()
+                });
+            }
         }
         self.slots = slots;
     }
@@ -942,6 +981,8 @@ impl StudioState {
                 "槽位与卡上资源库不匹配",
             ));
         }
+        let mut layout = layout.clone();
+        layout.extend_films(&builtins)?;
         for (slot, s) in self.slots.iter_mut().zip(&layout.films) {
             slot.preset_index = films[&s.id];
             slot.params = s.params;
@@ -985,7 +1026,7 @@ impl StudioState {
         self.prefs.fn_shortcut = trigger;
         self.prefs.auto_apply_last = layout.auto_apply;
         self.prefs.half_shutter_exit = layout.half_exit;
-        self.accept_sync(root, layout.clone(), version);
+        self.accept_sync(root, layout, version);
         self.slots_dirty = false;
         self.luts_dirty = false;
         Ok(true)
@@ -1154,7 +1195,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn full_shelf_ignores_incomplete_desktop_order() {
+    fn full_shelf_extends_saved_order_and_ignores_duplicates() {
         let mut state = StudioState::new();
         let (_, layout) = state.card_contents();
         let defaults = Layout::initial(&library::builtin_resources());
@@ -1172,11 +1213,14 @@ mod tests {
                 modified: true,
             })
             .collect();
-        state.restore_slots(&order[..12]);
-        assert_eq!(state.card_contents().1.films, defaults.films);
+        state.restore_slots(&order[..order.len() - 3]);
+        assert_eq!(state.slots.len(), library::SLOT_COUNT);
+        assert_eq!(state.slots[0].params.contrast, -6.);
+        assert_eq!(state.slots.last().unwrap().params.contrast, 0.);
+        let restored = state.card_contents().1.films;
         order[0] = order[1].clone();
         state.restore_slots(&order);
-        assert_eq!(state.card_contents().1.films, defaults.films);
+        assert_eq!(state.card_contents().1.films, restored);
         order[0].film_id = state.film_presets[0].id.to_string();
         state.restore_slots(&order);
         assert_eq!(state.slots[0].params.contrast, -6.);
@@ -1196,7 +1240,7 @@ mod tests {
         state.luts_dirty = true;
         let mut plan = state.prepare_usb(&root, None)?.ok().unwrap();
         assert_eq!(plan.layout.trigger, FnShortcut::default().wire_id());
-        Arc::make_mut(&mut plan.items).truncate(21);
+        Arc::make_mut(&mut plan.items).truncate(library::SLOT_COUNT);
         plan.layout.quick.clear();
         let mut plan = Arc::new(plan);
         let old_confirmation = plan.clone();
@@ -1213,7 +1257,7 @@ mod tests {
             FnShortcut::default().wire_id()
         );
         let src = root.join("source.bin");
-        fs::write(&src, b"G100test\0PRISM:PMS2\0")?;
+        fs::write(&src, b"G100test\0PRISM:PMS2F\0")?;
         let job = FirmwareWrite {
             image: Arc::new(LoaderImage::read(&src)?),
             cfg: state.camera_cfg().to_cfg_text(),
@@ -1223,10 +1267,10 @@ mod tests {
         plan.commit_reporting(&root, Some(job), || Ok(()), |p| progress.push(p))?
             .firmware?;
         use library::LibraryProgress::{Verifying, Writing};
-        let expected = (1..=21)
+        let expected = (1..=library::SLOT_COUNT)
             .map(Writing)
-            .chain((0..=21).map(Verifying))
-            .map(|p| WriteProgress::Library(p, 21))
+            .chain((0..=library::SLOT_COUNT).map(Verifying))
+            .map(|p| WriteProgress::Library(p, library::SLOT_COUNT))
             .chain([WriteProgress::Firmware]);
         assert_eq!(progress, expected.collect::<Vec<_>>());
         let text = fs::read_to_string(&cfg)?;
@@ -1259,11 +1303,11 @@ mod tests {
             .with_file_name(format!("studio-install-{}", std::process::id()));
         fs::create_dir(&root)?;
         let src = root.join("source.bin");
-        fs::write(&src, b"G100test\0PRISM:PMS2\0")?;
+        fs::write(&src, b"G100test\0PRISM:PMS2F\0")?;
         let image = Arc::new(LoaderImage::read(&src)?);
         let mut state = StudioState::new();
         let mut plan = state.prepare_usb(&root, None)?.ok().unwrap();
-        Arc::make_mut(&mut plan.items).truncate(21);
+        Arc::make_mut(&mut plan.items).truncate(library::SLOT_COUNT);
         plan.layout.quick.clear();
         let loader = root.join(LOADER_FILENAME);
         let cfg = root.join(CFG_FILENAME);
@@ -1287,7 +1331,7 @@ mod tests {
         plan.layout = saved.layout;
         let saved = plan.commit(&root, install(), || Ok(()))?;
         saved.firmware?;
-        assert_eq!(fs::read(loader)?, b"G100test\0PRISM:PMS2\0");
+        assert_eq!(fs::read(loader)?, b"G100test\0PRISM:PMS2F\0");
         assert_eq!(fs::read(cfg)?, b"lang=0\n");
         assert_eq!(CardVersion::read(&root)?, saved.version);
         fs::remove_dir_all(root)
@@ -1303,7 +1347,7 @@ mod tests {
         let fresh = desktop.prepare_usb(&root, None).unwrap().ok().unwrap();
         assert!(!root.join("PRISM").exists());
         assert_eq!(fresh.layout.revision, 0);
-        let items = &fresh.items[..21];
+        let items = &fresh.items[..library::SLOT_COUNT];
         let mut camera = fresh.layout;
         camera.quick.clear();
         camera.revision = library::save(&root, items, &camera).unwrap();
@@ -1342,7 +1386,10 @@ mod tests {
             .with_file_name(format!("card-roundtrip-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         let mut state = StudioState::new();
-        assert_eq!(state.save_card(&root).unwrap(), 347);
+        assert_eq!(
+            state.save_card(&root).unwrap(),
+            library::builtin_resources().len()
+        );
         let mut l = Layout::read(&root).unwrap().unwrap();
         let items = library::load_resources(&root).unwrap();
         l.films.swap(11, 0);

@@ -3,6 +3,41 @@ use prismanta_sim::{SimEngine, SimKey::*};
 
 #[test]
 #[ignore = "requires PRISMANTA_TEST_DLL"]
+fn gr_films_are_reachable_by_dial_in_their_categories() {
+    let dll = std::path::PathBuf::from(std::env::var_os("PRISMANTA_TEST_DLL").unwrap());
+    let mut camera = SimEngine::load(&dll, None).unwrap();
+    let items = library::builtin_resources();
+    for (group, name) in [
+        (1, "GR Negative"),
+        (2, "GR Positive"),
+        (4, "GR Hi-Contrast B&W"),
+    ] {
+        let stock = items
+            .iter()
+            .find(|r| r.film && r.record.name == name)
+            .unwrap();
+        let layout = Layout {
+            films: vec![stock.slot()],
+            ..Layout::default()
+        };
+        camera
+            .mount_preview(library::preview_card(std::slice::from_ref(stock), &layout).unwrap())
+            .unwrap();
+        camera.send_key(Set);
+        for _ in 0..group {
+            assert!(!camera.is_lut_active());
+            camera.send_key(FrontNext);
+        }
+        assert!(camera.is_lut_active(), "{name}");
+        camera.send_key(RearNext);
+        assert!(!camera.is_lut_active());
+        camera.send_key(RearPrev);
+        assert!(camera.is_lut_active());
+    }
+}
+
+#[test]
+#[ignore = "requires PRISMANTA_TEST_DLL"]
 fn shoot_resume_and_cancel_without_touch() {
     let dll = std::path::PathBuf::from(std::env::var_os("PRISMANTA_TEST_DLL").unwrap());
     let mut camera = SimEngine::load(&dll, None).unwrap();

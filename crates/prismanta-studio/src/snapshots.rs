@@ -54,6 +54,11 @@ fn options() -> Option<Options> {
     if matches!(page.as_str(), "films-tune" | "films" | "all") {
         pages.push(("films-tune", StudioScreen::Films));
     }
+    if page == "gr" {
+        for id in ["gr-positive", "gr-negative", "gr-hi-contrast-bw"] {
+            pages.push((id, StudioScreen::Films));
+        }
+    }
     if matches!(page.as_str(), "grain" | "all") {
         pages.extend([
             ("film-grain", StudioScreen::Films),
@@ -132,7 +137,7 @@ fn options() -> Option<Options> {
 pub fn run() {
     let Some(options) = options() else {
         eprintln!(
-            "Usage: just snap [all|welcome|home|films|luts|grain|apply|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
+            "Usage: just snap [all|welcome|home|films|gr|luts|grain|apply|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
         );
         std::process::exit(2);
     };
@@ -296,7 +301,7 @@ pub fn run() {
                             "wizard-writing" => {
                                 StoragePhase::PreviewWrite(crate::state::WriteProgress::Library(
                                     prismanta_lut::library::LibraryProgress::Verifying(134),
-                                    347,
+                                    studio.state.slots.len() + studio.state.luts.len(),
                                 ))
                             }
                             "wizard-restart" => StoragePhase::Restart,
@@ -345,6 +350,20 @@ pub fn run() {
                         cx.notify();
                     });
                     handle.update(cx, |_, window, cx| {
+                        if name.starts_with("gr-") {
+                            view.update(cx, |studio, cx| {
+                                let state = &studio.state;
+                                let index = state
+                                    .slots
+                                    .iter()
+                                    .position(|slot| {
+                                        state.film_presets[slot.preset_index].id == name
+                                    })
+                                    .expect("GR film preset");
+                                studio.select_slot(index, window, cx);
+                                studio.slot_scroll.scroll_to_item(index);
+                            });
+                        }
                         window.refresh();
                         window.draw(cx).clear(cx);
                     })?;

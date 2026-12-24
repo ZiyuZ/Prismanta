@@ -64,7 +64,7 @@ fn card_presence_does_not_imply_a_newer_version() {
 fn package_roundtrip_rejects_wrong_target_version_and_corruption() -> Result<()> {
     let work = tempfile::tempdir()?;
     let dir = work.path();
-    let loader = b"G100testPrismanta v0.1.6\0PRISM:PMS2\0";
+    let loader = b"G100testPrismanta v0.1.6\0PRISM:PMS2F\0";
     for name in archive::FILES {
         fs::write(dir.join(name), b"MZtest")?
     }

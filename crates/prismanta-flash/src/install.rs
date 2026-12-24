@@ -156,7 +156,7 @@ impl LoaderImage {
 
     /// Verify the actual resource format marker independently of release metadata.
     pub fn supports_pms2(&self) -> bool {
-        const MARKER: &[u8] = b"\0PRISM:PMS2\0";
+        const MARKER: &[u8] = b"\0PRISM:PMS2F\0";
         self.bytes.windows(MARKER.len()).any(|w| w == MARKER)
     }
 

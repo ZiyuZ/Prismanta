@@ -261,6 +261,16 @@ static const filmspec filmdb[] = {
      "HP5 PLUS",
      "400",
      ""},
+    /* Prismanta GR profiles. Use the model mark in place of a film speed. */
+    {"GR Positive", "GR Positive", "POS", 0, 0, LS_CAP, 0,
+     {{R_GRAY, 24}, {R_RED, 152}, {R_GRAY, 245}, {R_GRAY, 240}, {R_GRAY, 245}},
+     "RICOH", "POSITIVE", "GR", ""},
+    {"GR Negative", "GR Negative", "NEG", 0, 0, LS_CAP, 0,
+     {{R_GRAY, 226}, {R_GREEN, 86}, {R_GRAY, 245}, {R_GRAY, 28}, {R_GREEN, 72}},
+     "RICOH", "NEGATIVE", "GR", ""},
+    {"GR Hi-Contrast B&W", "GR Hi-Contrast", "B&W", 0, 0, LS_STRIPES, 0,
+     {{R_GRAY, 18}, {R_GRAY, 18}, {R_GRAY, 230}, {R_GRAY, 242}, {R_GRAY, 248}},
+     "RICOH", "HI-CON", "GR", "B&W"},
 };
 static const filmspec SPEC_CARD = {
     "",         "LUT",   "C-41", 400,

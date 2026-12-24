@@ -7,7 +7,7 @@ Platform adaptation layer for Panasonic DC-G100D (MC3231, fw V1.5) implementing 
 - `g100d_hal.h` / `g100d_hal.c` — Target HAL adapter static library (`prismanta_g100d`):
   - `g100d_lut3d_pack()` — Pure-integer `9×9×9` YCbCr6 (`2,187 B`) to ISP hardware node (`1,458 × u16` / `2,916 B`) packer across the 8 parity sub-lattices and 8 core/face/edge/corner groups.
   - `g100d_translate_keys()` maps the known directional and button masks. Half-shutter identification remains provisional.
-  - `PRISM/INDEX.PMI` holds the catalog. The runtime reads individual `PRISM/<ID>.LUT` files on demand and caches up to five tables. `PRISM/USER0.DAT` and `USER1.DAT` alternate when saving the 21 film slots, quick LUTs, tuning and camera preferences. The latest valid revision takes precedence over `PRISM.CFG`. The layout format is PMS2.
+  - `PRISM/INDEX.PMI` holds the catalog. The runtime reads individual `PRISM/<ID>.LUT` files on demand and caches up to five tables. `PRISM/USER0.DAT` and `USER1.DAT` alternate when saving the film slots, quick LUTs, tuning and camera preferences. The latest valid revision takes precedence over `PRISM.CFG`. The PMS2 film count is the total row count minus the stored LUT count. The loader marker `PRISM:PMS2F` indicates support for variable film counts.
   - `g100d_verify_original_words()` — Pre-patch live RAM instruction word verifier required before installing any hook.
   - `g100d_target_hal()` — Static `prismanta_hal_t` table ready to bind to `prismanta_app_init()` (zero `.bss`/`.data` footprint).
 

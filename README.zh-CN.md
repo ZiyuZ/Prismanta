@@ -2,7 +2,7 @@
 
 # Prismanta · LUMIX G100D 胶片模拟与 LUT 固件
 
-Prismanta 是 Panasonic LUMIX G100D 的第三方固件，提供 21 款胶片模拟，支持导入自定义 LUT。
+Prismanta 是 Panasonic LUMIX G100D 的第三方固件，提供 24 款胶片模拟，支持导入自定义 LUT。
 
 <p>
   <img src="docs/assets/badges/status-wip.svg" alt="开发中" />
@@ -61,6 +61,6 @@ Studio 启动时会分别检查固件和应用更新，也可以在「偏好」�
 
 ## 致谢
 
-Prismanta 自有代码采用 MIT 许可。胶片数据来自 t3mujinpack 和 NOVA。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考样片来自 Unsplash。
+Prismanta 自有代码采用 MIT 许可。部分胶片数据来自 t3mujinpack 和 NOVA。感谢 ColorReps 提供 [GR 正片](https://colorreps.com/lut/ricoh-gr-positive-film)和 [GR 负片](https://colorreps.com/lut/ricoh-gr-negative-film)的 LUT，Prismanta 已将其转换为 G100D 使用的色表。GR 高反差黑白采用 Prismanta 独立设计的黑白曲线。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考样片来自 Unsplash。
 
 特别感谢 [frxncyyy/nova](https://github.com/frxncyyy/nova) 和 [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) 两个项目的贡献者，前者开发了 NOVA 固件，后者将它移植到了 LUMIX G100D。

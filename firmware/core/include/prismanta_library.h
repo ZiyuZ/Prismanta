@@ -4,9 +4,9 @@
 
 /* Mirrors prismanta-lut/src/library.rs. All reads are relative to PRISM/. */
 #define PM_LIB_ITEMS 4096u
-#define PM_FILM_SLOTS 21u
+
 #define PM_INDEX_BYTES (12u + 28u * PM_LIB_ITEMS)
-#define PM_LAYOUT_BYTES (24u + 12u * (PM_FILM_SLOTS + PM_LIB_ITEMS))
+#define PM_LAYOUT_BYTES (24u + 12u * PM_LIB_ITEMS)
 #define PM_RESOURCE_BYTES (PRISMANTA_NLUT_HEADER_LEN + PRISMANTA_NLUT_REC_SIZE)
 #define PM_CACHE_SIZE 5u
 
@@ -20,7 +20,7 @@ typedef struct prismanta_library {
     _Alignas(64) uint8_t cache[PM_CACHE_SIZE][PM_RESOURCE_BYTES];
     uint32_t cached[PM_CACHE_SIZE];
     uint16_t view[PM_LIB_ITEMS];
-    uint16_t items, visible, cursor;
+    uint16_t items, films, visible, cursor;
     uint8_t current, hand, pinned, filter, dirty, error, prefetch;
     uint8_t groups[2]; /* Last film and LUT categories for this session. */
     pm_library_read_t read;

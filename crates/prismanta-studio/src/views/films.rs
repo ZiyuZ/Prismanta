@@ -158,7 +158,11 @@ fn slot_row(
                             FontWeight::NORMAL
                         })
                         .text_color(p.fg)
-                        .child(name),
+                        .child(if film.id == "gr-hi-contrast-bw" {
+                            "GR Hi-Con B&W"
+                        } else {
+                            name
+                        }),
                 )
                 .when(slot.modified, |el| {
                     el.child(

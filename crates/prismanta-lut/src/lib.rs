@@ -11,8 +11,9 @@ pub const NLUT_RECORD_SIZE: usize = 2212;
 pub const NLUT_TABLE_OFFSET: usize = 24;
 pub const NLUT_TABLE_BYTES: usize = CAMERA_LUT_ENTRY_COUNT * 3; // 2187
 
-/// Curated 21 built-in 9×9×9 camera film tables in NLUT format.
-/// Derived from t3mujinpack (MIT) and NOVA (frxncyyy/nova, MIT + Commons Clause).
+/// Curated built-in 9×9×9 camera film tables in NLUT format.
+/// Includes t3mujinpack, NOVA, the ColorReps GR Positive/Negative conversions
+/// and Prismanta's GR monochrome curve. See README for source credits.
 pub const BUILTIN_FILMS_NLUT: &[u8] = include_bytes!("../assets/builtin_films.nlut");
 
 /// Full 326-record built-in LUT pack in NLUT format.
@@ -928,7 +929,7 @@ DOMAIN_MAX 1.0 1.0 1.0
         assert!((warm[2] - 80.0).abs() <= 3.0, "warm={warm:?}");
 
         let films = NlutPack::builtin_films();
-        assert_eq!(films.records.len(), 21);
+        assert_eq!(films.records.len(), library::SLOT_COUNT);
         assert_eq!(films.records[0].name, "Classic Neg");
     }
 

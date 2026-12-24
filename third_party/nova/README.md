@@ -11,7 +11,7 @@ for the cylinder, lighting and label designs.
   `can.c` and `gfx.c` to a caller-owned premultiplied RGBA surface.
   `canister.h` exposes a single draw call with a shared workspace.
 - `stocks.h` maps Prismanta NLUT names to the 21 corresponding stock
-  descriptions from `filmdb.c`. Unknown records get the generic card label.
+  descriptions from `filmdb.c` and three GR labels designed for Prismanta. Unknown records get the generic card label.
 - `label_font.h` contains the Barlow Condensed glyph data and metrics
   from `assets.c`. See [OFL-Barlow.txt](OFL-Barlow.txt).
 

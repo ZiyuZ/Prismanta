@@ -146,7 +146,7 @@ mod tests {
         state.selected_slot_idx = 1;
         state.selected_slot_mut().params.wb_warm = -7.;
         let (items, l) = state.preview_layout().unwrap();
-        assert_eq!(items.len(), 347);
+        assert_eq!(items.len(), state.slots.len() + state.luts.len());
         assert_eq!(l.active, 2);
         assert_eq!(l.films[1].params.wb_warm, -7.);
         state.screen = StudioScreen::Luts;

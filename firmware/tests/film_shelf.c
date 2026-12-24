@@ -2,8 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#define FILM_COUNT 21u
-static uint8_t pack[PRISMANTA_NLUT_HEADER_LEN + FILM_COUNT * PRISMANTA_NLUT_REC_SIZE];
+#define TEST_CAPACITY 64u
+static uint8_t pack[PRISMANTA_NLUT_HEADER_LEN + TEST_CAPACITY * PRISMANTA_NLUT_REC_SIZE];
 static uint8_t frame[PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u];
 static uint8_t photo[sizeof(frame)];
 static uint8_t one[PRISMANTA_NLUT_HEADER_LEN + PRISMANTA_NLUT_REC_SIZE];
@@ -156,10 +156,10 @@ static int test_effect_switch(prismanta_app_t *app) {
     if (app->lut_index != 0u) return 14;
     prismanta_app_on_touch(app, 100, 490, PRISMANTA_TOUCH_UP);
     prismanta_app_on_key(app, PRISMANTA_KEY_LEFT);
-    if (app->film_cursor != FILM_COUNT) return 24;
+    if (app->film_cursor != app->lut_count) return 24;
     prismanta_app_on_touch(app, 100, 520, PRISMANTA_TOUCH_DOWN);
     prismanta_app_on_touch(app, 100, 520, PRISMANTA_TOUCH_UP);
-    if (app->lut_index != FILM_COUNT - 5u) return 25;
+    if (app->lut_index != app->lut_count - 5u) return 25;
     const uint16_t chosen = app->lut_index;
     prismanta_app_on_key(app, PRISMANTA_KEY_SET);
     if (app->menu_open || app->lut_index != chosen) return 26;
@@ -277,11 +277,12 @@ int main(int argc, char **argv) {
     FILE *fp = fopen(argv[1], "rb");
     if (fp == NULL) return 2;
     const size_t bytes = fread(pack, 1u, sizeof(pack), fp);
-    if (fclose(fp) != 0 || bytes != sizeof(pack)) return 3;
+    if (fclose(fp) != 0 || bytes < PRISMANTA_NLUT_HEADER_LEN) return 3;
     prismanta_app_t app;
     prismanta_app_init(&app, NULL);
-    if (prismanta_app_attach_lut_pack(&app, pack, sizeof(pack)) != 0 ||
-        app.lut_count != FILM_COUNT) return 4;
+    if (prismanta_app_attach_lut_pack(&app, pack, bytes) != 0 ||
+        app.lut_count > TEST_CAPACITY || app.lut_count < 6u) return 4;
+    const size_t count = app.lut_count;
     const int direct = test_direct_access(&app);
     if (direct) return direct;
     const int tune = test_tune_scroll(app);
@@ -289,16 +290,16 @@ int main(int argc, char **argv) {
     const int result = test_effect_switch(&app);
     if (result != 0) return result;
     prismanta_app_init(&app, NULL);
-    if (prismanta_app_attach_lut_pack(&app, pack, sizeof(pack)) != 0) return 4;
+    if (prismanta_app_attach_lut_pack(&app, pack, bytes) != 0) return 4;
     const int dial_result = test_dials(&app);
     if (dial_result != 0) return dial_result;
     prismanta_app_init(&app, NULL);
     memcpy(one, pack, PRISMANTA_NLUT_HEADER_LEN);
     one[4] = 1u;
     one[5] = 0u;
-    uint32_t hashes[FILM_COUNT + 1u];
-    for (size_t i = 0; i <= FILM_COUNT; ++i) {
-        if (i < FILM_COUNT) {
+    uint32_t hashes[TEST_CAPACITY + 1u];
+    for (size_t i = 0; i <= count; ++i) {
+        if (i < count) {
             memcpy(one + PRISMANTA_NLUT_HEADER_LEN,
                    pack + PRISMANTA_NLUT_HEADER_LEN + i * PRISMANTA_NLUT_REC_SIZE,
                    PRISMANTA_NLUT_REC_SIZE);
@@ -314,6 +315,6 @@ int main(int argc, char **argv) {
             }
         }
     }
-    puts("21 distinct stock canisters and unknown card fallback verified");
+    printf("%zu distinct stock canisters and unknown card fallback verified\n", count);
     return 0;
 }

@@ -125,7 +125,7 @@ fn preview_and_reloads() {
     assert!(
         engine
             .select(prismanta_sim::Selection {
-                index: 21,
+                index: prismanta_lut::library::SLOT_COUNT,
                 ..selection
             })
             .is_err()
@@ -262,7 +262,7 @@ fn preview_and_reloads() {
         "a failed read keeps the previous film"
     );
     let empty = Layout {
-        films: layout.films,
+        films: layout.films.clone(),
         ..Layout::default()
     };
     standalone
@@ -287,7 +287,7 @@ fn preview_and_reloads() {
     custom.group = 11;
     all.push(library::Resource::lut(custom));
     let mut large = Layout {
-        films: layout.films,
+        films: layout.films.clone(),
         quick: all.iter().filter(|r| !r.film).map(|r| r.slot()).collect(),
         revision: updated.revision,
         ..Default::default()

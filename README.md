@@ -2,7 +2,7 @@
 
 # Prismanta · Film Simulation and LUT Firmware for the LUMIX G100D
 
-Prismanta is third-party firmware for the Panasonic LUMIX G100D with 21 film simulations and support for custom LUTs.
+Prismanta is third-party firmware for the Panasonic LUMIX G100D with 24 film simulations and support for custom LUTs.
 
 <p>
   <img src="docs/assets/badges/status-wip.svg" alt="Work in progress" />
@@ -61,6 +61,6 @@ Studio checks for firmware and app updates separately at launch. You can also ch
 
 ## Credits
 
-Prismanta's own code is licensed under MIT. Film data draws on t3mujinpack and NOVA. NOVA components are subject to the [MIT license with the Commons Clause](third_party/nova/LICENSE). Fonts include Noto Sans SC and Barlow Condensed. Preview photos come from Unsplash.
+Prismanta's own code is licensed under MIT. Film data draws on t3mujinpack and NOVA. Thanks to ColorReps for the [GR Positive](https://colorreps.com/lut/ricoh-gr-positive-film) and [GR Negative](https://colorreps.com/lut/ricoh-gr-negative-film) LUTs, adapted to the G100D color grid. GR Hi-Contrast B&W uses a separate monochrome curve developed for Prismanta. NOVA components are subject to the [MIT license with the Commons Clause](third_party/nova/LICENSE). Fonts include Noto Sans SC and Barlow Condensed. Preview photos come from Unsplash.
 
 Special thanks to [frxncyyy/nova](https://github.com/frxncyyy/nova) for the original NOVA firmware and to [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) for bringing NOVA to the LUMIX G100D.

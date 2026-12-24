@@ -40,8 +40,8 @@ static void pm_filter(prismanta_app_t *a, uint8_t group) {
     const bool films = a->tab_index == PRISMANTA_TAB_FILMS;
     l->filter = group;
     l->visible = l->cursor = 0;
-    const uint16_t end = films ? PM_FILM_SLOTS : a->lut_count;
-    for (uint16_t i = films ? 1u : PM_FILM_SLOTS + 1u; i <= end; ++i) {
+    const uint16_t end = films ? l->films : a->lut_count;
+    for (uint16_t i = films ? 1u : (uint16_t)(l->films + 1u); i <= end; ++i) {
         const uint8_t *s = lib_row(l, i);
         const uint8_t *item = lib_item(l, pm_read_le16(s + 10));
         if (films) {

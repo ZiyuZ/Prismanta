@@ -119,9 +119,23 @@ pub fn seed(name: &str) -> Result<PathBuf, SimError> {
         .with_file_name(name);
     let result = (|| -> std::io::Result<()> {
         fs::create_dir_all(&root)?;
-        if Layout::read(&root)?.is_none() {
-            let items = library::builtin_resources();
-            library::save(&root, &items, &Layout::initial(&items))?;
+        match Layout::read(&root)? {
+            None => {
+                let items = library::builtin_resources();
+                library::save(&root, &items, &Layout::initial(&items))?;
+            }
+            Some(mut layout) if layout.films.len() < library::SLOT_COUNT => {
+                let mut items = library::builtin_resources();
+                layout.extend_films(&items)?;
+                let existing = library::load_catalog(&root, &items)?;
+                for lut in existing {
+                    if !lut.film && !items.iter().any(|r| r.id == lut.id) {
+                        items.push(lut);
+                    }
+                }
+                library::save(&root, &items, &layout)?;
+            }
+            Some(_) => {}
         }
         Ok(())
     })();
