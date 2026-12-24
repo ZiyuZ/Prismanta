@@ -1,4 +1,4 @@
-//! Safe camera USB transport, SD card scanning, PRISMLUT.BIN / PRISM.CFG sync,
+//! Safe camera USB transport, SD card scanning, PRISM directory sync,
 //! firmware hash verification, and RAM/Flash install workflows.
 
 pub mod camera_volume;
@@ -13,13 +13,17 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Local build and distribution name. Files on the card live under PRISM/.
 pub const LOADER_FILENAME: &str = "G100DLDR.BIN";
-pub const LOADER_BACKUP_FILENAME: &str = "G100DLDR.BAK";
+pub const CARD_DIRECTORY: &str = "PRISM";
+pub const CARD_LOADER_PATH: &str = "PRISM/FW.BIN";
+pub const BOOT_RECORD: &str = "PRISM/BOOT.RUN";
+pub const LOADER_BACKUP_FILENAME: &str = "PRISM/FW.BAK";
 const LOADER_MAGIC: &[u8; 4] = b"G100";
-pub const LUTS_FILENAME: &str = "PRISMLUT.BIN";
-pub const LUTS_BACKUP_FILENAME: &str = "PRISMLUT.BAK";
-pub const CFG_FILENAME: &str = "PRISM.CFG";
-pub const CFG_BACKUP_FILENAME: &str = "PRISM.BAK";
+pub const LUTS_FILENAME: &str = "PRISM/PRISMLUT.BIN";
+pub const LUTS_BACKUP_FILENAME: &str = "PRISM/PRISMLUT.BAK";
+pub const CFG_FILENAME: &str = "PRISM/BOOT.CFG";
+pub const CFG_BACKUP_FILENAME: &str = "PRISM/BOOT.BAK";
 
 /// Settings available when an installed camera has no library layout.
 #[derive(Default)]
@@ -157,7 +161,7 @@ pub fn inspect_sd_dir(path: &Path) -> Option<SdCardInfo> {
     Some(SdCardInfo {
         root: path.to_path_buf(),
         label: dir_label(path),
-        has_loader: path.join(LOADER_FILENAME).is_file(),
+        has_loader: path.join(CARD_LOADER_PATH).is_file(),
         has_luts: path.join("PRISM/INDEX.PMI").is_file() || path.join(LUTS_FILENAME).is_file(),
         has_cfg: path.join("PRISM/USER0.DAT").is_file()
             || path.join("PRISM/USER1.DAT").is_file()
@@ -170,7 +174,7 @@ fn looks_like_camera_sd(info: &SdCardInfo) -> bool {
 }
 
 /// Scans mounted drives for directories that look like a camera SD card
-/// (`DCIM`, `G100DLDR.BIN`, `PRISMLUT.BIN`, or `PRISM.CFG` present).
+/// (camera media or a Prismanta installation present).
 pub fn scan_sd_cards() -> Vec<SdCardInfo> {
     let mut found = Vec::new();
 
@@ -280,6 +284,11 @@ fn nlut_record_count(nlut_bytes: &[u8]) -> usize {
     }
 }
 
+fn ensure_card_directory(root: &Path) -> Result<(), FlashError> {
+    let path = root.join(CARD_DIRECTORY);
+    fs::create_dir_all(&path).map_err(|source| FlashError::Io { path, source })
+}
+
 /// Writes Prismanta color and preference files without replacing NOVA data.
 pub fn sync_luts_and_cfg(
     sd_root: &Path,
@@ -291,6 +300,7 @@ pub fn sync_luts_and_cfg(
         return Err(FlashError::InvalidTarget(sd_root.to_path_buf()));
     }
 
+    ensure_card_directory(sd_root)?;
     let cfg = merged_cfg(sd_root, cfg_text)?;
     let mut backed_up = Vec::new();
     if backup {
@@ -339,8 +349,7 @@ pub fn write_nlut_pack(path: &Path, nlut_bytes: &[u8]) -> Result<usize, FlashErr
     Ok(nlut_bytes.len())
 }
 
-/// Prepares an SD card for RAM boot by optionally copying a validated `G100DLDR.BIN`
-/// and `PRISMLUT.BIN`, always writing `PRISM.CFG`, and backing up overwritten files to `.BAK`.
+/// Prepare loader, optional LUT pack and boot preferences inside PRISM/.
 pub fn prepare_ram_card(
     sd_root: &Path,
     loader_src: Option<&Path>,
@@ -352,38 +361,33 @@ pub fn prepare_ram_card(
         return Err(FlashError::InvalidTarget(sd_root.to_path_buf()));
     }
 
-    let loader_bytes = match loader_src {
-        Some(src) => Some(validate_loader_file(src)?),
+    let loader = match loader_src {
+        Some(src) => {
+            let image = install::LoaderImage::read(src).map_err(|source| FlashError::Io {
+                path: src.to_owned(),
+                source,
+            })?;
+            if !image.supports_library() || image.version().is_none() {
+                return Err(FlashError::InvalidLoader(src.to_owned()));
+            }
+            Some(image)
+        }
         None => None,
     };
 
+    ensure_card_directory(sd_root)?;
     let cfg = merged_cfg(sd_root, cfg_text)?;
     let mut backed_up = Vec::new();
     if backup {
-        if loader_bytes.is_some() {
-            backup_if_exists(
-                sd_root,
-                LOADER_FILENAME,
-                LOADER_BACKUP_FILENAME,
-                &mut backed_up,
-            )?;
-        }
         if nlut_bytes.is_some() {
             backup_if_exists(sd_root, LUTS_FILENAME, LUTS_BACKUP_FILENAME, &mut backed_up)?;
         }
-        backup_if_exists(sd_root, CFG_FILENAME, CFG_BACKUP_FILENAME, &mut backed_up)?;
+        if loader.is_none() {
+            backup_if_exists(sd_root, CFG_FILENAME, CFG_BACKUP_FILENAME, &mut backed_up)?;
+        }
     }
 
-    let mut wrote_loader = false;
-    if let Some(bytes) = loader_bytes {
-        let loader_path = sd_root.join(LOADER_FILENAME);
-        fs::write(&loader_path, bytes).map_err(|source| FlashError::Io {
-            path: loader_path,
-            source,
-        })?;
-        wrote_loader = true;
-    }
-
+    let wrote_loader = loader.is_some();
     let mut wrote_luts_count = None;
     if let Some(bytes) = nlut_bytes {
         let luts_path = sd_root.join(LUTS_FILENAME);
@@ -394,28 +398,37 @@ pub fn prepare_ram_card(
         wrote_luts_count = Some(nlut_record_count(bytes));
     }
 
-    let cfg_path = sd_root.join(CFG_FILENAME);
-    fs::write(&cfg_path, cfg).map_err(|source| FlashError::Io {
-        path: cfg_path,
-        source,
-    })?;
+    if let Some(image) = loader {
+        image
+            .install_verified(sd_root, cfg_text, backup, || Ok(()))
+            .map_err(|source| FlashError::Io {
+                path: sd_root.join(CARD_LOADER_PATH),
+                source,
+            })?;
+    } else {
+        let cfg_path = sd_root.join(CFG_FILENAME);
+        fs::write(&cfg_path, cfg).map_err(|source| FlashError::Io {
+            path: cfg_path,
+            source,
+        })?;
+    }
 
-    let has_loader = sd_root.join(LOADER_FILENAME).is_file();
+    let has_loader = sd_root.join(CARD_LOADER_PATH).is_file();
     let label = dir_label(sd_root);
     match (wrote_loader, wrote_luts_count, has_loader) {
         (true, Some(count), _) => Ok(format!("已写入 {label}：引导器、{count} 个 LUT 与配置")),
         (true, None, _) => Ok(format!("已写入 {label}：引导器与配置")),
         (false, Some(count), true) => Ok(format!(
-            "已写入 {label}：{count} 个 LUT 与配置，已检测到 {LOADER_FILENAME}"
+            "已写入 {label}：{count} 个 LUT 与配置，已检测到 {CARD_LOADER_PATH}"
         )),
         (false, Some(count), false) => Ok(format!(
-            "已写入 {label}：{count} 个 LUT 与配置，未检测到 {LOADER_FILENAME}（请选择固件文件或手动放入 SD 卡根目录）"
+            "已写入 {label}：{count} 个 LUT 与配置，未检测到 {CARD_LOADER_PATH}（请选择固件文件或手动放入 SD 卡的 PRISM 目录并命名为 FW.BIN）"
         )),
         (false, None, true) => Ok(format!(
-            "已写入 {label}/{CFG_FILENAME}，已检测到 {LOADER_FILENAME}"
+            "已写入 {label}/{CFG_FILENAME}，已检测到 {CARD_LOADER_PATH}"
         )),
         (false, None, false) => Ok(format!(
-            "已写入 {label}/{CFG_FILENAME}，未检测到 {LOADER_FILENAME}（请手动放入 SD 卡根目录）"
+            "已写入 {label}/{CFG_FILENAME}，未检测到 {CARD_LOADER_PATH}（请手动放入 SD 卡的 PRISM 目录并命名为 FW.BIN）"
         )),
     }
 }
@@ -452,6 +465,7 @@ mod tests {
     #[test]
     fn sync_backs_up_and_writes_files() {
         let dir = make_temp_dir("sync");
+        ensure_card_directory(&dir).unwrap();
         fs::write(dir.join(LUTS_FILENAME), b"old-lut").expect("seed luts");
         let original = b"# NOVA\r\nopen_combo=2\r\nlang=1\r\ntrigger=fn4_click\r\n";
         fs::write(dir.join(CFG_FILENAME), original).expect("seed cfg");
@@ -466,7 +480,10 @@ mod tests {
         let report = sync_luts_and_cfg(&dir, &payload, updates, true).expect("sync ok");
         assert_eq!(report.luts_written, 3);
         assert_eq!(report.bytes_written, payload.len() + expected.len());
-        assert_eq!(report.backed_up, vec!["PRISMLUT.BAK", "PRISM.BAK"]);
+        assert_eq!(
+            report.backed_up,
+            vec![LUTS_BACKUP_FILENAME, CFG_BACKUP_FILENAME]
+        );
 
         assert_eq!(
             fs::read(dir.join(LUTS_BACKUP_FILENAME)).unwrap(),
@@ -489,13 +506,27 @@ mod tests {
     }
 
     #[test]
+    fn reader_install_uses_verified_deployment() {
+        let root = make_temp_dir("reader-update");
+        let file = root.join("source.bin");
+        fs::write(&file, b"G100testPrismanta v0.1.8\0PRISM:LIB3\0").unwrap();
+        prepare_ram_card(&root, Some(&file), None, "lang=1\n", false).unwrap();
+        assert!(install::update_pending(&root).unwrap());
+        assert_eq!(
+            BootPreferences::read(&root).unwrap().osd_english,
+            Some(true)
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn prepare_ram_card_reports_loader_presence() {
         let dir = make_temp_dir("ram");
         let msg_missing = prepare_ram_card(&dir, None, None, "lang=0\n", false).expect("ok");
-        assert!(msg_missing.contains(LOADER_FILENAME));
+        assert!(msg_missing.contains(CARD_LOADER_PATH));
         assert!(msg_missing.contains("未检测到"));
 
-        fs::write(dir.join(LOADER_FILENAME), b"loader").expect("seed loader");
+        fs::write(dir.join(CARD_LOADER_PATH), b"loader").expect("seed loader");
         let msg_present = prepare_ram_card(&dir, None, None, "lang=1\n", true).expect("ok");
         assert!(msg_present.contains("已检测到"));
         assert!(dir.join(CFG_BACKUP_FILENAME).is_file());

@@ -286,8 +286,12 @@ fn preview_and_reloads() {
     // Select an imported table beyond both the old resident limit and the u8 boundary.
     let mut all = items.clone();
     let mut custom = items.last().unwrap().record.clone();
-    custom.name = "Sunrise".into();
     custom.group = 11;
+    for i in items.iter().filter(|r| !r.film).count()..326 {
+        custom.name = format!("Fixture {i}");
+        all.push(library::Resource::lut(custom.clone()));
+    }
+    custom.name = "Sunrise".into();
     all.push(library::Resource::lut(custom));
     let mut large = Layout {
         films: layout.films.clone(),

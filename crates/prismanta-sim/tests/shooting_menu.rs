@@ -24,16 +24,49 @@ fn gr_films_are_reachable_by_dial_in_their_categories() {
             .mount_preview(library::preview_card(&items, &layout).unwrap())
             .unwrap();
         camera.send_key(Set);
-        for _ in 0..group {
-            assert!(!camera.is_lut_active());
-            camera.send_key(FrontNext);
-        }
+        assert_eq!(stock.category, group);
+        assert!(!camera.is_lut_active());
+        camera.send_key(FrontNext); // Empty categories are skipped.
         assert!(camera.is_lut_active(), "{name}");
         camera.send_key(RearNext);
         assert!(!camera.is_lut_active());
         camera.send_key(RearPrev);
         assert!(camera.is_lut_active());
     }
+}
+
+#[test]
+#[ignore = "requires PRISMANTA_TEST_DLL"]
+fn film_group_memory_and_scan_confirmation() {
+    let dll = std::path::PathBuf::from(std::env::var_os("PRISMANTA_TEST_DLL").unwrap());
+    let mut camera = SimEngine::load(&dll, None).unwrap();
+    let dir = std::env::current_exe()
+        .unwrap()
+        .with_file_name(format!("menu-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let mut layout = Layout::default();
+    let items = library::InstallSelection {
+        all_films: false,
+        luts: library::LutSelection::None,
+    }
+    .resources(&mut layout);
+    library::save(&dir, &items, &layout).unwrap();
+    camera.mount_card(&dir).unwrap();
+    for key in [
+        Set, FrontNext, RearNext, FrontNext, FrontPrev, Fn1, Up, RearNext, Set,
+    ] {
+        camera.send_key(key);
+    }
+    let saved = Layout::read(&dir).unwrap().unwrap();
+    assert_eq!(saved.active, 2);
+    assert_eq!(saved.films[1].variant, 1);
+    camera.mount_card(&dir).unwrap();
+    for key in [Set, Fn1, Up, RearNext, Back, HalfPress] {
+        camera.send_key(key);
+    }
+    let cancelled = Layout::read(&dir).unwrap().unwrap();
+    assert_eq!(cancelled.films, saved.films);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -66,7 +99,7 @@ fn shoot_resume_and_cancel_without_touch() {
     assert!(camera.is_menu_open() && !camera.is_lut_active());
 
     // LUTs > All. The camera can apply an unpinned entry without a dialog.
-    for key in [Right, Set, Down, Fn3, HalfPress] {
+    for key in [Right, Set, Down, Fn3, RearNext, RearNext, HalfPress] {
         camera.send_key(key);
     }
     assert!(camera.is_lut_active() && !camera.is_menu_open());
@@ -87,23 +120,14 @@ fn shoot_resume_and_cancel_without_touch() {
     camera
         .mount_preview(library::preview_card(&items, &layout).unwrap())
         .unwrap();
-    for key in [Right, Set, FrontPrev, RearNext] {
+    for key in [Right, Set, FrontPrev] {
         camera.send_key(key);
     }
-    assert!(
-        !camera.is_lut_active(),
-        "empty Custom must not skip to Creative"
-    );
+    assert!(camera.is_lut_active(), "empty Custom is skipped");
+    camera.send_key(RearNext);
+    assert!(!camera.is_lut_active(), "Conversion has one LUT");
     camera.send_key(FrontPrev);
-    assert!(camera.is_lut_active(), "Creative is one step before Custom");
-    // Back from an empty group must cancel the preview, not exit a hidden tuner.
-    for key in [FrontNext, Fn1, Back] {
-        camera.send_key(key);
-    }
-    assert!(
-        !camera.is_lut_active(),
-        "empty Custom cannot tune a hidden LUT"
-    );
+    assert!(camera.is_lut_active(), "Creative precedes Conversion");
 
     let mut items = items;
     let mut custom = items.last().unwrap().record.clone();

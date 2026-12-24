@@ -57,9 +57,9 @@ fn validate_loader(dir: &Path) -> Result<Version> {
         .and_then(firmware_version)
         .context("Missing G100D version")?;
     let bytes = fs::read(path)?;
-    let label = format!("Prismanta v{v}\0PRISM:PMS2F\0");
+    let label = format!("Prismanta v{v}\0PRISM:LIB3\0");
     ensure!(
-        image.supports_pms2() && bytes.windows(label.len()).any(|w| w == label.as_bytes()),
+        image.supports_library() && bytes.windows(label.len()).any(|w| w == label.as_bytes()),
         "Incompatible firmware"
     );
     use sha2::{Digest, Sha256};

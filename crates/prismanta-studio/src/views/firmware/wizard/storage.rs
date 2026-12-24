@@ -145,7 +145,7 @@ pub(crate) enum StoragePhase<V = CameraVolume> {
     Ejecting,
     EjectBlocked(V),
     Ejected,
-    Restart,
+    LoadUpdate,
     Fn4,
     Connection,
     Progress,
@@ -170,7 +170,7 @@ impl<V> StoragePhase<V> {
             | Self::Done(_)
             | Self::Ejecting
             | Self::EjectBlocked(_) => 1,
-            Self::Fn4 | Self::Ejected | Self::Restart => 2,
+            Self::Fn4 | Self::Ejected | Self::LoadUpdate => 2,
             Self::Connection => 3,
             Self::Progress => 4,
             #[cfg(feature = "snapshots")]
@@ -201,7 +201,7 @@ impl<V> StoragePhase<V> {
             | Self::Waiting
             | Self::Ejecting
             | Self::Ejected
-            | Self::Restart
+            | Self::LoadUpdate
             | Self::Fn4
             | Self::Connection
             | Self::Progress => None,
@@ -231,7 +231,7 @@ impl<V> StoragePhase<V> {
     fn finish_eject(&mut self, volume: V, result: io::Result<()>, update: bool) {
         if matches!(self, Self::Ejecting) {
             *self = if result.is_ok() && update {
-                Self::Restart
+                Self::LoadUpdate
             } else if result.is_ok() {
                 Self::Ejected
             } else {
@@ -254,7 +254,7 @@ impl<V> StoragePhase<V> {
             *self = Self::Failed(None);
             true
         } else if matches!(self, Self::EjectBlocked(_)) {
-            *self = if update { Self::Restart } else { Self::Fn4 };
+            *self = if update { Self::LoadUpdate } else { Self::Fn4 };
             false
         } else if matches!(self, Self::Done(_)) {
             *self = Self::Idle;
@@ -311,6 +311,12 @@ impl PrismantaStudio {
         )
     }
 
+    fn first_install(&self) -> bool {
+        self.state.screen == StudioScreen::Install
+            && !self.updating_firmware()
+            && !matches!(self.card_firmware, Some(CardFirmware::ActivationRequired))
+    }
+
     fn updating_firmware(&self) -> bool {
         self.state.screen == StudioScreen::Install
             && self
@@ -326,6 +332,7 @@ impl PrismantaStudio {
     pub(crate) fn close_storage(&mut self) {
         self.storage_watch = None;
         self.storage = StoragePhase::Idle;
+        self.reader_volume = None;
         self.loader = None;
         self.state.clear_sync_feedback();
     }
@@ -346,6 +353,7 @@ impl PrismantaStudio {
             return;
         }
         self.storage = StoragePhase::Waiting;
+        self.reader_volume = None;
         self.last_boot = None;
         self.card_firmware = None;
         self.sd_scan = None;
@@ -357,14 +365,63 @@ impl PrismantaStudio {
         cx.notify();
     }
 
+    fn choose_update_card(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.storage, StoragePhase::Waiting) || self.syncing_card {
+            return;
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(
+                t(
+                    self.state.lang,
+                    "选择读卡器中 SD 卡的根目录",
+                    "Choose the SD card root in the reader",
+                )
+                .into(),
+            ),
+        });
+        cx.spawn(async move |view,cx|{
+            let Ok(Ok(Some(paths)))=rx.await else{return};
+            let Some(path)=paths.into_iter().next() else{return};
+            let selected=cx.background_executor().spawn(async move {CameraVolume::from_reader(&path)}).await;
+            let _=view.update(cx,|this,cx|{
+                if !matches!(this.storage,StoragePhase::Waiting) || this.syncing_card || this.state.screen!=StudioScreen::Install{return}
+                this.storage_watch=None;
+                match selected {
+                    Ok(volume)=>{
+                        this.state.clear_sync_feedback();
+                        this.reader_volume=Some(volume);
+                        this.monitor_storage(None,cx);
+                    }
+                    Err(_)=>{
+                        this.storage=StoragePhase::Failed(None);
+                        this.state.set_sync_feedback(t(this.state.lang,
+                            "请选择已激活新版固件的 SD 卡根目录。首次安装或从旧版升级请通过 USB 连接相机。",
+                            "Choose the root of a card activated with the new firmware. Use camera USB for first setup or migration.").into(),true);
+                    }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
     fn monitor_storage(
         &mut self,
         mut reload: Option<(CameraVolume, Box<CardVersion>)>,
         cx: &mut Context<Self>,
     ) {
+        let reader = self.reader_volume.clone();
         self.storage_watch = Some(cx.spawn(async move |view, cx| {
             loop {
-                let scan = cx.background_executor().spawn(async { camera_volume::detect() }).await;
+                let selected=reader.clone();
+                let scan = cx.background_executor().spawn(async move {
+                    if let Some(v)=selected {
+                        v.verify_writable()?;
+                        Ok(Some(v))
+                    }else{camera_volume::detect()}
+                }).await;
                 let Ok(next) = view.update(cx, |this, cx| {
                     if !this.storage.active() || this.syncing_card || this.storage.step() > 1 {
                         return None;
@@ -399,11 +456,12 @@ impl PrismantaStudio {
                             } else if was_connected {
                                 cx.notify();
                             }
-                            if matches!(this.storage, StoragePhase::Idle | StoragePhase::Fn4 | StoragePhase::Restart) {
+                            if matches!(this.storage, StoragePhase::Idle | StoragePhase::Fn4 | StoragePhase::LoadUpdate) {
                                 return None;
                             }
                             return Some(None);
                         }
+                        Err(_) if reader.is_some()=>t(lang,"无法访问所选 SD 卡，请重新选择。","Cannot access the selected SD card. Select it again.").to_owned(),
                         Err(e) => storage_error(lang, &e),
                     };
                     if this.storage.volume().is_some() || this.state.sync_feedback.as_ref() != Some(&error) {
@@ -421,14 +479,17 @@ impl PrismantaStudio {
                         let version = choice.filter(|(v, _)| v == &volume).map(|(_, version)| version);
                         let mut plan = state.prepare_usb(volume.io_root(), version.as_deref())?;
                         let loader = if installing {
-                            prismanta_update::preferred_loader().ok().filter(LoaderImage::supports_pms2).map(Arc::new)
+                            prismanta_update::preferred_loader().ok().filter(LoaderImage::supports_library).map(Arc::new)
                         } else {None};
                         if !installing {
                             LoaderImage::check_library_target(volume.io_root(), None)?;
                         }
                         let card_firmware = installing.then(|| CardFirmware::inspect(volume.io_root()));
+                        if volume.is_reader() && !card_firmware.as_ref().is_some_and(CardFirmware::is_update) {
+                            return Err(io::ErrorKind::InvalidData.into());
+                        }
                         if let (Ok(plan), Some(firmware)) = (&mut plan, &card_firmware)
-                            && firmware.is_update()
+                            && (firmware.is_update() || matches!(firmware,CardFirmware::ActivationRequired))
                         {
                             plan.prepare_update(volume.io_root(), &state)?;
                         }
@@ -497,7 +558,7 @@ impl PrismantaStudio {
                 if matches!(&this.storage,StoragePhase::Ready(_,plan) if Arc::ptr_eq(plan,&current))
                 {
                     match loader {
-                        Ok(image) if image.supports_pms2() => {
+                        Ok(image) if image.supports_library() && image.version().is_some() => {
                             this.loader = Some(Arc::new(image));
                             this.state.clear_sync_feedback();
                         }
@@ -560,9 +621,13 @@ impl PrismantaStudio {
         let volume = volume.clone();
         let mut plan = plan.clone();
         let installing = install.is_some();
-        if installing && !self.updating_firmware() {
+        let selection = if installing && self.first_install() {
             Arc::make_mut(&mut plan).prepare_first_install(&self.state);
-        }
+            plan.can_choose_library(&self.state)
+                .then(|| plan.items.clone())
+        } else {
+            None
+        };
         let target = volume.clone();
         self.storage_watch = None;
         self.state.clear_sync_feedback();
@@ -601,6 +666,9 @@ impl PrismantaStudio {
             let _ = view.update(cx, |this, cx| {
                 this.syncing_card = false;
                 let saved = result.and_then(|commit| {
+                    if let Some(items) = &selection {
+                        this.state.apply_install_selection(&commit.layout, items);
+                    }
                     this.state
                         .accept_sync(&target.root, commit.layout, commit.version);
                     this.state.slots_dirty = false;
@@ -614,6 +682,11 @@ impl PrismantaStudio {
                     this.auto_volume = Some(target.clone());
                 }
                 if matches!(this.storage, StoragePhase::Ejecting) {
+                    if target.is_reader() {
+                        this.storage = StoragePhase::LoadUpdate;
+                        cx.notify();
+                        return;
+                    }
                     this.eject_camera(target, cx);
                     return;
                 }
@@ -760,20 +833,90 @@ mod tests {
     }
 
     #[test]
-    fn update_ends_at_restart_after_eject_or_manual_removal() {
+    fn update_ends_at_load_step_after_eject_or_manual_removal() {
         let (mut phase, _) = StoragePhase::after_write(7, true, Ok(()));
         phase.finish_eject(7, Ok(()), true);
-        assert!(matches!(phase, StoragePhase::Restart));
+        assert!(matches!(phase, StoragePhase::LoadUpdate));
         let mut phase = StoragePhase::Ejecting;
         phase.finish_eject(7, Err(std::io::ErrorKind::PermissionDenied.into()), true);
         assert!(phase.eject_blocked());
         assert!(!phase.disconnect(true));
-        assert!(matches!(phase, StoragePhase::Restart));
+        assert!(matches!(phase, StoragePhase::LoadUpdate));
         let (mut failed, _) =
             StoragePhase::after_write(7, true, Err(std::io::ErrorKind::NotConnected.into()));
         assert!(failed.disconnect(true));
         assert!(matches!(failed, StoragePhase::Failed(None)));
     }
+}
+
+fn install_options(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div {
+    use prismanta_lut::{
+        catalog,
+        library::{LutSelection, SLOT_COUNT},
+    };
+    let lang = studio.state.lang;
+    let current = studio.state.install_selection;
+    let mut films = h_flex()
+        .items_center()
+        .gap_2()
+        .child(div().w(px(86.)).child(t(lang, "胶片模拟", "Films")));
+    for (index, all) in [false, true].into_iter().enumerate() {
+        let label = if all {
+            t(lang, "全部", "All")
+        } else {
+            t(lang, "精选", "Featured")
+        };
+        let count = if all {
+            SLOT_COUNT
+        } else {
+            catalog::FEATURED.len()
+        };
+        films = films.child(
+            Button::new(("install-films", index))
+                .small()
+                .outline()
+                .when(current.all_films == all, |b| b.primary())
+                .label(format!("{label}  {count}"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.state.install_selection.all_films = all;
+                    cx.notify();
+                })),
+        );
+    }
+    let mut luts = h_flex()
+        .items_center()
+        .gap_2()
+        .child(div().w(px(86.)).child("LUT"));
+    for (index, choice) in [
+        LutSelection::Featured,
+        LutSelection::All,
+        LutSelection::None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let label = match choice {
+            LutSelection::Featured => format!(
+                "{}  {}",
+                t(lang, "精选", "Featured"),
+                catalog::FEATURED_LUTS
+            ),
+            LutSelection::All => format!("{}  {}", t(lang, "全部", "All"), catalog::LUTS.len()),
+            LutSelection::None => t(lang, "不安装", "None").into(),
+        };
+        luts = luts.child(
+            Button::new(("install-luts", index))
+                .small()
+                .outline()
+                .when(current.luts == choice, |b| b.primary())
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.state.install_selection.luts = choice;
+                    cx.notify();
+                })),
+        );
+    }
+    v_flex().gap_2().text_sm().child(films).child(luts)
 }
 
 fn resource_summary(lang: UiLang, films: usize, luts: usize, quick: usize) -> String {
@@ -819,7 +962,9 @@ fn summary(
     let lang = state.lang;
     let notice = if installing && ready {
         let camera = match &studio.storage {
-            StoragePhase::Ready(_, plan) if studio.updating_firmware() => {
+            StoragePhase::Ready(_, plan)
+                if !studio.first_install() || plan.version.layout.is_some() =>
+            {
                 OsdLanguage::from_wire(plan.layout.language)
             }
             #[cfg(feature = "snapshots")]
@@ -830,6 +975,10 @@ fn summary(
     } else {
         None
     };
+    let choose = installing
+        && ready
+        && studio.first_install()
+        && !matches!(&studio.storage,StoragePhase::Ready(_,plan) if !plan.can_choose_library(state));
     let films = state.slots.len();
     let (lut_count, quick) = match &studio.storage {
         StoragePhase::Ready(_, plan) => (
@@ -887,7 +1036,7 @@ fn summary(
             div()
                 .text_lg()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(format!("DC-G100D  ·  {name}")),
+                .child(if studio.reader_volume.is_some(){format!("{}  ·  {name}",t(lang,"读卡器","Card reader"))}else{format!("DC-G100D  ·  {name}")}),
         )
         .when(installing && ready, |el| {
             if studio.storage.has_loader(loader) {
@@ -913,7 +1062,8 @@ fn summary(
                 )
             }
         })
-        .when(!text.is_empty(), |el| {
+        .when(choose,|el|el.child(install_options(studio,cx)))
+        .when(!choose && !text.is_empty(), |el| {
             el.child(div().text_sm().text_color(p.muted).child(text))
         })
         .when_some(notice, |el, message| {
@@ -959,7 +1109,7 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
     let installed = studio
         .usb_progress
         .is_some_and(|p| p.state == ProgressState::Installed);
-    if install && matches!(studio.storage, StoragePhase::Restart) {
+    if install && matches!(studio.storage, StoragePhase::LoadUpdate) {
         return h_flex()
             .w_full()
             .justify_between()
@@ -973,7 +1123,7 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
                         "Reactivate if firmware fails to load after restart",
                     ))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if matches!(this.storage, StoragePhase::Restart) {
+                        if matches!(this.storage, StoragePhase::LoadUpdate) {
                             this.storage = StoragePhase::Fn4;
                             cx.notify();
                         }
@@ -1024,7 +1174,19 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
                 }
             })),
     );
-    if let Some(stage) = write_progress(&studio.storage) {
+    if install
+        && matches!(studio.storage, StoragePhase::Waiting)
+        && !studio.state.sync_feedback_is_error
+        && studio.reader_volume.is_none()
+    {
+        controls = controls.child(
+            Button::new("reader-update")
+                .outline()
+                .small()
+                .label(t(lang, "通过读卡器更新", "Update via card reader"))
+                .on_click(cx.listener(|this, _, _, cx| this.choose_update_card(cx))),
+        );
+    } else if let Some(stage) = write_progress(&studio.storage) {
         controls = controls.child(
             Button::new("storage-busy")
                 .primary()
@@ -1290,7 +1452,11 @@ pub(crate) fn render(
     let p = StudioPalette::for_mode(cx.theme().mode.is_dark());
     let lang = studio.state.lang;
     let labels = [
-        t(lang, "连接相机", "Connect"),
+        if studio.reader_volume.is_some() {
+            t(lang, "选择 SD 卡", "Select card")
+        } else {
+            t(lang, "连接相机", "Connect")
+        },
         t(lang, "写入固件", "Write firmware"),
         t(lang, "确认 Fn4", "Check Fn4"),
         t(lang, "工程模式", "Service mode"),
@@ -1299,7 +1465,7 @@ pub(crate) fn render(
     let step = studio.storage.step();
     let updating = studio.updating_firmware();
     let pane = match studio.storage {
-        StoragePhase::Restart => super::completed_page(studio, p, true).into_any_element(),
+        StoragePhase::LoadUpdate => super::completed_page(studio, p, true).into_any_element(),
         StoragePhase::Ejecting => v_flex()
             .min_h(px(226.))
             .items_center()
@@ -1362,7 +1528,7 @@ pub(crate) fn render(
                     labels[0],
                     labels[1],
                     if updating {
-                        t(lang, "重启相机", "Restart camera")
+                        t(lang, "加载固件", "Load firmware")
                     } else {
                         labels[4]
                     },

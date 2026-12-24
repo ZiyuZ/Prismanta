@@ -30,7 +30,7 @@ pub const CAVE_BLK: u32 = CAVE_RAM & !0xFF;
 pub const HOOK_BLK: u32 = HOOK_RAM & !0xFF;
 
 pub const EXPECT_HOOK_ORIG: [u8; 4] = [0xFF, 0xF7, 0xED, 0xF9];
-pub const PATH_BYTES: &[u8; 16] = b"A:\\G100DLDR.BIN\0";
+pub const PATH_BYTES: &[u8; 16] = b"A:\\PRISM\\FW.BIN\0";
 pub const LOADER_MAGIC_U32: u32 = 0x3030_3147; // "G100"
 
 /// Read-only preflight anchors for stock Lumix DC-G100D firmware V1.5.
@@ -97,7 +97,7 @@ pub fn encode_t2_blx(src: u32, dst_arm: u32) -> Result<[u8; 4], FlashError> {
 /// - `0x00..0x3E`: Thumb-2 code (62 bytes)
 /// - `0x3E..0x40`: alignment `nop`
 /// - `0x40..0x48`: literal pool (`LDR_BASE_RAM`, `"G100"`)
-/// - `0x48..0x58`: `"A:\\G100DLDR.BIN\0"` (16 bytes)
+/// - `0x48..0x58`: `"A:\\PRISM\\FW.BIN\0"` (16 bytes)
 pub fn build_compact_stage1() -> Result<[u8; STAGE1_LEN], FlashError> {
     let mut buf = [0u8; STAGE1_LEN];
     let mut off = 0usize;
@@ -242,16 +242,14 @@ impl RamPlan {
 
 /// Extracts `len` bytes starting at `addr` from a block starting at `block_base`.
 pub fn bytes_at(block: &[u8], block_base: u32, addr: u32, len: usize) -> Result<&[u8], FlashError> {
-    let off = addr
-        .checked_sub(block_base)
-        .ok_or_else(|| {
-            FlashError::SafetyAbort(format!(
-                "地址 {addr:#010x} 小于读取块基址 {block_base:#010x}"
-            ))
-        })? as usize;
-    let end = off.checked_add(len).ok_or_else(|| {
-        FlashError::SafetyAbort(format!("读取范围溢出: {addr:#010x}+{len}"))
-    })?;
+    let off = addr.checked_sub(block_base).ok_or_else(|| {
+        FlashError::SafetyAbort(format!(
+            "地址 {addr:#010x} 小于读取块基址 {block_base:#010x}"
+        ))
+    })? as usize;
+    let end = off
+        .checked_add(len)
+        .ok_or_else(|| FlashError::SafetyAbort(format!("读取范围溢出: {addr:#010x}+{len}")))?;
     block.get(off..end).ok_or_else(|| {
         FlashError::SafetyAbort(format!(
             "范围 {addr:#010x}+{len} 超出读取块 {block_base:#010x} ({} 字节)",

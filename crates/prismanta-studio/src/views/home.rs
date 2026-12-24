@@ -277,9 +277,15 @@ pub fn render_home_view(
                         .when_some(studio.card_firmware.as_ref(), |el, card| {
                             use prismanta_flash::install::CardFirmware;
                             let value = match card {
+                                CardFirmware::Version(v) if studio.update_pending => {
+                                    format!("v{v} · {}", t(lang, "待加载", "Pending reload"))
+                                }
                                 CardFirmware::Version(v) => format!("Prismanta v{v}"),
                                 CardFirmware::Unversioned => {
                                     t(lang, "版本未知", "Unknown version").into()
+                                }
+                                CardFirmware::ActivationRequired => {
+                                    t(lang, "待激活", "Activation required").into()
                                 }
                                 CardFirmware::Missing => {
                                     t(lang, "未找到固件", "No firmware").into()

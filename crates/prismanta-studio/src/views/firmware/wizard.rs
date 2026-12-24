@@ -183,6 +183,15 @@ fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
             "请拔下 USB 线并关闭相机。同时按住图示的三个按键开机，松开按键后重新连接 USB 线。",
             "Unplug USB and turn the camera off. Hold all three buttons as you turn it on, then release them and reconnect USB.",
         )
+    } else if matches!(
+        studio.card_firmware,
+        Some(prismanta_flash::install::CardFirmware::ActivationRequired)
+    ) {
+        t(
+            lang,
+            "请关闭相机，待指示灯熄灭后取出电池再装回。同时按住图示的三个按键开机，松开按键后连接 USB 线。",
+            "Turn the camera off. Once the indicator goes out, remove and reinsert the battery. Hold all three buttons as you turn it on, release them and connect USB.",
+        )
     } else {
         t(
             lang,
@@ -247,13 +256,38 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
     let installed = studio.state.installed_shortcut();
     let shortcut = shortcut_label(installed, lang);
     let headline = if update {
-        t(
-            lang,
-            "重启相机以加载新固件",
-            "Restart the camera to load the update",
-        )
+        t(lang, "固件更新已写入", "Firmware update written")
     } else {
         t(lang, "Prismanta 安装完成", "Prismanta installed")
+    };
+    let load_help = if studio.reader_volume.is_some() {
+        t(lang,"请在 Windows 中安全弹出 SD 卡，再将卡插回已开机的相机。相机挂载卡时会尝试加载新固件。",
+            "Safely eject the SD card in Windows, then reinsert it with the camera on. The camera will try to load the update when the card mounts.").to_owned()
+    } else {
+        use prismanta_lut::library::UpdateMode;
+        let action = match studio.state.prefs.update_mode {
+            UpdateMode::Prompt => t(
+                lang,
+                "看到更新提示后，请进入「设置」选择「重新加载固件」。",
+                "When prompted, choose Settings → Reload firmware.",
+            ),
+            UpdateMode::Auto => t(
+                lang,
+                "机身设为「自动」时将尝试自动重载。",
+                "With Auto enabled on the camera, reloading starts automatically.",
+            ),
+            UpdateMode::Off => t(
+                lang,
+                "自动检查已关闭，请进入「设置」选择「重新加载固件」。",
+                "Update checks are off. Choose Settings → Reload firmware.",
+            ),
+        };
+        match lang {
+            UiLang::Zh => format!("拔下 USB 线，{shortcut}打开菜单。{action}无需关机。"),
+            UiLang::En => {
+                format!("Unplug USB. {shortcut} to open the menu. {action} Leave the camera on.")
+            }
+        }
     };
     let instruction = match lang {
         UiLang::Zh => format!("{shortcut} 打开菜单。"),
@@ -310,9 +344,10 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
                         UiLang::Zh => format!("Prismanta{version} 已写入并通过校验。"),
                         UiLang::En => format!("Prismanta{version} was written and verified."),
                     };
-                    el.child(div().text_color(p.muted).child(message))
+                    el.child(div().text_color(p.muted).child(message)).child(load_help)
+                        .child(div().text_color(p.muted).child(t(lang,"请在机身「设置」顶部确认版本。若未加载，请关机后再开机。","Check the version in camera Settings. If it did not load, switch the camera off and back on.")))
                 })
-                .child(restart_text)
+                .when(!update,|el|el.child(restart_text)
                 .child(
                     v_flex()
                         .gap_1()
@@ -329,7 +364,7 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
                     lang,
                     "可在相机「设置」或 Studio「偏好」中修改菜单快捷键。",
                     "Change the menu shortcut in camera Settings or Studio Preferences.",
-                ))),
+                )))),
         )
 }
 

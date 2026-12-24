@@ -1,6 +1,6 @@
 //! Card format shared with firmware/core/include/prismanta_library.h.
 //! Data is little endian. Only the two rotating settings files change on camera.
-use crate::{FilmTuneParams, GrainLevel, NlutPack, NlutRecord};
+use crate::{FilmTuneParams, GrainLevel, NlutPack, NlutRecord, catalog};
 use std::{
     collections::HashMap,
     fs,
@@ -8,12 +8,8 @@ use std::{
     path::Path,
 };
 
-pub const SLOT_COUNT: usize =
-    u16::from_le_bytes([crate::BUILTIN_FILMS_NLUT[4], crate::BUILTIN_FILMS_NLUT[5]]) as usize;
-// Preserve the familiar opening four, followed by the rest of the catalog.
-pub const FILM_ORDER: [usize; SLOT_COUNT] = [
-    0, 2, 13, 18, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 23,
-];
+pub const SLOT_COUNT: usize = catalog::ORIGINAL + catalog::STOCKS.len();
+pub const FILM_ORDER: [usize; SLOT_COUNT] = catalog::order();
 pub const MAX_ITEMS: usize = 4096;
 pub const DIRECTORY: &str = "PRISM";
 pub const INDEX: &str = "INDEX.PMI";
@@ -72,6 +68,8 @@ pub struct Resource {
     pub id: u32,
     pub film: bool,
     pub category: u8,
+    /// Non-zero for a film and its alternate scans (category zero).
+    pub family: u8,
     pub grain: u8,
     pub record: NlutRecord,
 }
@@ -83,12 +81,17 @@ impl Resource {
             id,
             film,
             category,
+            family: 0,
             grain,
             record,
         }
     }
     pub fn lut(record: NlutRecord) -> Self {
-        let category = record.group;
+        let category = if record.group != 11 && record.name == "V-Log to 709" {
+            12
+        } else {
+            record.group
+        };
         Self::new(record, false, category, 0)
     }
     pub fn slot(&self) -> Slot {
@@ -106,7 +109,7 @@ impl Resource {
 
 fn builtin_films() -> impl Iterator<Item = Resource> {
     // Category and grain are independent of the upstream NLUT process group.
-    const FILMS: [(u8, u8); SLOT_COUNT] = [
+    const FILMS: [(u8, u8); catalog::ORIGINAL] = [
         (1, 1),
         (2, 1),
         (1, 1),
@@ -143,15 +146,100 @@ pub fn is_diagnostic(name: &str) -> bool {
     matches!(name, "Identity (test)" | "Tint test Cr+" | "Tint test Cb+")
 }
 
+fn pack_records() -> &'static [NlutRecord] {
+    static PACK: std::sync::OnceLock<NlutPack> = std::sync::OnceLock::new();
+    &PACK.get_or_init(NlutPack::builtin_luts).records
+}
+
+/// The full embedded pack may also be present on a card as standalone LUTs.
+/// Match by content ID so imports with similar names stay independent.
+pub fn embedded_luts() -> &'static [Resource] {
+    static PACK: std::sync::OnceLock<Vec<Resource>> = std::sync::OnceLock::new();
+    PACK.get_or_init(|| pack_records().iter().cloned().map(Resource::lut).collect())
+}
+
 pub fn builtin_resources() -> Vec<Resource> {
-    builtin_films()
-        .chain(
-            NlutPack::builtin_luts()
-                .records
-                .into_iter()
-                .map(Resource::lut),
-        )
-        .collect()
+    let pack = pack_records();
+    let mut items: Vec<_> = builtin_films().collect();
+    for &(index, category, _, name, _, _) in catalog::STOCKS {
+        let record = pack[index].clone();
+        debug_assert_eq!(record.name, name);
+        items.push(Resource::new(
+            record,
+            true,
+            category,
+            u8::from(matches!(category, 1 | 4)),
+        ));
+    }
+    items.extend(
+        catalog::LUTS
+            .iter()
+            .map(|&i| Resource::lut(pack[i].clone())),
+    );
+    for i in 0..SLOT_COUNT {
+        let family = (i + 1) as u8;
+        items[i].family = family;
+        for &index in catalog::scans(i) {
+            let mut scan = Resource::new(pack[index].clone(), true, 0, 0);
+            scan.family = family;
+            items.push(scan);
+        }
+    }
+    items
+}
+
+/// Fresh installations only. Never use this to rebuild a user's existing layout.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LutSelection {
+    #[default]
+    Featured,
+    All,
+    None,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct InstallSelection {
+    pub all_films: bool,
+    pub luts: LutSelection,
+}
+
+impl InstallSelection {
+    pub fn resources(self, layout: &mut Layout) -> Vec<Resource> {
+        let mut items = builtin_resources();
+        let initial = Layout::initial(&items);
+        layout.films = initial.films;
+        if !self.all_films {
+            layout.films.truncate(catalog::FEATURED.len());
+        }
+        layout.active = 1;
+        layout.last = 1;
+        layout.quick = initial.quick;
+        if self.luts == LutSelection::None {
+            layout.quick.clear();
+        }
+        items.retain(|r| {
+            r.film || self.luts == LutSelection::All || layout.quick.iter().any(|s| s.id == r.id)
+        });
+        retain_selected_films(&mut items, layout);
+        items
+    }
+}
+
+pub fn retain_selected_films(items: &mut Vec<Resource>, layout: &Layout) {
+    let ids: std::collections::HashSet<_> = layout.films.iter().map(|s| s.id).collect();
+    let families: std::collections::HashSet<_> = items
+        .iter()
+        .filter(|r| r.film && ids.contains(&r.id))
+        .map(|r| r.family)
+        .collect();
+    items.retain(|r| !r.film || families.contains(&r.family));
+}
+
+pub fn film_record(index: usize, variant: u8, original: &NlutRecord) -> NlutRecord {
+    match catalog::scans(index).get(usize::from(variant).wrapping_sub(1)) {
+        Some(&id) => pack_records()[id].clone(),
+        None => original.clone(),
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -161,6 +249,27 @@ pub struct Slot {
     /// Keep the active grade and per-LUT tuning outside the Quick shelf.
     pub unlisted: bool,
     pub modified: bool,
+    pub variant: u8,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub enum UpdateMode {
+    #[default]
+    Prompt = 0,
+    Off = 1,
+    Auto = 2,
+}
+
+impl UpdateMode {
+    fn decode(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(Self::Prompt),
+            1 => Some(Self::Off),
+            2 => Some(Self::Auto),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -175,6 +284,7 @@ pub struct Layout {
     pub half_exit: bool,
     pub accent: u8,
     pub language: u8,
+    pub update_mode: UpdateMode,
 }
 impl Default for Layout {
     fn default() -> Self {
@@ -189,6 +299,7 @@ impl Default for Layout {
             half_exit: true,
             accent: 0,
             language: 0,
+            update_mode: UpdateMode::Prompt,
         }
     }
 }
@@ -202,17 +313,8 @@ impl Layout {
         l.last = 1;
         l.quick = items
             .iter()
-            .filter(|r| {
-                !r.film
-                    && matches!(
-                        r.record.name.as_str(),
-                        "Classic Neg"
-                            | "Kodak Portra 400"
-                            | "Kodak 2383 CL-map"
-                            | "Fuji Velvia 50"
-                            | "CineStill 800T"
-                    )
-            })
+            .filter(|r| !r.film)
+            .take(catalog::FEATURED_LUTS)
             .map(Resource::slot)
             .collect();
         l
@@ -234,46 +336,6 @@ impl Layout {
         self.films.len() as u16 + 1
     }
 
-    /// Append newly shipped stocks only. Stocks already on the card but
-    /// absent from the menu were deliberately removed by the user.
-    pub fn extend_films(&mut self, catalog: &[Resource], on_card: &[Resource]) -> io::Result<()> {
-        let previous = self.films.len();
-        let stocks = catalog
-            .get(..SLOT_COUNT)
-            .ok_or_else(|| invalid("胶片资源不完整"))?;
-        if !self.valid_film_order()
-            || stocks.iter().any(|r| !r.film)
-            || self
-                .films
-                .iter()
-                .any(|slot| !stocks.iter().any(|stock| stock.id == slot.id))
-            || self.quick.len() + SLOT_COUNT > MAX_ITEMS
-        {
-            return Err(invalid("胶片槽位与资源库不匹配"));
-        }
-        if previous == SLOT_COUNT {
-            return Ok(());
-        }
-        for index in FILM_ORDER {
-            let stock = &stocks[index];
-            if !on_card.iter().any(|r| r.id == stock.id)
-                && !self.films.iter().any(|slot| slot.id == stock.id)
-            {
-                self.films.push(stock.slot());
-            }
-        }
-        for cursor in [&mut self.active, &mut self.last] {
-            if usize::from(*cursor) > previous {
-                *cursor = if usize::from(*cursor) <= previous + self.quick.len() {
-                    *cursor + (self.films.len() - previous) as u16
-                } else {
-                    0
-                };
-            }
-        }
-        Ok(())
-    }
-
     fn encode(&self, revision: u32) -> Vec<u8> {
         let mut data = vec![0; HEADER];
         data[..4].copy_from_slice(b"PMS2");
@@ -285,6 +347,8 @@ impl Layout {
         data[19] = self.auto_apply as u8 | ((self.half_exit as u8) << 1);
         data[20] = self.accent;
         data[21] = self.language;
+        data[22] = self.update_mode as u8;
+        data[23] = 0;
         for s in self.films.iter().chain(&self.quick) {
             let p = s.params;
             data.extend_from_slice(&s.id.to_le_bytes());
@@ -294,7 +358,7 @@ impl Layout {
                 p.wb_tint.round().clamp(-12., 12.) as i8 as u8,
                 p.contrast.round().clamp(-20., 20.) as i8 as u8,
                 p.grain.index() as u8,
-                ((s.unlisted as u8) << 2) | ((s.modified as u8) << 1),
+                (s.variant << 3) | ((s.unlisted as u8) << 2) | ((s.modified as u8) << 1),
                 0,
                 0,
             ]);
@@ -304,7 +368,7 @@ impl Layout {
         data
     }
     fn parse(data: &[u8]) -> Option<Self> {
-        if data.len() < HEADER || &data[..4] != b"PMS2" {
+        if data.len() < HEADER || &data[..4] != b"PMS2" || data[23] != 0 {
             return None;
         }
         let revision = word(&data[4..]);
@@ -330,6 +394,7 @@ impl Layout {
             half_exit: data[19] & 2 != 0,
             accent: data[20],
             language: data[21],
+            update_mode: UpdateMode::decode(data[22])?,
             ..Default::default()
         };
         for (i, b) in data[HEADER..].chunks_exact(ROW).enumerate() {
@@ -344,6 +409,7 @@ impl Layout {
                 },
                 unlisted: b[9] & 4 != 0,
                 modified: b[9] & 2 != 0,
+                variant: b[9] >> 3,
             };
             if i < rows - count {
                 out.films.push(s);
@@ -426,7 +492,8 @@ fn decode_catalog(root: &Path, known: &[Resource], idx: &[u8]) -> io::Result<Vec
             .map_err(|_| invalid("色表文件无效"))?
             .records
             .remove(0);
-        let item = Resource::new(rec, row[4] != 0, row[5], row[6]);
+        let mut item = Resource::new(rec, row[4] != 0, row[5], row[6]);
+        item.family = row[7];
         if item.id != id {
             return Err(invalid("色表与索引不一致"));
         }
@@ -682,7 +749,7 @@ fn encode_resources(
         } else {
             item.category
         };
-        idx.extend_from_slice(&[item.film as u8, category, item.grain, 0]);
+        idx.extend_from_slice(&[item.film as u8, category, item.grain, item.family]);
         idx.extend_from_slice(&data[8..28]);
         put(format!("{:08X}.LUT", item.id), data)?;
     }
@@ -697,23 +764,75 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
-    fn gr_films_append_without_changing_the_selected_lut_or_film_tuning() {
+    fn pms2_update_mode_and_reserved_byte() {
+        let mut layout = Layout::initial(&builtin_resources());
+        assert_eq!(
+            Layout::parse(&layout.encode(1)).unwrap().update_mode,
+            UpdateMode::Prompt
+        );
+        for (mode, id) in [
+            (UpdateMode::Prompt, 0),
+            (UpdateMode::Off, 1),
+            (UpdateMode::Auto, 2),
+        ] {
+            layout.update_mode = mode;
+            let bytes = layout.encode(9);
+            assert_eq!(&bytes[22..24], &[id, 0]);
+            assert_eq!(word(&bytes[8..]), checksum(&bytes[12..]) ^ 9);
+            let parsed = Layout::parse(&bytes).unwrap();
+            assert_eq!(parsed.update_mode, mode);
+            assert_eq!(parsed.films, layout.films);
+            assert_eq!(parsed.quick, layout.quick);
+        }
+        for offset in [22, 23] {
+            let mut bytes = layout.encode(3);
+            bytes[offset] = 255;
+            let sum = checksum(&bytes[12..]) ^ 3;
+            bytes[8..12].copy_from_slice(&sum.to_le_bytes());
+            assert!(Layout::parse(&bytes).is_none());
+        }
+    }
+
+    #[test]
+    fn pack_has_no_unaccounted_looks() {
+        let resources = builtin_resources();
+        for (i, record) in pack_records().iter().enumerate() {
+            // Three test patterns and four metering aids are not shooting looks.
+            if matches!(i,0..=2|10..=13) {
+                continue;
+            }
+            assert_eq!(
+                resources
+                    .iter()
+                    .filter(|r| r.record.name == record.name)
+                    .count(),
+                1,
+                "{}",
+                record.name
+            );
+        }
+    }
+
+    #[test]
+    fn scans_belong_to_one_stock_and_survive_a_layout_round_trip() {
         let items = builtin_resources();
         let mut layout = Layout::initial(&items);
-        let count = layout.films.len() - 3;
-        layout.films.truncate(count);
-        layout.films.swap(0, 4);
-        layout.films[0].params.contrast = -8.;
-        layout.last = 1;
-        layout.active = count as u16 + 2;
-        let mut next = Layout::parse(&layout.encode(1)).unwrap();
-        next.extend_films(&items, &items[..count]).unwrap();
-        assert_eq!(&next.films[..count], layout.films);
-        assert_eq!(next.quick, layout.quick);
-        assert_eq!(next.last, 1);
-        assert_eq!(next.active, next.first_quick() + 1);
-        assert_eq!(next.films.len(), SLOT_COUNT);
-        assert_eq!(Layout::parse(&next.encode(1)), Some(next));
+        let mut ids = std::collections::HashSet::new();
+        for r in &items {
+            assert!(ids.insert(r.id), "{}", r.record.name);
+        }
+        for (i, stock) in items[..SLOT_COUNT].iter().enumerate() {
+            assert_eq!(
+                items.iter().filter(|r| r.family == stock.family).count(),
+                1 + catalog::scans(i).len()
+            );
+            assert!(catalog::scans(i).len() <= 31);
+        }
+        layout.films[1].variant = 3;
+        assert_eq!(
+            Layout::parse(&layout.encode(1)).unwrap().films,
+            layout.films
+        );
     }
 
     #[test]
@@ -749,7 +868,7 @@ mod tests {
         let layout = Layout::initial(&items);
         let mut subset = layout.clone();
         subset.films.truncate(1);
-        subset.extend_films(&items, &items).unwrap();
+
         assert_eq!(subset.films.len(), 1);
         assert!(preview_card(&items, &subset).is_ok());
         subset.films.clear();

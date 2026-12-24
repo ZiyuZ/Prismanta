@@ -207,6 +207,7 @@ pub fn render_films_view(
     let active_film = &studio.state.film_presets[slot.preset_index];
     let active_cat = studio.state.film_category;
     let tweak_open = studio.state.slot_tweak_open;
+    let variants = prismanta_lut::catalog::scans(slot.preset_index).len() as u8 + 1;
 
     let used_count = studio.state.slots.len();
 
@@ -216,6 +217,7 @@ pub fn render_films_view(
 
     // 35mm Film Canister Grid
     let mut film_cards = Vec::new();
+    let mut has_available = false;
     for (preset_idx, preset) in studio.state.film_presets.iter().enumerate() {
         if active_cat != FilmCategory::All && preset.category != active_cat {
             continue;
@@ -226,6 +228,7 @@ pub fn render_films_view(
             .slots
             .iter()
             .position(|s| s.preset_index == preset_idx);
+        has_available |= slot_index.is_none();
         let brand = preset.brand;
         let iso = preset.iso;
         let name = preset.name;
@@ -464,7 +467,28 @@ pub fn render_films_view(
                                                 p,
                                                 cx,
                                             ))
-                                            .when(slot.modified, |el| {
+                                            .when(variants>1, |el|{
+                                                let name=if slot.variant==0 {t(lang,"标准","Standard").to_string()} else {
+                                                    prismanta_lut::library::film_record(slot.preset_index, slot.variant,&active_film.nlut).name
+                                                };
+                                                let step = |next:bool,cx:&mut Context<PrismantaStudio>| {
+                                                    Button::new(if next {"scan-next"}else{"scan-previous"}).ghost().xsmall()
+                                                        .icon(Icon::new(if next {IconName::ChevronRight}else{IconName::ChevronLeft}))
+                                                        .on_click(cx.listener(move |this,_,_,cx|{
+                                                            let slot=this.state.selected_slot_mut();
+                                                            slot.variant=(slot.variant + if next {1}else{variants-1})%variants;
+                                                            slot.modified=true;
+                                                            this.state.slots_dirty=true;
+                                                            this.save_prefs(cx);
+                                                            this.request_preview(cx);
+                                                            cx.notify();
+                                                        }))
+                                                };
+                                                el.child(h_flex().items_center().min_w_0().text_sm().gap_1()
+                                                    .child(div().text_color(p.muted).child(t(lang,"版本","Version")))
+                                                    .child(step(false,cx)).child(div().truncate().child(name)).child(step(true,cx)))
+                                            })
+                                            .when(slot.modified || slot.variant!=0, |el| {
                                                 el.child(
                                                     Button::new("reset-slot-tweak")
                                                         .ghost()
@@ -508,6 +532,16 @@ pub fn render_films_view(
                                             }))
                                             .child(cat.label(lang))
                                     },
+                                ))
+                                .when(has_available, |el|el.child(div().flex_1()).child(
+                                    Button::new("add-category").ghost().xsmall()
+                                        .label(t(lang,"全部添加","Add all"))
+                                        .on_click(cx.listener(move|this,_,_,cx|{
+                                            this.state.add_films(active_cat);
+                                            this.save_prefs(cx);
+                                            this.request_preview(cx);
+                                            cx.notify();
+                                        }))
                                 )),
                         )
                         .child(

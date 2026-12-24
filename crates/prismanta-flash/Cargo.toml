@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+crc32fast = "1.5"
 nusb = "0.1"
 sha2 = "0.11"
 
