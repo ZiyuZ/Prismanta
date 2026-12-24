@@ -585,15 +585,6 @@ impl GrainLevel {
             Self::High => "强",
         }
     }
-
-    fn noise_amplitude(self) -> f32 {
-        match self {
-            Self::Off => 0.0,
-            Self::Low => 6.0,
-            Self::Standard => 13.0,
-            Self::High => 22.0,
-        }
-    }
 }
 
 /// Color science parameters for a built-in camera Film Simulation.
@@ -619,7 +610,7 @@ pub struct FilmTuneParams {
     pub wb_tint: f32,
     /// Contrast tweak: -20..=+20.
     pub contrast: f32,
-    /// JPEG grain level.
+    /// Applied only by the camera’s still JPEG processor.
     pub grain: GrainLevel,
 }
 
@@ -686,7 +677,6 @@ pub fn apply_nlut_film_to_bgra(
     let contrast_k = (1.0 + params.contrast / 50.0).max(0.4);
     let warm = params.wb_warm * 1.5;
     let tint = params.wb_tint * 1.1;
-    let grain_amp = params.grain.noise_amplitude();
 
     for i in 0..pixel_count {
         let s = i * 3;
@@ -721,13 +711,6 @@ pub fn apply_nlut_film_to_bgra(
             b = (b - 128.0) * contrast_k + 128.0;
         }
 
-        if grain_amp > 0.0 {
-            let n = deterministic_grain(i) * grain_amp;
-            r += n;
-            g += n;
-            b += n;
-        }
-
         dst_bgra[d] = b.round().clamp(0.0, 255.0) as u8;
         dst_bgra[d + 1] = g.round().clamp(0.0, 255.0) as u8;
         dst_bgra[d + 2] = r.round().clamp(0.0, 255.0) as u8;
@@ -752,7 +735,6 @@ pub fn apply_film_to_bgra(
     let contrast_k = (profile.contrast + params.contrast / 50.0).max(0.4);
     let warm = profile.warmth + params.wb_warm * 1.5;
     let tint = profile.tint + params.wb_tint * 1.1;
-    let grain_amp = params.grain.noise_amplitude();
 
     for i in 0..pixel_count {
         let s = i * 3;
@@ -782,13 +764,6 @@ pub fn apply_film_to_bgra(
         r = or + (r - or) * k;
         g = og + (g - og) * k;
         b = ob + (b - ob) * k;
-
-        if grain_amp > 0.0 {
-            let n = deterministic_grain(i) * grain_amp;
-            r += n;
-            g += n;
-            b += n;
-        }
 
         dst_bgra[d] = b.round().clamp(0.0, 255.0) as u8;
         dst_bgra[d + 1] = g.round().clamp(0.0, 255.0) as u8;
@@ -853,19 +828,34 @@ pub fn apply_lut_to_bgra(
     }
 }
 
-#[inline]
-fn deterministic_grain(index: usize) -> f32 {
-    let mut x = (index as u32)
-        .wrapping_mul(747796405)
-        .wrapping_add(2891336453);
-    x = ((x >> ((x >> 28).wrapping_add(4))) ^ x).wrapping_mul(277803737);
-    let h = (x >> 22) ^ x;
-    (h as f32 / u32::MAX as f32) - 0.5
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_jpeg_grain_does_not_change_live_preview() {
+        let film = NlutPack::builtin_films().records.remove(0);
+        let mut pixel = [0; 4];
+        let render = |grain, dst: &mut [u8]| {
+            apply_nlut_film_to_bgra(
+                &[110, 148, 170],
+                1,
+                &film,
+                &FilmTuneParams {
+                    grain,
+                    ..Default::default()
+                },
+                None,
+                dst,
+            )
+        };
+        render(GrainLevel::Off, &mut pixel);
+        for level in GrainLevel::ALL {
+            let mut preview = [0; 4];
+            render(level, &mut preview);
+            assert_eq!(pixel, preview);
+        }
+    }
 
     #[test]
     fn identity_lut_roundtrip() {

@@ -821,17 +821,6 @@ static inline void pm_lut9_apply_rgb(
     *out_b = bo;
 }
 
-/* Fast deterministic organic film grain hash (no PRNG state, zero .bss) */
-static inline int32_t pm_grain_noise(uint32_t x, uint32_t y) {
-    uint32_t h = (x * 374761393u) + (y * 668265263u);
-    h = (h ^ (h >> 13u)) * 1274126177u;
-    h ^= (h >> 16u);
-    /* Centered triangular-ish distribution: sum of two 5-bit samples -> -31..+31 */
-    const int32_t a = (int32_t)(h & 0x1Fu);
-    const int32_t b = (int32_t)((h >> 8u) & 0x1Fu);
-    return (a + b) - 31;
-}
-
 #include "library.inc"
 
 const uint8_t *prismanta_active_table(const prismanta_app_t *app) {
@@ -1283,7 +1272,10 @@ static void pm_heading(pm_layer_t *fb, int32_t x, int32_t cy, const char *text, 
                     coverage = ((4u - fy) * ((4u - fx) * a + fx * c) +
                                 fy * ((4u - fx) * d + fx * e) + 8u) / 16u;
                 }
-                const unsigned ink = bold && previous > coverage ? previous : coverage;
+                /* The embedded Latin face is already medium weight. A whole
+                 * extra column closes counters on small letters like e and a. */
+                const unsigned edge = cp < 128u ? (previous + 1u) / 2u : previous;
+                const unsigned ink = bold && edge > coverage ? edge : coverage;
                 if (ink) pm_blend_px(fb, left + dx, top + y, r, g, b, (uint8_t)((ink * alpha + 7u) / 15u));
                 previous = coverage;
             }
@@ -2459,8 +2451,7 @@ void prismanta_app_render_scene(
     /* The host renderer is serialized, as is the canister painter. */
     static uint8_t preview_table[PRISMANTA_NLUT_TBL_BYTES];
     const uint8_t *lut_tbl = prismanta_output_table(app, preview_table, sizeof(preview_table));
-    static const int32_t GRAIN_AMP[4] = {0, 8, 15, 24};
-    const int32_t grain_amp = GRAIN_AMP[app->grain_level < 4u ? app->grain_level : 0u];
+    /* Grain belongs to the camera JPEG encoder, not live view. */
 
     const uint8_t *src_rgba = bg_rgba;
     if (src_rgba == NULL) {
@@ -2491,19 +2482,6 @@ void prismanta_app_render_scene(
                 int32_t b = (int32_t)src_rgba[off + 2u];
 
                 pm_lut9_apply_rgb(lut_tbl, (uint8_t)r, (uint8_t)g, (uint8_t)b, &r, &g, &b);
-
-                if (grain_amp != 0) {
-                    const int32_t luma = pm_clamp_i32((r * 77 + g * 150 + b * 29) >> 8, 0, 255);
-                    int32_t diff = luma - 128;
-                    if (diff < 0) {
-                        diff = -diff;
-                    }
-                    const int32_t mid_w = 256 - diff; /* Stronger in midtones, gentle in blacks/whites */
-                    const int32_t n = (pm_grain_noise(x, y) * grain_amp * mid_w) >> 13;
-                    r += n;
-                    g += n;
-                    b += n;
-                }
 
                 fb->rgba[off]      = pm_clamp_u8(r);
                 fb->rgba[off + 1u] = pm_clamp_u8(g);

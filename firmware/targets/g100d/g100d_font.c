@@ -37,9 +37,13 @@ bool g100d_font_step(g100d_font_t *job, uint32_t now, bool (*post)(void)) {
             job->failures = ok ? 0u : job->failures + 1u;
         }
         job->index += job->count;
-    } else job->index = 1u; /* Keep the fallback space advance. */
+    }
+    /* The native rasterizer only returns ink bounds. Keep the embedded
+     * proportional metrics and antialiased masks for Latin text and numbers. */
     job->count = 0;
-    while (job->count < G100D_FONT_BATCH && prismanta_font_code(job->index + job->count))
+    while (prismanta_font_code(job->index) && prismanta_font_code(job->index) < 0x3000u)
+        ++job->index;
+    while (job->count < G100D_FONT_BATCH && prismanta_font_code(job->index + job->count) >= 0x3000u)
         ++job->count;
     if (job->count && job->failures < 8u) {
         job->submitted = now;

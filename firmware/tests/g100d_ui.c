@@ -460,7 +460,7 @@ static bool queue_font(void) {
 
 static int draw_test_mask(const uint8_t *style, const uint16_t *text, uint8_t *out, int w, int h) {
     assert(style[0] == PRISMANTA_FONT_PX && style[1] == PRISMANTA_FONT_PX);
-    assert(text[0] && !text[1] && w == 40 && h == 40);
+    assert(text[0] >= 0x3000u && !text[1] && w == 40 && h == 40);
     ++glyphs;
     out[41] = out[42] = out[43] = 15u;
     return 0;
@@ -488,7 +488,7 @@ static void test_fonts(void) {
         g100d_font_service(&job, draw_test_mask);
         g100d_font_service(&job, draw_test_mask);
     }
-    assert(glyphs == job.index-1u && glyphs > 100u && !prismanta_font_code(job.index));
+    assert(glyphs + 95u == job.index && glyphs > 100u && !prismanta_font_code(job.index));
     assert(prismanta_draw_ready(full, sizeof(full), 0));
     assert(memcmp(before, full, sizeof(before)));
     puts("Font: partial masks, fallback, async preload, duplicate and late replies verified");
