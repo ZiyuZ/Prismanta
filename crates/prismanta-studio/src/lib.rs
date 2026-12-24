@@ -39,7 +39,7 @@ enum AfterSdPick {
 }
 
 use palette::StudioPalette;
-use prefs_store::{SavedSlot, StudioPrefs, load_prefs, save_prefs};
+use prefs_store::{StudioPrefs, load_prefs, save_prefs};
 use preview::{ReferencePhoto, builtin_reference_photos, load_g100d_hero_image};
 use state::{LutEntry, LutSource, StudioScreen, StudioState};
 use views::firmware::StoragePhase;
@@ -396,27 +396,13 @@ impl PrismantaStudio {
         if self.is_snapshot {
             return;
         }
-        let slots = self
-            .state
-            .slots
-            .iter()
-            .map(|s| SavedSlot {
-                film_id: self.state.film_presets[s.preset_index].id.to_string(),
-                strength: s.params.strength,
-                wb_warm: s.params.wb_warm,
-                wb_tint: s.params.wb_tint,
-                contrast: s.params.contrast,
-                grain: s.params.grain.index() as u8,
-                modified: s.modified,
-            })
-            .collect();
         save_prefs(&StudioPrefs {
             skip_welcome_next: self.state.skip_welcome_next,
             lang: self.state.lang,
             dark_mode: cx.theme().mode.is_dark(),
             boot_mode: self.state.boot_mode,
             trigger: self.state.prefs.fn_shortcut,
-            slots: Some(slots),
+            slots: Some(self.state.saved_slots()),
         });
     }
 

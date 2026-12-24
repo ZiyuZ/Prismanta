@@ -42,14 +42,6 @@ impl Render for LutDrag {
     }
 }
 
-fn drag_grip(p: StudioPalette) -> Div {
-    v_flex().flex_none().gap(px(3.)).children((0..3).map(|_| {
-        h_flex()
-            .gap(px(3.))
-            .children((0..2).map(|_| div().size(px(2.)).rounded_full().bg(p.dim)))
-    }))
-}
-
 fn toggle(studio: &mut PrismantaStudio, idx: usize, cx: &mut Context<PrismantaStudio>) {
     if let Some(entry) = studio.state.luts.get_mut(idx) {
         entry.in_camera = !entry.in_camera;
@@ -146,7 +138,8 @@ fn library(
                                     el.px_2()
                                         .gap_2()
                                         .cursor_grab()
-                                        .child(drag_grip(p))
+                                        .group(super::RAIL_ROW)
+                                        .child(super::drag_grip(p))
                                         .on_drag(
                                             LutDrag {
                                                 from: idx,
@@ -161,18 +154,7 @@ fn library(
                                             },
                                         )
                                         .drag_over::<LutDrag>(move |style, drag, _, _| {
-                                            if drag.from == idx {
-                                                return style;
-                                            }
-                                            let mark = style
-                                                .border_0()
-                                                .border_color(p.accent)
-                                                .rounded_none();
-                                            if drag.from < idx {
-                                                mark.border_b_2()
-                                            } else {
-                                                mark.border_t_2()
-                                            }
+                                            super::drop_marker(style, drag.from, idx, p)
                                         })
                                         .on_drop(cx.listener(move |this, drag: &LutDrag, _, cx| {
                                             if this.state.move_quick_lut(drag.from, idx) {
@@ -191,37 +173,37 @@ fn library(
                                         .text_color(p.fg)
                                         .child(entry.name.clone()),
                                 )
-                                .child(
-                                    Button::new((
+                                .child({
+                                    let button = Button::new((
                                         if rail { "lut-unpin" } else { "lut-enable" },
                                         idx,
                                     ))
-                                    .ghost()
-                                    .xsmall()
-                                    .icon(
-                                        Icon::new(if rail {
-                                            IconName::Close
-                                        } else if enabled {
-                                            IconName::CircleCheck
-                                        } else {
-                                            IconName::Plus
-                                        })
-                                        .text_color(
-                                            if enabled && !rail { p.accent } else { p.dim },
-                                        ),
-                                    )
                                     .tooltip(if enabled {
                                         t(lang, "移出快捷", "Unpin")
                                     } else {
                                         t(lang, "加入快捷", "Pin")
                                     })
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            toggle(this, idx, cx);
-                                        },
-                                    )),
-                                )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        toggle(this, idx, cx);
+                                    }));
+                                    if rail {
+                                        super::rail_remove(button, p).into_any_element()
+                                    } else {
+                                        button
+                                            .ghost()
+                                            .xsmall()
+                                            .icon(
+                                                Icon::new(if enabled {
+                                                    IconName::CircleCheck
+                                                } else {
+                                                    IconName::Plus
+                                                })
+                                                .text_color(if enabled { p.accent } else { p.dim }),
+                                            )
+                                            .into_any_element()
+                                    }
+                                })
                         }))
                 })
                 .collect::<Vec<_>>()
@@ -384,7 +366,7 @@ pub fn render_luts_view(
                                         Button::new("remove-custom-lut")
                                             .ghost()
                                             .small()
-                                            .icon(Icon::new(IconName::Delete))
+                                            .icon(super::trash_icon())
                                             .label(t(lang, "移除", "Remove"))
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 this.remove_selected_custom_lut(window, cx);

@@ -17,6 +17,52 @@ use crate::i18n::t;
 
 use crate::palette::StudioPalette;
 
+const RAIL_ROW: &str = "camera-order-row";
+
+fn drag_grip(p: StudioPalette) -> Div {
+    v_flex().flex_none().gap(px(3.)).children((0..3).map(|_| {
+        h_flex()
+            .gap(px(3.))
+            .children((0..2).map(|_| div().size(px(2.)).rounded_full().bg(p.dim)))
+    }))
+}
+
+fn trash_icon() -> Icon {
+    Icon::default().data(br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 6h18M9 6V3h6v3M5 6l1 14q0 1 1 1h10q1 0 1-1l1-14M10 10v7m4-7v7"/>
+    </svg>"#)
+}
+
+fn rail_remove(button: Button, p: StudioPalette) -> Div {
+    div()
+        .flex_none()
+        .invisible()
+        .group_hover(RAIL_ROW, |style| style.visible())
+        .child(
+            button
+                .ghost()
+                .xsmall()
+                .icon(trash_icon().text_color(p.muted)),
+        )
+}
+
+fn drop_marker(
+    style: StyleRefinement,
+    from: usize,
+    to: usize,
+    p: StudioPalette,
+) -> StyleRefinement {
+    if from == to {
+        return style;
+    }
+    let mark = style.border_0().border_color(p.accent).rounded_none();
+    if from < to {
+        mark.border_b_2()
+    } else {
+        mark.border_t_2()
+    }
+}
+
 #[derive(Clone)]
 struct SplitCompareDrag;
 
@@ -40,9 +86,55 @@ fn pointer_ratio(bounds: Bounds<Pixels>, x: Pixels) -> f32 {
     (f32::from(x - bounds.left()) / f32::from(bounds.size.width).max(1.)).clamp(0., 1.)
 }
 
+// Keep the photos together when a portrait or a short viewport leaves side margins.
+fn paired_frames(stage: Bounds<Pixels>, width: u32, height: u32) -> [Bounds<Pixels>; 2] {
+    let gap = px(8.).min(stage.size.width);
+    let half = size((stage.size.width - gap) / 2., stage.size.height);
+    let fit = photo_bounds(Bounds::new(stage.origin, half), width, height);
+    let center = stage.center().x;
+    [center - gap / 2. - fit.size.width, center + gap / 2.]
+        .map(|x| Bounds::new(point(x, fit.top()), fit.size))
+}
+
+fn zoomed(frame: Bounds<Pixels>, zoom: bool) -> Bounds<Pixels> {
+    if !zoom {
+        return frame;
+    }
+    Bounds::new(
+        frame.origin - point(frame.size.width / 2., frame.size.height / 2.),
+        size(frame.size.width * 2., frame.size.height * 2.),
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Bounds, photo_bounds, point, pointer_ratio, px, size};
+    use super::{Bounds, paired_frames, photo_bounds, point, pointer_ratio, px, size, zoomed};
+
+    #[test]
+    fn paired_previews_fit_both_photos_and_zoom_around_the_same_point() {
+        for (w, h) in [(960., 270.), (360., 540.), (499.5, 277.25)] {
+            let stage = Bounds::new(point(px(217.5), px(91.)), size(px(w), px(h)));
+            for (pw, ph) in [(720, 480), (320, 480), (720, 240)] {
+                let [left, right] = paired_frames(stage, pw, ph);
+                assert_eq!(left.size, right.size);
+                assert!((right.left() - left.right() - px(8.)).abs() < px(0.01));
+                for frame in [left, right] {
+                    assert!(frame.left() >= stage.left() - px(0.01));
+                    assert!(frame.right() <= stage.right() + px(0.01));
+                    assert!(frame.size.height <= stage.size.height + px(0.01));
+                    assert!(
+                        (f32::from(frame.size.width) / f32::from(frame.size.height)
+                            - pw as f32 / ph as f32)
+                            .abs()
+                            < 0.001
+                    );
+                    let crop = zoomed(frame, true);
+                    assert!((frame.center().x - crop.center().x).abs() < px(0.01));
+                    assert!((frame.center().y - crop.center().y).abs() < px(0.01));
+                }
+            }
+        }
+    }
     #[test]
     fn comparison_tracks_the_photo_after_resize_and_letterboxing() {
         for (w, h) in [(960., 270.), (360., 540.), (499.5, 277.25)] {
@@ -169,6 +261,7 @@ fn comparison(
     let original = photo.original.clone();
     let graded = studio.graded.clone();
     let split = enabled && studio.state.split_compare;
+    let paired = enabled && !split;
     let lang = studio.state.lang;
     let labels = [
         t(lang, "原图", "Original"),
@@ -212,54 +305,55 @@ fn comparison(
         .child(
             canvas(
                 move |stage, _, _| {
-                    let fit = photo_bounds(stage, width, rows);
-                    let image = if zoom {
-                        Bounds::new(
-                            fit.origin - point(fit.size.width / 2., fit.size.height / 2.),
-                            size(fit.size.width * 2., fit.size.height * 2.),
-                        )
-                    } else {
-                        fit
-                    };
-                    let bounds = image.intersect(&stage);
-                    measured.set(bounds);
-                    (bounds, image)
+                    if paired {
+                        let [left, right] = paired_frames(stage, width, rows);
+                        return (left, right, zoomed(left, zoom), zoomed(right, zoom));
+                    }
+                    let image = zoomed(photo_bounds(stage, width, rows), zoom);
+                    let visible = image.intersect(&stage);
+                    measured.set(visible);
+                    (visible, visible, image, image)
                 },
-                move |_, (bounds, image), window, cx| {
-                    let x = bounds.left() + bounds.size.width * ratio;
-                    if split || graded.is_none() {
+                move |_, (left, right, before, after), window, cx| {
+                    let x = left.left() + left.size.width * ratio;
+                    window.with_content_mask(Some(ContentMask { bounds: left }), |window| {
                         let _ = window.paint_image(
-                            image,
-                            image,
+                            before,
+                            before,
                             Default::default(),
                             original,
                             0,
                             false,
                         );
-                    }
+                    });
                     if let Some(graded) = graded {
-                        let clip = split.then(|| ContentMask {
-                            bounds: Bounds::new(
-                                point(x, bounds.top()),
-                                size(bounds.right() - x, bounds.size.height),
-                            ),
-                        });
-                        window.with_content_mask(clip, |window| {
+                        let clip = if split {
+                            Bounds::new(
+                                point(x, right.top()),
+                                size(right.right() - x, right.size.height),
+                            )
+                        } else {
+                            right
+                        };
+                        window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
                             let _ = window.paint_image(
-                                image,
-                                image,
+                                after,
+                                after,
                                 Default::default(),
                                 graded,
                                 0,
                                 false,
                             );
                         });
-                        if split {
-                            paint_comparison_labels(bounds, x, labels, window, cx);
+                        if paired {
+                            let bounds = left.union(&right);
+                            paint_comparison_labels(bounds, bounds.center().x, labels, window, cx);
+                        } else if split {
+                            paint_comparison_labels(left, x, labels, window, cx);
                         }
                     }
                     if split {
-                        paint_divider(window, bounds, x);
+                        paint_divider(window, left, x);
                     }
                 },
             )
@@ -345,11 +439,11 @@ pub(super) fn editor_preview(
                                 .when(split, |b| b.primary())
                                 .when(!split, |b| b.outline())
                                 .label(t(lang, "左右对比", "Split"))
-                                .tooltip(t(
-                                    lang,
-                                    "左侧原图，右侧效果",
-                                    "Original on the left, edited on the right",
-                                ))
+                                .tooltip(if split {
+                                    t(lang, "并排显示两张照片", "Show both photos side by side")
+                                } else {
+                                    t(lang, "拖动分隔线对比", "Compare with a draggable divider")
+                                })
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.toggle_split_compare(cx)),
                                 ),

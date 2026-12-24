@@ -78,6 +78,9 @@ fn options() -> Option<Options> {
     if page == "lut-drag" {
         pages.push(("lut-drag", StudioScreen::Luts));
     }
+    if page == "film-remove" {
+        pages.push(("film-remove", StudioScreen::Films));
+    }
     if matches!(page.as_str(), "home" | "all") {
         pages.push(("home-connected", StudioScreen::Home));
     }
@@ -140,7 +143,7 @@ fn options() -> Option<Options> {
 pub fn run() {
     let Some(options) = options() else {
         eprintln!(
-            "Usage: just snap [all|welcome|home|films|gr|luts|lut-drag|grain|apply|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
+            "Usage: just snap [all|welcome|home|films|film-remove|gr|luts|lut-drag|grain|apply|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
         );
         std::process::exit(2);
     };
@@ -247,6 +250,7 @@ pub fn run() {
                         studio.state.ram_activating = false;
                         studio.usb_watch_stop = None;
                         studio.navigate_to(screen, cx);
+                        studio.state.split_compare = !matches!(name, "film-remove" | "lut-drag");
                         studio.state.slot_tweak_open = matches!(name, "films-tune" | "film-grain");
                         studio.state.lut_tweak_open = name == "lut-grain";
                         studio.state.preview_zoom = matches!(name, "film-grain" | "lut-grain");
@@ -423,6 +427,17 @@ pub fn run() {
                     if name == "lut-drag" {
                         handle.update(cx, |_, window, cx| check_lut_drag(&view, window, cx))??;
                     }
+                    if name == "film-remove" {
+                        handle.update(cx, |_, window, cx| {
+                            let row = view.read(cx).slot_scroll.bounds_for_item(1).unwrap();
+                            let remove = point(row.right() - px(18.), row.center().y);
+                            let before = view.read(cx).state.slots.len();
+                            pointer_action(remove, remove, window, cx);
+                            let state = &view.read(cx).state;
+                            assert_eq!(state.slots.len(), before - 1);
+                            assert_eq!(state.selected_slot_idx, 0);
+                        })?;
+                    }
                     let image = handle.update(cx, |_, window, cx| {
                         window.refresh();
                         window.draw(cx).clear(cx);
@@ -459,6 +474,7 @@ pub fn run() {
 // Exercise the same hit testing and GPUI drag threshold as a real pointer.
 fn pointer_action(start: Point<Pixels>, end: Point<Pixels>, window: &mut Window, cx: &mut App) {
     window.simulate_mouse_move(start, cx);
+    window.draw(cx).clear(cx);
     window.dispatch_event(
         MouseDownEvent {
             button: MouseButton::Left,

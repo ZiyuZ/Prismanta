@@ -232,6 +232,7 @@ pub struct StudioState {
     // Film order and per-film tuning
     pub film_presets: Vec<FilmPreset>,
     pub slots: Vec<CameraSlot>,
+    removed_slots: Vec<CameraSlot>,
     pub selected_slot_idx: usize,
     pub film_category: FilmCategory,
     pub slot_tweak_open: bool,
@@ -607,6 +608,7 @@ impl StudioState {
             boot_mode: BootMode::Ram,
             film_presets,
             slots,
+            removed_slots: Vec::new(),
             selected_slot_idx: 0,
             film_category: FilmCategory::All,
             slot_tweak_open: false,
@@ -683,11 +685,58 @@ impl StudioState {
         self.slots_dirty = true;
     }
 
+    pub fn remove_film(&mut self, idx: usize) -> bool {
+        if self.slots.len() <= 1 || idx >= self.slots.len() {
+            return false;
+        }
+        self.removed_slots.push(self.slots.remove(idx));
+        for (i, slot) in self.slots.iter_mut().enumerate().skip(idx) {
+            slot.number = i + 1;
+        }
+        self.selected_slot_idx = if self.selected_slot_idx > idx {
+            self.selected_slot_idx - 1
+        } else {
+            self.selected_slot_idx.min(self.slots.len() - 1)
+        };
+        for cursor in [&mut self.card_layout.active, &mut self.card_layout.last] {
+            if *cursor as usize == idx + 1 {
+                *cursor = 0;
+            } else if *cursor as usize > idx + 1 {
+                *cursor -= 1;
+            }
+        }
+        self.slots_dirty = true;
+        true
+    }
+
+    pub fn add_film(&mut self, preset: usize) -> Option<usize> {
+        let index = self
+            .removed_slots
+            .iter()
+            .position(|s| s.preset_index == preset)?;
+        let mut slot = self.removed_slots.remove(index);
+        let pos = self.slots.len();
+        slot.number = pos + 1;
+        self.slots.push(slot);
+        for cursor in [&mut self.card_layout.active, &mut self.card_layout.last] {
+            if *cursor as usize > pos {
+                *cursor += 1;
+            }
+        }
+        self.slots_dirty = true;
+        Some(pos)
+    }
+
     pub fn move_slot(&mut self, from: usize, to: usize) -> bool {
         if from == to || from >= self.slots.len() || to >= self.slots.len() {
             return false;
         }
-        for cursor in [&mut self.card_layout.active, &mut self.card_layout.last] {
+        let mut preview = (self.selected_slot_idx + 1) as u16;
+        for cursor in [
+            &mut self.card_layout.active,
+            &mut self.card_layout.last,
+            &mut preview,
+        ] {
             let index = *cursor as usize;
             if index == from + 1 {
                 *cursor = (to + 1) as u16;
@@ -705,7 +754,7 @@ impl StudioState {
         for (i, slot) in self.slots.iter_mut().enumerate() {
             slot.number = i + 1;
         }
-        self.selected_slot_idx = to;
+        self.selected_slot_idx = preview as usize - 1;
         self.slots_dirty = true;
         true
     }
@@ -766,13 +815,32 @@ impl StudioState {
         true
     }
 
+    pub fn saved_slots(&self) -> Vec<SavedSlot> {
+        self.slots
+            .iter()
+            .chain(&self.removed_slots)
+            .enumerate()
+            .map(|(i, s)| SavedSlot {
+                film_id: self.film_presets[s.preset_index].id.to_string(),
+                strength: s.params.strength,
+                wb_warm: s.params.wb_warm,
+                wb_tint: s.params.wb_tint,
+                contrast: s.params.contrast,
+                grain: s.params.grain.index() as u8,
+                modified: s.modified,
+                hidden: i >= self.slots.len(),
+            })
+            .collect()
+    }
+
     pub fn restore_slots(&mut self, saved: &[SavedSlot]) {
-        if saved.is_empty() || saved.len() > self.slots.len() {
+        if saved.is_empty() || saved.len() > self.film_presets.len() {
             return;
         }
         // Apply the order atomically. Every film must appear exactly once.
         let mut seen = HashSet::new();
         let mut slots = Vec::with_capacity(saved.len());
+        let mut removed = Vec::new();
         for entry in saved {
             let Some(index) = self.film_presets.iter().position(|p| p.id == entry.film_id) else {
                 return;
@@ -780,7 +848,7 @@ impl StudioState {
             if !seen.insert(index) {
                 return;
             }
-            slots.push(CameraSlot {
+            let slot = CameraSlot {
                 number: slots.len() + 1,
                 preset_index: index,
                 params: FilmTuneParams {
@@ -791,10 +859,15 @@ impl StudioState {
                     grain: GrainLevel::from_index(entry.grain as usize),
                 },
                 modified: entry.modified,
-            });
+            };
+            if entry.hidden {
+                removed.push(slot);
+            } else {
+                slots.push(slot);
+            }
         }
         // Newly shipped presets follow the user's saved order.
-        for slot in &self.slots {
+        for slot in self.slots.iter().chain(&self.removed_slots) {
             if !seen.contains(&slot.preset_index) {
                 slots.push(CameraSlot {
                     number: slots.len() + 1,
@@ -802,7 +875,11 @@ impl StudioState {
                 });
             }
         }
-        self.slots = slots;
+        if !slots.is_empty() {
+            self.selected_slot_idx = self.selected_slot_idx.min(slots.len() - 1);
+            self.slots = slots;
+            self.removed_slots = removed;
+        }
     }
 
     pub fn camera_display_name(&self) -> &'static str {
@@ -871,14 +948,16 @@ impl StudioState {
         let mut items = library::builtin_resources();
         let mut ids: HashSet<_> = items.iter().map(|r| r.id).collect();
         let mut layout = self.card_layout.clone();
-        for (dst, slot) in layout.films.iter_mut().zip(&self.slots) {
-            *dst = Slot {
+        layout.films = self
+            .slots
+            .iter()
+            .map(|slot| Slot {
                 id: items[slot.preset_index].id,
                 params: slot.params,
                 unlisted: false,
                 modified: slot.modified,
-            };
-        }
+            })
+            .collect();
         let old = std::mem::take(&mut layout.quick);
         let mut seen = HashSet::new();
         for entry in &self.luts {
@@ -902,13 +981,14 @@ impl StudioState {
                 items.push(r);
             }
         }
+        let first_quick = layout.first_quick();
         for cursor in [&mut layout.active, &mut layout.last] {
             let i = *cursor as usize;
-            if i > library::SLOT_COUNT {
+            if i >= first_quick as usize {
                 *cursor = old
-                    .get(i - library::FIRST_QUICK as usize)
+                    .get(i - first_quick as usize)
                     .and_then(|s| layout.quick.iter().position(|q| q.id == s.id))
-                    .map_or(0, |j| j as u16 + library::FIRST_QUICK);
+                    .map_or(0, |j| j as u16 + first_quick);
             }
         }
         layout.language = self.prefs.osd_language as u8;
@@ -970,6 +1050,7 @@ impl StudioState {
         self.card_version = other.card_version;
         self.card_layout = other.card_layout;
         self.slots = other.slots;
+        self.removed_slots = other.removed_slots;
         self.luts = other.luts;
         self.selected_slot_idx = other.selected_slot_idx;
         self.selected_lut_idx = other.selected_lut_idx;
@@ -1034,12 +1115,29 @@ impl StudioState {
             ));
         }
         let mut layout = layout.clone();
-        layout.extend_films(&builtins)?;
-        for (slot, s) in self.slots.iter_mut().zip(&layout.films) {
-            slot.preset_index = films[&s.id];
-            slot.params = s.params;
-            slot.modified = s.modified;
-        }
+        layout.extend_films(&builtins, &items)?;
+        self.removed_slots = self
+            .slots
+            .drain(..)
+            .chain(self.removed_slots.drain(..))
+            .filter(|slot| {
+                !layout
+                    .films
+                    .iter()
+                    .any(|s| films[&s.id] == slot.preset_index)
+            })
+            .collect();
+        self.slots = layout
+            .films
+            .iter()
+            .enumerate()
+            .map(|(i, s)| CameraSlot {
+                number: i + 1,
+                preset_index: films[&s.id],
+                params: s.params,
+                modified: s.modified,
+            })
+            .collect();
         self.import_card_luts(items);
         let mut order = HashMap::new();
         for entry in &mut self.luts {
@@ -1055,14 +1153,14 @@ impl StudioState {
         }
         self.luts
             .sort_by_key(|e| order.get(&e.id).copied().unwrap_or(usize::MAX));
-        self.selected_slot_idx = if (1..library::FIRST_QUICK).contains(&layout.active) {
+        self.selected_slot_idx = if (1..layout.first_quick()).contains(&layout.active) {
             layout.active as usize - 1
         } else {
             0
         };
         self.selected_lut_idx = layout
             .active
-            .checked_sub(library::FIRST_QUICK)
+            .checked_sub(layout.first_quick())
             .and_then(|i| layout.quick.get(i as usize))
             .and_then(|slot| {
                 self.luts
@@ -1301,6 +1399,7 @@ mod tests {
                 contrast: -6.,
                 grain: 0,
                 modified: true,
+                hidden: false,
             })
             .collect();
         state.restore_slots(&order[..order.len() - 3]);
@@ -1561,6 +1660,7 @@ mod tests {
     #[test]
     fn dragging_slots_keeps_camera_numbers_and_moves_tuning_with_the_film() {
         let mut state = StudioState::new();
+        state.selected_slot_idx = 2;
         state.slots[2].params.contrast = -8.;
         state.slots[2].modified = true;
         let films = |state: &StudioState| {
@@ -1598,6 +1698,45 @@ mod tests {
         assert!(!state.slots_dirty);
         assert_eq!(state.selected_slot_idx, 11);
         assert_eq!(films(&state), expected);
+        assert!(state.move_slot(0, 12));
+        assert_eq!(state.selected_slot_idx, 10);
+        assert_eq!(state.selected_slot().params.contrast, -8.);
+    }
+
+    #[test]
+    fn removing_films_keeps_lut_positions_and_at_least_one_stock() -> io::Result<()> {
+        let mut state = StudioState::new();
+        let root =
+            std::env::current_exe()?.with_file_name(format!("film-menu-{}", std::process::id()));
+        std::fs::create_dir(&root)?;
+        let (items, mut layout) = state.card_contents();
+        layout.active = layout.first_quick() + 1;
+        layout.last = 2;
+        let lut = layout.quick[1].id;
+        state.accept_sync(&root, layout.clone(), CardVersion::saved(&items, layout));
+        assert!(state.remove_film(1));
+        let (_, shorter) = state.card_contents();
+        assert_eq!(shorter.active, shorter.first_quick() + 1);
+        assert_eq!(shorter.last, 0);
+        state.save_card(&root)?;
+        let mut loaded = StudioState::new();
+        assert!(loaded.read_card(&root)?);
+        assert_eq!(loaded.slots.len(), library::SLOT_COUNT - 1);
+        assert_eq!(
+            StudioState::resource(loaded.selected_lut().unwrap()).id,
+            lut
+        );
+        while loaded.slots.len() > 1 {
+            assert!(loaded.remove_film(0));
+        }
+        assert!(!loaded.remove_film(0));
+        assert_eq!(loaded.selected_slot().number, 1);
+        let (_, last) = loaded.card_contents();
+        assert_eq!(last.active, 3);
+        assert_eq!(last.quick[1].id, lut);
+        assert_eq!(loaded.add_film(library::FILM_ORDER[1]), Some(1));
+        assert_eq!(loaded.card_contents().1.active, 4);
+        std::fs::remove_dir_all(root)
     }
 
     #[test]

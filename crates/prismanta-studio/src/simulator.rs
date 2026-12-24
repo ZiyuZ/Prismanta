@@ -30,7 +30,7 @@ impl StudioState {
                         layout.quick.push(slot);
                         layout.quick.len() - 1
                     });
-                index as u16 + library::FIRST_QUICK
+                index as u16 + layout.first_quick()
             }
             _ => return None,
         };
@@ -150,13 +150,14 @@ mod tests {
         assert_eq!(items.len(), state.slots.len() + state.luts.len());
         assert_eq!(l.active, 2);
         assert_eq!(l.films[1].params.wb_warm, -7.);
+        state.remove_film(0);
         state.screen = StudioScreen::Luts;
         let before = state.pack_enabled_luts();
         state.selected_lut_idx = state.luts.iter().rposition(|e| !e.in_camera).unwrap();
         let (_, l) = state.preview_layout().unwrap();
         assert_eq!(l.quick.len(), before.0 + 1);
         assert_eq!(
-            l.quick[l.active as usize - prismanta_lut::library::FIRST_QUICK as usize].id,
+            l.quick[l.active as usize - state.slots.len() - 1].id,
             StudioState::resource(state.selected_lut().unwrap()).id
         );
         assert_eq!(state.pack_enabled_luts(), before);

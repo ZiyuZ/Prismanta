@@ -85,13 +85,14 @@ fn slot_row(
     let scroll = studio.slot_scroll.clone();
     h_flex()
         .id(("film-slot-row", idx))
+        .group(super::RAIL_ROW)
         .w_full()
         .min_w_0()
         .h(px(49.))
         .flex_none()
         .items_center()
         .px_2()
-        .gap(px(7.))
+        .gap(px(5.))
         .rounded(px(7.))
         .border_1()
         .border_color(rgba(0))
@@ -100,31 +101,29 @@ fn slot_row(
         .when(!selected, |el| el.hover(move |s| s.bg(p.hover)))
         .on_click(cx.listener(move |this, _, window, cx| this.select_slot(idx, window, cx)))
         .cursor_grab()
-        .tooltip(move |window, cx| Tooltip::new(name).build(window, cx))
+        .tooltip(move |window, cx| {
+            Tooltip::new(format!(
+                "{name} · {}",
+                t(lang, "拖动排序", "Drag to reorder")
+            ))
+            .build(window, cx)
+        })
         .on_drag(SlotDrag { from: idx, name }, move |drag, _, window, cx| {
             scroll_during_drag(scroll.clone(), window);
             cx.new(|_| drag.clone())
         })
         .drag_over::<SlotDrag>(move |style, drag, _, _| {
-            if drag.from == idx {
-                style
-            } else {
-                style.bg(p.accent_soft).border_color(p.accent)
-            }
+            super::drop_marker(style, drag.from, idx, p)
         })
-        .on_drop(cx.listener(move |this, drag: &SlotDrag, window, cx| {
-            let moving_selected = this.state.selected_slot_idx == drag.from;
+        .on_drop(cx.listener(move |this, drag: &SlotDrag, _, cx| {
             if this.state.move_slot(drag.from, idx) {
                 this.save_prefs(cx);
                 this.slot_scroll.scroll_to_item(idx);
-                if moving_selected {
-                    // Only the slot number changed. Keep the current graded frame.
-                    cx.notify();
-                } else {
-                    this.select_slot(idx, window, cx);
-                }
+                this.queue_simulator_update(cx);
+                cx.notify();
             }
         }))
+        .child(super::drag_grip(p))
         .child(
             div()
                 .w(px(19.))
@@ -175,21 +174,26 @@ fn slot_row(
                     )
                 }),
         )
-        .child(
-            div()
-                .flex_none()
-                .grid()
-                .grid_cols(2)
-                .gap(px(2.))
-                .w(px(7.))
-                .h(px(12.))
-                .children((0..6).map(|_| {
-                    div()
-                        .size(px(2.5))
-                        .rounded_full()
-                        .bg(if selected { p.accent } else { p.dim })
-                })),
-        )
+        .when(studio.state.slots.len() > 1, |el| {
+            el.child(super::rail_remove(
+                Button::new(("remove-film", idx))
+                    .tooltip(t(lang, "从机身列表移除", "Remove from camera menu"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        let selected = this.state.selected_slot_idx == idx;
+                        if this.state.remove_film(idx) {
+                            this.save_prefs(cx);
+                            if selected {
+                                this.select_slot(this.state.selected_slot_idx, window, cx);
+                            } else {
+                                this.queue_simulator_update(cx);
+                                cx.notify();
+                            }
+                        }
+                    })),
+                p,
+            ))
+        })
 }
 
 pub fn render_films_view(
@@ -217,14 +221,11 @@ pub fn render_films_view(
             continue;
         }
         let is_assigned = slot.preset_index == preset_idx;
-        let Some(slot_index) = studio
+        let slot_index = studio
             .state
             .slots
             .iter()
-            .position(|s| s.preset_index == preset_idx)
-        else {
-            continue;
-        };
+            .position(|s| s.preset_index == preset_idx);
         let brand = preset.brand;
         let iso = preset.iso;
         let name = preset.name;
@@ -234,7 +235,12 @@ pub fn render_films_view(
             h_flex()
                 .id(("film-preset-card", preset_idx))
                 .tooltip(move |window, cx| {
-                    Tooltip::new(format!("{name} · {brand} {iso}\n{desc}")).build(window, cx)
+                    let help = if slot_index.is_none() {
+                        t(lang, "添加到机身列表", "Add to camera menu")
+                    } else {
+                        desc
+                    };
+                    Tooltip::new(format!("{name} · {brand} {iso}\n{help}")).build(window, cx)
                 })
                 .w_full()
                 .min_w_0()
@@ -254,8 +260,18 @@ pub fn render_films_view(
                         .hover(move |s| s.bg(p.surface_2).border_color(p.border_hi))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.select_slot(slot_index, window, cx);
-                    this.slot_scroll.scroll_to_item(slot_index);
+                    let index = match slot_index {
+                        Some(index) => index,
+                        None => {
+                            let Some(index) = this.state.add_film(preset_idx) else {
+                                return;
+                            };
+                            this.save_prefs(cx);
+                            index
+                        }
+                    };
+                    this.select_slot(index, window, cx);
+                    this.slot_scroll.scroll_to_item(index);
                 }))
                 .child(
                     h_flex()
@@ -275,6 +291,9 @@ pub fn render_films_view(
                                 .child(name),
                         ),
                 )
+                .when(slot_index.is_none(), |el| {
+                    el.child(Icon::new(IconName::Plus).small().text_color(p.muted))
+                })
                 .when(is_assigned, |el| {
                     el.child(
                         Icon::new(IconName::CircleCheck)

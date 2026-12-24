@@ -14,6 +14,7 @@ pub struct SavedSlot {
     pub contrast: f32,
     pub grain: u8,
     pub modified: bool,
+    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -114,8 +115,8 @@ fn format_prefs_json(prefs: &StudioPrefs) -> String {
             let film_json = format!("\"{}\"", json_escape(&slot.film_id));
             let comma = if i + 1 < slots.len() { "," } else { "" };
             out.push_str(&format!(
-                "    {{\"film_id\": {film_json}, \"strength\": {}, \"wb_warm\": {}, \"wb_tint\": {}, \"contrast\": {}, \"grain\": {}, \"modified\": {}}}{comma}\n",
-                slot.strength, slot.wb_warm, slot.wb_tint, slot.contrast, slot.grain, slot.modified
+                "    {{\"film_id\": {film_json}, \"strength\": {}, \"wb_warm\": {}, \"wb_tint\": {}, \"contrast\": {}, \"grain\": {}, \"modified\": {}, \"hidden\": {}}}{comma}\n",
+                slot.strength, slot.wb_warm, slot.wb_tint, slot.contrast, slot.grain, slot.modified, slot.hidden
             ));
         }
         out.push_str("  ]\n}\n");
@@ -225,6 +226,7 @@ fn parse_slots_json(raw: &str) -> Option<Vec<SavedSlot>> {
             contrast: 0.0,
             grain: 0,
             modified: false,
+            hidden: false,
         };
         for pair in split_top_level(obj, ',') {
             let Some((raw_key, val)) = split_key_value(pair) else {
@@ -258,6 +260,7 @@ fn parse_slots_json(raw: &str) -> Option<Vec<SavedSlot>> {
                         slot.grain = v;
                     }
                 }
+                "hidden" => slot.hidden = val == "true",
                 "modified" => match val {
                     "true" => slot.modified = true,
                     "false" => slot.modified = false,
@@ -320,6 +323,27 @@ fn parse_prefs_json(text: &str) -> StudioPrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn removed_film_can_be_added_back_after_restart_with_tuning() {
+        let mut state = crate::state::StudioState::new();
+        let film = state.slots[1].preset_index;
+        state.slots[1].modified = true;
+        state.slots[1].params.contrast = 7.;
+        assert!(state.remove_film(1));
+        let prefs = StudioPrefs {
+            slots: Some(state.saved_slots()),
+            ..Default::default()
+        };
+        let mut reopened = crate::state::StudioState::new();
+        reopened.restore_slots(&parse_prefs_json(&format_prefs_json(&prefs)).slots.unwrap());
+        assert_eq!(reopened.slots.len(), state.slots.len());
+        let idx = reopened.add_film(film).unwrap();
+        assert_eq!(idx, state.slots.len());
+        assert_eq!(reopened.slots[idx].params.contrast, 7.);
+        assert!(reopened.slots[idx].modified);
+        assert!(reopened.add_film(film).is_none());
+    }
 
     #[test]
     fn saved_language_takes_priority_over_the_system() {

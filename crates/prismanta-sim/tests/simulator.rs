@@ -230,7 +230,7 @@ fn preview_and_reloads() {
     }
     let selected = Layout::read(&dir).unwrap().unwrap();
     assert_eq!(selected.quick_count(), layout.quick_count());
-    assert!(selected.quick[(selected.active - library::FIRST_QUICK) as usize].unlisted);
+    assert!(selected.quick[(selected.active - selected.first_quick()) as usize].unlisted);
     standalone.open_menu();
     for key in [Manage, Back, Set, Manage, Set] {
         standalone.send_key(key);
@@ -339,7 +339,7 @@ fn preview_and_reloads() {
     }
     let adjusted = Layout::read(&dir).unwrap().unwrap();
     let first = adjusted.active;
-    let index = (first - library::FIRST_QUICK) as usize;
+    let index = (first - adjusted.first_quick()) as usize;
     assert_eq!(adjusted.quick[index].params.strength, 95.);
     standalone.open_menu();
     for key in [Fn1, Right, Set] {

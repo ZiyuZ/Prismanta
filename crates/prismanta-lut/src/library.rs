@@ -10,7 +10,6 @@ use std::{
 
 pub const SLOT_COUNT: usize =
     u16::from_le_bytes([crate::BUILTIN_FILMS_NLUT[4], crate::BUILTIN_FILMS_NLUT[5]]) as usize;
-pub const FIRST_QUICK: u16 = SLOT_COUNT as u16 + 1;
 // Preserve the familiar opening four, followed by the rest of the catalog.
 pub const FILM_ORDER: [usize; SLOT_COUNT] = [
     0, 2, 13, 18, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 23,
@@ -231,8 +230,13 @@ impl Layout {
                 .all(|slot| slot.id != 0 && !slot.unlisted && seen.insert(slot.id))
     }
 
-    /// Append only missing stocks. LUT positions follow the film rows on disk.
-    pub fn extend_films(&mut self, catalog: &[Resource]) -> io::Result<()> {
+    pub fn first_quick(&self) -> u16 {
+        self.films.len() as u16 + 1
+    }
+
+    /// Append newly shipped stocks only. Stocks already on the card but
+    /// absent from the menu were deliberately removed by the user.
+    pub fn extend_films(&mut self, catalog: &[Resource], on_card: &[Resource]) -> io::Result<()> {
         let previous = self.films.len();
         let stocks = catalog
             .get(..SLOT_COUNT)
@@ -252,14 +256,16 @@ impl Layout {
         }
         for index in FILM_ORDER {
             let stock = &stocks[index];
-            if !self.films.iter().any(|slot| slot.id == stock.id) {
+            if !on_card.iter().any(|r| r.id == stock.id)
+                && !self.films.iter().any(|slot| slot.id == stock.id)
+            {
                 self.films.push(stock.slot());
             }
         }
         for cursor in [&mut self.active, &mut self.last] {
             if usize::from(*cursor) > previous {
                 *cursor = if usize::from(*cursor) <= previous + self.quick.len() {
-                    *cursor + (SLOT_COUNT - previous) as u16
+                    *cursor + (self.films.len() - previous) as u16
                 } else {
                     0
                 };
@@ -564,8 +570,8 @@ fn save_checked(
             return Err(invalid("资源 ID 重复"));
         }
     }
-    if !layout.valid_film_order() || layout.films.len() != items.iter().filter(|r| r.film).count() {
-        return Err(invalid("胶片列表必须包含全部胶片且不能重复"));
+    if !layout.valid_film_order() {
+        return Err(invalid("胶片列表不能为空或包含重复胶片"));
     }
     for (i, s) in layout.films.iter().chain(&layout.quick).enumerate() {
         if ids.get(&s.id) != Some(&(i < layout.films.len())) {
@@ -643,8 +649,13 @@ pub fn preview_card(items: &[Resource], layout: &Layout) -> io::Result<HashMap<S
     if items.len() > MAX_ITEMS || layout.films.len() + layout.quick.len() > MAX_ITEMS {
         return Err(invalid("资源库已满"));
     }
-    if !layout.valid_film_order() || layout.films.len() != items.iter().filter(|r| r.film).count() {
-        return Err(invalid("胶片列表必须包含全部胶片且不能重复"));
+    if !layout.valid_film_order()
+        || layout
+            .films
+            .iter()
+            .any(|slot| !items.iter().any(|r| r.film && r.id == slot.id))
+    {
+        return Err(invalid("胶片列表为空、包含重复胶片或缺少对应资源"));
     }
     let mut files = HashMap::new();
     let idx = encode_resources(items, |name, data| {
@@ -696,11 +707,11 @@ mod tests {
         layout.last = 1;
         layout.active = count as u16 + 2;
         let mut next = Layout::parse(&layout.encode(1)).unwrap();
-        next.extend_films(&items).unwrap();
+        next.extend_films(&items, &items[..count]).unwrap();
         assert_eq!(&next.films[..count], layout.films);
         assert_eq!(next.quick, layout.quick);
         assert_eq!(next.last, 1);
-        assert_eq!(next.active, FIRST_QUICK + 1);
+        assert_eq!(next.active, next.first_quick() + 1);
         assert_eq!(next.films.len(), SLOT_COUNT);
         assert_eq!(Layout::parse(&next.encode(1)), Some(next));
     }
@@ -733,9 +744,16 @@ mod tests {
     }
 
     #[test]
-    fn film_order_requires_the_whole_catalog_once() {
+    fn film_order_accepts_a_subset_but_requires_valid_unique_stocks() {
         let items = builtin_resources();
         let layout = Layout::initial(&items);
+        let mut subset = layout.clone();
+        subset.films.truncate(1);
+        subset.extend_films(&items, &items).unwrap();
+        assert_eq!(subset.films.len(), 1);
+        assert!(preview_card(&items, &subset).is_ok());
+        subset.films.clear();
+        assert!(preview_card(&items, &subset).is_err());
         assert!(Layout::parse(&layout.encode(1)).is_some());
         for replacement in [
             Slot::default(),

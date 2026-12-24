@@ -21,7 +21,7 @@ fn gr_films_are_reachable_by_dial_in_their_categories() {
             ..Layout::default()
         };
         camera
-            .mount_preview(library::preview_card(std::slice::from_ref(stock), &layout).unwrap())
+            .mount_preview(library::preview_card(&items, &layout).unwrap())
             .unwrap();
         camera.send_key(Set);
         for _ in 0..group {
