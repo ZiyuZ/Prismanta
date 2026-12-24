@@ -1,0 +1,660 @@
+/* g100d_main.c - Prismanta minimal standalone G100D (MC3231, fw V1.5) runtime entry.
+ *
+ * Strict freestanding C11, zero heap, zero libc, zero runtime Flash writes.
+ * All RAM code patches verify stock instruction words via g100d_verify_original_words()
+ * before installation and roll back atomically on any mismatch.
+ */
+
+#include "g100d_hal.h"
+#include "g100d_events.h"
+#include "prismanta_core.h"
+#include "prismanta_library.h"
+
+/* =========================================================================
+ * Verified G100D V1.5 Firmware Addresses (program base = 0x04A80000)
+ * ========================================================================= */
+#define FW_THUMB_FN(ret, name, off, ...) \
+    static ret (* const name)(__VA_ARGS__) = \
+        (ret (*)(__VA_ARGS__))((G100D_PROG_BASE + (off)) | 1u)
+
+#define FW_ARM_FN(ret, name, off, ...) \
+    static ret (* const name)(__VA_ARGS__) = \
+        (ret (*)(__VA_ARGS__))(G100D_PROG_BASE + (off))
+
+typedef struct {
+    uint8_t raw[0x20];
+} g100d_fs_file_t;
+
+/* File I/O (SD card a:\) */
+FW_THUMB_FN(int, fw_fs_open,  0x3E4968u, g100d_fs_file_t *f, const char *path, int mode, int access);
+FW_THUMB_FN(int, fw_fs_read,  0x3E4B26u, g100d_fs_file_t *f, void *buf, uint32_t len);
+FW_THUMB_FN(int, fw_fs_write, 0x3E4B64u, g100d_fs_file_t *f, const void *buf, uint32_t len);
+FW_THUMB_FN(int, fw_fs_close, 0x3E4B18u, g100d_fs_file_t *f);
+
+/* ARM D-cache helpers (used around SD DMA reads/writes) */
+FW_ARM_FN(void, fw_dcache_clean_inv, 0x4A4050u, void *addr, uint32_t len);
+FW_ARM_FN(void, fw_dcache_clean,     0x4A4164u, void *addr, uint32_t len);
+
+/* Interrupt masking for atomic 2-halfword RAM patches */
+FW_THUMB_FN(uint32_t, fw_irq_lock,    0x2FA680u, void);
+FW_THUMB_FN(void,     fw_irq_restore, 0x2FA68Cu, uint32_t state);
+
+/* Verified live key state (read at boot for safe-start bypass) */
+#define G100D_KEY_LIVE_STATE   0x06D1EC54u
+
+/* Verified RAM hook sites and stock Thumb-2 BL halfwords */
+#define G100D_LUT_HOOK_RAM     (G100D_PROG_BASE + 0x1F239Au) /* 0x04C7239A: bl 0x04C7194C */
+#define G100D_LUT_ORIG_HW0     0xF7FFu
+#define G100D_LUT_ORIG_HW1     0xFAD7u
+
+#define G100D_KEY_HOOK_RAM     (G100D_PROG_BASE + 0x2A2D1Au) /* 0x04D22D1A: bl 0x04D20AE8 */
+#define G100D_KEY_ORIG_HW0     0xF7FDu
+#define G100D_KEY_ORIG_HW1     0xFEE5u
+
+#define G100D_TOUCH1_HOOK_RAM  (G100D_PROG_BASE + 0x40C636u) /* 0x04E8C636: bl 0x04E8C104 */
+#define G100D_TOUCH1_ORIG_HW0  0xF7FFu
+#define G100D_TOUCH1_ORIG_HW1  0xFD65u
+
+#define G100D_TOUCH2_HOOK_RAM  (G100D_PROG_BASE + 0x40CCD0u) /* 0x04E8CCD0: bl 0x04E8C104 */
+#define G100D_TOUCH2_ORIG_HW0  0xF7FFu
+#define G100D_TOUCH2_ORIG_HW1  0xFA18u
+
+/* ISP 3D LUT section field offsets (relative to sec = image + G100D_LUT3D_SEC_OFFSET) */
+#define G100D_LUT_SEC_FLAGS    0x004u
+#define G100D_LUT_SEC_REG04    0x006u
+#define G100D_LUT_SEC_MODE     0x008u
+#define G100D_LUT_SEC_NODES    0x00Cu
+#define G100D_LUT_SEC_SIG      0xB70u
+#define G100D_LUT_MODE_CUSTOM  7u
+#define G100D_LUT_FLAGS_CUSTOM 0x05u
+
+#define PRISM_RUN_PATH         "a:\\PRISM.RUN"
+#define PRISM_STATE_MAGIC      0x4D535250u /* 'PRSM' */
+#define PRISM_INIT_PENDING     0x54494E49u /* 'INIT' (non-zero so it lives in .data) */
+#define PRISM_INIT_DONE        0x454E4F44u /* 'DONE' */
+
+#define PRISM_BOOT_UNINIT        0u
+#define PRISM_BOOT_ACTIVE        1u
+#define PRISM_BOOT_SAFE_BYPASS   2u
+#define PRISM_BOOT_CRASH_SKIPPED 3u
+#define PRISM_BOOT_VERIFY_FAILED 4u
+#define PRISM_BOOT_UI_FAILED     5u
+
+#define PRISM_HOOK_LUT           0x01u
+#define PRISM_HOOK_KEY           0x02u
+#define PRISM_HOOK_TOUCH1        0x04u
+#define PRISM_HOOK_TOUCH2        0x08u
+#define PRISM_HOOK_DISPLAY       0x10u
+
+/* Linker-provided NOLOAD region bounds */
+extern uint32_t __bss_start[];
+extern uint32_t __bss_end[];
+extern uint32_t __far_start[];
+extern uint32_t __far_end[];
+
+/* Assembly helpers and trampolines (entry.S) */
+extern void g100d_icache_inv_all(void);
+extern void g100d_dcache_clean_range(const void *addr, uint32_t len);
+extern void prismanta_lut_tramp(void);
+extern void prismanta_key_tramp(void);
+extern void prismanta_touch_tramp(void);
+extern void prismanta_display_tramp(void);
+uint32_t prismanta_display_hold(uint32_t *index);
+
+/* Public entry & hook callbacks (called from entry.S) */
+int prismanta_g100d_entry(uint32_t stage1_calls);
+void prismanta_lut_hook_pre(uint8_t *sec);
+void prismanta_key_hook_pre(uint32_t *kbuf);
+uint32_t prismanta_touch_hook_pre(const uint16_t *pkt);
+
+/* =========================================================================
+ * Runtime State (.data guard + lean .bss + bulk buffers in .far)
+ * ========================================================================= */
+typedef struct {
+    uint32_t magic;
+    uint32_t boot_calls;
+    uint32_t boot_status;
+    uint32_t hooks_mask;
+    uint32_t lut_calls;
+    uint32_t key_calls;
+    uint32_t touch_calls;
+    uint32_t lut_ready;
+    uint32_t lut_enabled;
+    uint32_t serial;
+    uint32_t staged_lut_index;
+    uint32_t staged_tuning;
+    int32_t  cfg_applied;
+    int32_t  last_file_rc;
+} prismanta_g100d_state_t;
+
+/* Kept in .data via non-zero sentinel so dirty RAM can never skip first-boot init
+ * and Stage-1 re-entry never clears live state on subsequent calls.
+ */
+static uint32_t g_init_sentinel = PRISM_INIT_PENDING;
+
+static prismanta_g100d_state_t g_state;
+static prismanta_app_t g_app;
+static g100d_boot_cfg_t g_boot_cfg;
+static g100d_events_t g_events;
+static uint32_t g_packed_front;
+static uint8_t g_ui_stack[G100D_TASK_STACK_BYTES] __attribute__((section(".far"), aligned(64)));
+_Static_assert(G100D_BAND_BYTES <= PM_LAYOUT_BYTES, "OSD band must fit the shared SD workspace");
+
+bool g100d_draw_osd(uint8_t *rgba, size_t capacity) {
+    prismanta_fb_t fb = { PRISMANTA_SIM_WIDTH, PRISMANTA_SIM_HEIGHT, rgba };
+    return prismanta_app_draw_osd(&g_app, &fb, capacity);
+}
+
+/* Large buffers live in FARPOOL (256 KiB) to preserve tight .bss headroom. */
+static uint16_t g_packed_lut[2][G100D_LUT3D_PACKED_U16]
+    __attribute__((section(".far"), aligned(64)));
+static uint8_t g_cfg_buf[512]
+    __attribute__((section(".far"), aligned(64)));
+/* The menu borrows this data for its lifetime. Keep it off the task stack. */
+static prismanta_library_t g_library
+    __attribute__((section(".far"), aligned(64)));
+
+/* =========================================================================
+ * Minimal freestanding memory & SD helpers
+ * ========================================================================= */
+static void zero_u32_range(uint32_t *start, uint32_t *end) {
+    for (uint32_t *p = start; p < end; ++p) {
+        *p = 0u;
+    }
+}
+
+static void zero_bytes(void *dst, size_t len) {
+    uint8_t *p = (uint8_t *)dst;
+    for (size_t i = 0u; i < len; ++i) {
+        p[i] = 0u;
+    }
+}
+
+static size_t ascii_len(const char *s) {
+    size_t n = 0u;
+    while (s[n] != '\0') {
+        ++n;
+    }
+    return n;
+}
+
+static bool ascii_starts_with(const char *buf, size_t len, const char *prefix) {
+    size_t i = 0u;
+    while (prefix[i] != '\0') {
+        if (i >= len || buf[i] != prefix[i]) {
+            return false;
+        }
+        ++i;
+    }
+    return true;
+}
+
+static int sd_read_file(const char *path, void *dst, uint32_t max_len) {
+    g100d_fs_file_t f;
+    zero_bytes(&f, sizeof(f));
+    int rc = fw_fs_open(&f, path, 2, 0);
+    g_state.last_file_rc = rc;
+    if (rc < 0) {
+        return -1;
+    }
+    fw_dcache_clean_inv(dst, max_len);
+    int n = fw_fs_read(&f, dst, max_len);
+    fw_dcache_clean_inv(dst, max_len);
+    (void)fw_fs_close(&f);
+    return n;
+}
+
+static int sd_write_bytes(const char *path, const void *text, uint32_t len) {
+    g100d_fs_file_t f;
+    zero_bytes(&f, sizeof(f));
+    int rc = fw_fs_open(&f, path, 1, 1);
+    g_state.last_file_rc = rc;
+    if (rc < 0) {
+        return -1;
+    }
+    fw_dcache_clean((void *)(uintptr_t)text, len);
+    int n = fw_fs_write(&f, text, len);
+    (void)fw_fs_close(&f);
+    return n;
+}
+
+static int sd_write_file(const char *path, const char *text) {
+    return sd_write_bytes(path, text, (uint32_t)ascii_len(text));
+}
+
+static int profile_read(const char *leaf, void *dst, size_t cap) {
+    char path[22];
+    for (size_t i = 0; i < 9u; ++i) path[i] = "a:\\PRISM\\"[i];
+    const size_t n = ascii_len(leaf);
+    if (n > 12u) return -1;
+    for (size_t i = 0; i <= n; ++i) path[9u+i] = leaf[i];
+    return sd_read_file(path, dst, (uint32_t)cap);
+}
+
+static int layout_write(const char *leaf, const void *src, size_t len) {
+    if (len > PM_LAYOUT_BYTES) return -1;
+    return sd_write_bytes(leaf[4] == '1' ? "a:\\PRISM\\USER1.DAT" : "a:\\PRISM\\USER0.DAT",
+                          src, (uint32_t)len);
+}
+
+/* =========================================================================
+ * Crash-Loop Breaker (a:\PRISM.RUN) & Safe-Start Key Bypass
+ * ========================================================================= */
+static bool crash_guard_prev_failed(void) {
+    int n = sd_read_file(PRISM_RUN_PATH, g_cfg_buf, 32u);
+    if (n <= 0) {
+        return false;
+    }
+    return ascii_starts_with((const char *)g_cfg_buf, (size_t)n, "starting");
+}
+
+static bool safe_start_requested(void) {
+    const volatile uint32_t live = *(const volatile uint32_t *)G100D_KEY_LIVE_STATE;
+    return (live & (G100D_KEY_DISP | G100D_KEY_DEL)) != 0u;
+}
+
+/* =========================================================================
+ * Verified RAM Thumb-2 BL Hook Patching (with atomic rollback)
+ * ========================================================================= */
+typedef struct {
+    uint32_t site_ram;
+    uint16_t orig_hw0;
+    uint16_t orig_hw1;
+    uint32_t tramp_addr;
+    uint32_t mask_bit;
+} g100d_hook_desc_t;
+
+static bool encode_t2_bl(uint32_t src_addr, uint32_t dst_addr, uint16_t out[2]) {
+    const int32_t delta = (int32_t)((dst_addr & ~1u) - (src_addr + 4u));
+    if (delta < -16777216 || delta > 16777214) {
+        return false;
+    }
+    const uint32_t d = (uint32_t)delta;
+    const uint32_t s = (d >> 24u) & 1u;
+    const uint32_t i1 = (d >> 23u) & 1u;
+    const uint32_t i2 = (d >> 22u) & 1u;
+    const uint32_t imm10 = (d >> 12u) & 0x3FFu;
+    const uint32_t imm11 = (d >> 1u) & 0x7FFu;
+    const uint32_t j1 = (~(i1 ^ s)) & 1u;
+    const uint32_t j2 = (~(i2 ^ s)) & 1u;
+    out[0] = (uint16_t)(0xF000u | (s << 10u) | imm10);
+    out[1] = (uint16_t)(0xD000u | (j1 << 13u) | (j2 << 11u) | imm11);
+    return true;
+}
+
+static uint32_t read_site_word_aligned(uint32_t site_ram) {
+    /* Read halfword-by-halfword to avoid unaligned 32-bit faults on 2-byte sites. */
+    const volatile uint16_t *p = (const volatile uint16_t *)site_ram;
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 16u);
+}
+
+static void write_site_halfwords(uint32_t site_ram, const uint16_t hw[2]) {
+    const uint32_t irq_state = fw_irq_lock();
+    volatile uint16_t *p = (volatile uint16_t *)site_ram;
+    p[0] = hw[0];
+    p[1] = hw[1];
+    fw_irq_restore(irq_state);
+
+    g100d_dcache_clean_range((const void *)site_ram, 4u);
+    g100d_icache_inv_all();
+}
+
+static bool verify_hook_site(const g100d_hook_desc_t *h) {
+    const uint32_t live_word = read_site_word_aligned(h->site_ram);
+    const uint32_t expected_word =
+        (uint32_t)h->orig_hw0 | ((uint32_t)h->orig_hw1 << 16u);
+    return g100d_verify_original_words(&live_word, &expected_word, 1u);
+}
+
+static void rollback_hooks(const g100d_hook_desc_t *hooks, size_t count) {
+    for (size_t i = 0u; i < count; ++i) {
+        if ((g_state.hooks_mask & hooks[i].mask_bit) != 0u) {
+            const uint16_t orig_hw[2] = { hooks[i].orig_hw0, hooks[i].orig_hw1 };
+            write_site_halfwords(hooks[i].site_ram, orig_hw);
+            g_state.hooks_mask &= ~hooks[i].mask_bit;
+        }
+    }
+}
+
+static bool install_verified_hooks(void) {
+    const g100d_hook_desc_t hooks[4] = {
+        { G100D_LUT_HOOK_RAM,    G100D_LUT_ORIG_HW0,    G100D_LUT_ORIG_HW1,
+          (uint32_t)(uintptr_t)&prismanta_lut_tramp,   PRISM_HOOK_LUT },
+        { G100D_KEY_HOOK_RAM,    G100D_KEY_ORIG_HW0,    G100D_KEY_ORIG_HW1,
+          (uint32_t)(uintptr_t)&prismanta_key_tramp,   PRISM_HOOK_KEY },
+        { G100D_TOUCH1_HOOK_RAM, G100D_TOUCH1_ORIG_HW0, G100D_TOUCH1_ORIG_HW1,
+          (uint32_t)(uintptr_t)&prismanta_touch_tramp, PRISM_HOOK_TOUCH1 },
+        { G100D_TOUCH2_HOOK_RAM, G100D_TOUCH2_ORIG_HW0, G100D_TOUCH2_ORIG_HW1,
+          (uint32_t)(uintptr_t)&prismanta_touch_tramp, PRISM_HOOK_TOUCH2 },
+    };
+
+    /* Phase 1: verify every stock instruction word before modifying RAM. */
+    for (size_t i = 0u; i < 4u; ++i) {
+        if (!verify_hook_site(&hooks[i])) {
+            return false;
+        }
+    }
+
+    /* Phase 2: patch sites and confirm readback; roll back all on any failure. */
+    for (size_t i = 0u; i < 4u; ++i) {
+        uint16_t patch_hw[2];
+        if (!encode_t2_bl(hooks[i].site_ram, hooks[i].tramp_addr, patch_hw)) {
+            rollback_hooks(hooks, 4u);
+            return false;
+        }
+        write_site_halfwords(hooks[i].site_ram, patch_hw);
+        const uint32_t readback = read_site_word_aligned(hooks[i].site_ram);
+        const uint32_t expected =
+            (uint32_t)patch_hw[0] | ((uint32_t)patch_hw[1] << 16u);
+        if (!g100d_verify_original_words(&readback, &expected, 1u)) {
+            rollback_hooks(hooks, 4u);
+            return false;
+        }
+        g_state.hooks_mask |= hooks[i].mask_bit;
+    }
+
+    return true;
+}
+
+/* =========================================================================
+ * 9x9x9 LUT Staging (packs into inactive double-buffer slot via HAL packer)
+ * ========================================================================= */
+static void stage_active_lut_if_changed(void) {
+    if (!prismanta_app_is_lut_active(&g_app)) {
+        g_state.lut_enabled = 0u;
+        g_state.staged_lut_index = 0u;
+        return;
+    }
+    const uint32_t resource = g_library.cached[g_library.current];
+    const uint32_t tuning = g_app.lut_strength | ((uint32_t)(uint8_t)g_app.wb_warm << 8) |
+                            ((uint32_t)(uint8_t)g_app.wb_tint << 16) | ((uint32_t)(uint8_t)g_app.contrast << 24);
+    if (resource == g_state.staged_lut_index && tuning == g_state.staged_tuning &&
+        g_state.lut_enabled && g_state.lut_ready) return;
+    const uint8_t *table = prismanta_output_table(&g_app, g_library.scratch, sizeof(g_library.scratch));
+    if (!table) {
+        g_state.lut_enabled = 0u;
+        return;
+    }
+    const uint32_t back = g_packed_front ^ 1u;
+    g100d_lut3d_pack(g_packed_lut[back], table);
+    __asm__ volatile("dmb sy" ::: "memory");
+    g_packed_front = back;
+    g_state.serial++;
+    g_state.staged_lut_index = resource;
+    g_state.staged_tuning = tuning;
+    g_state.lut_ready = 1u;
+    g_state.lut_enabled = 1u;
+}
+
+/* =========================================================================
+ * Hook Callbacks (invoked from entry.S trampolines)
+ * ========================================================================= */
+
+/* ISP 3D LUT apply hook: writes the double-buffered packed 9x9x9 table into sec. */
+void prismanta_lut_hook_pre(uint8_t *sec) {
+    g_state.lut_calls++;
+    if (sec == NULL || g_state.lut_enabled == 0u || g_state.lut_ready == 0u) {
+        return;
+    }
+
+    const uint16_t *src = g_packed_lut[g_packed_front];
+    volatile uint32_t *dst = (volatile uint32_t *)(sec + G100D_LUT_SEC_NODES);
+    for (uint32_t i = 0u; i < G100D_LUT3D_NODES; ++i) {
+        dst[i] = (uint32_t)src[2u * i] | ((uint32_t)src[2u * i + 1u] << 16u);
+    }
+
+    sec[G100D_LUT_SEC_FLAGS] = G100D_LUT_FLAGS_CUSTOM;
+    *(volatile uint16_t *)(sec + G100D_LUT_SEC_REG04) = 0u;
+    *(volatile uint32_t *)(sec + G100D_LUT_SEC_MODE) = G100D_LUT_MODE_CUSTOM;
+
+    /* Unique signature so the ISP writer pushes updated nodes instead of reusing cache. */
+    const uint32_t serial = g_state.serial;
+    sec[G100D_LUT_SEC_SIG + 0u] = (uint8_t)serial;
+    sec[G100D_LUT_SEC_SIG + 1u] = (uint8_t)(serial >> 8u);
+    sec[G100D_LUT_SEC_SIG + 2u] = (uint8_t)(serial >> 16u);
+    sec[G100D_LUT_SEC_SIG + 3u] = (uint8_t)'L';
+    *(volatile uint16_t *)(sec + G100D_LUT_SEC_SIG + 4u) =
+        (uint16_t)(0x5800u | (serial >> 24u));
+    *(volatile uint16_t *)(sec + G100D_LUT_SEC_SIG + 6u) = 0x4C33u;
+}
+
+/* Input callbacks only capture samples. The UI thread owns the app, SD and compositor. */
+void prismanta_key_hook_pre(uint32_t *kbuf) {
+    g_state.key_calls++;
+    if (kbuf && g100d_post_keys(&g_events, kbuf[1])) {
+        kbuf[1] = 0u;
+        kbuf[3] = 0u;
+    }
+}
+
+uint32_t prismanta_touch_hook_pre(const uint16_t *pkt) {
+    g_state.touch_calls++;
+    return g100d_post_touch(&g_events, pkt) ? 1u : 0u;
+}
+
+/* G100D V1.5 user-interface task and LCD plane. The manager exposes a pair
+ * of 1024-word-stride surfaces. Never retain a writable mapping across swaps. */
+typedef struct {
+    uint32_t attributes, argument;
+    void (*entry)(uint32_t);
+    int priority;
+    uint32_t stack_bytes;
+    void *stack;
+} g100d_task_t;
+
+FW_THUMB_FN(int, ui_delay, 0x2FA7E4u, uint32_t milliseconds);
+FW_THUMB_FN(int, ui_create, 0x124DC8u, const g100d_task_t *task);
+
+#define UI_LCD_MANAGER 0x08623328u
+#define LCD_BYTES (G100D_LCD_WORDS * 4u)
+
+static bool valid_plane(uintptr_t addr) {
+    if ((addr & 255u) || addr < 0x04000000u || addr > 0x0F000000u - LCD_BYTES) return false;
+    return addr + LCD_BYTES <= G100D_FARPOOL_BASE || addr >= G100D_BSS_HARD_CAP;
+}
+
+static bool lcd_pair(uint32_t **front, const uint32_t **back, uint16_t *current) {
+    const uintptr_t manager = *(volatile uint32_t *)(UI_LCD_MANAGER + 0x2cu);
+    if ((manager & 3u) || manager < 0x04000000u || manager > 0x10000000u - 24u) return false;
+    const uint16_t index = *(volatile uint16_t *)(manager + 14u);
+    if (index > 1u) return false;
+    const uintptr_t a = *(volatile uint32_t *)(manager + 16u) & ~0x10000000u;
+    const uintptr_t b = *(volatile uint32_t *)(manager + 20u) & ~0x10000000u;
+    if (!valid_plane(a) || !valid_plane(b) || (a > b ? a - b : b - a) < LCD_BYTES) return false;
+    if (*(volatile uint16_t *)(manager + 14u) != index ||
+        *(volatile uint32_t *)(UI_LCD_MANAGER + 0x2cu) != manager) return false;
+    *front = (uint32_t *)(index == 1u ? a : b);
+    *back = (const uint32_t *)(index == 1u ? b : a);
+    if (current) *current = index;
+    return true;
+}
+
+/* Called on the display thread. No rendering, waits or file I/O here. */
+uint32_t prismanta_display_hold(uint32_t *index) {
+    if (!atomic_load(&g_events.display_budget) || !index || ((uintptr_t)index & 3u)) return 0u;
+    uint32_t *front;
+    const uint32_t *back;
+    uint16_t current;
+    if (!lcd_pair(&front, &back, &current)) return 0u;
+    return g100d_keep_front(&g_events, current, index) ? 1u : 0u;
+}
+
+/* The display module can load later than the startup hooks. Only touch
+ * its aligned BL once the manager exists and the V1.5 instruction matches. */
+static bool ensure_display_hook(void) {
+    const g100d_hook_desc_t hook = {
+        0x054BEB94u, 0xF034u, 0xFB5Du, (uint32_t)(uintptr_t)&prismanta_display_tramp, PRISM_HOOK_DISPLAY
+    };
+    uint16_t patch[2];
+    if (!encode_t2_bl(hook.site_ram, hook.tramp_addr, patch)) return false;
+    const uint32_t word = (uint32_t)patch[0] | ((uint32_t)patch[1] << 16u);
+    volatile uint32_t *site = (volatile uint32_t *)hook.site_ram;
+    if (g_state.hooks_mask & PRISM_HOOK_DISPLAY) return *site == word;
+    if (!verify_hook_site(&hook)) return false;
+    const uint32_t irq = fw_irq_lock();
+    const uint32_t stock = (uint32_t)hook.orig_hw0 | ((uint32_t)hook.orig_hw1 << 16u);
+    if (*site == stock) {
+        *site = word;
+        if (*site != word) *site = stock;
+        else g_state.hooks_mask |= PRISM_HOOK_DISPLAY;
+        g100d_dcache_clean_range((const void *)site, 4u);
+        g100d_icache_inv_all();
+    }
+    fw_irq_restore(irq);
+    return (g_state.hooks_mask & PRISM_HOOK_DISPLAY) != 0u;
+}
+
+static bool lcd_current(const uint32_t *front, const uint32_t *back) {
+    uint32_t *f;
+    const uint32_t *b;
+    return atomic_load(&g_events.display_budget) && lcd_pair(&f, &b, NULL) && f == front && b == back;
+}
+
+static void lcd_prepare(const void *src, uint32_t bytes) {
+    fw_dcache_clean_inv((void *)src, bytes);
+}
+
+static void ui_task(uint32_t argument) {
+    (void)argument;
+    stage_active_lut_if_changed();
+    g100d_lcd_t lcd = {.words = G100D_LCD_WORDS, .current = lcd_current,
+                       .prepare = lcd_prepare, .publish = fw_dcache_clean};
+    const uint32_t *painted = NULL, *stock = NULL;
+    uint32_t now = 0u, last_input = 0u;
+    bool ready = false;
+    unsigned interrupted = 0u;
+    for (;;) {
+        if (!lcd_pair(&lcd.front, &lcd.back, NULL) || !ensure_display_hook()) {
+            if (ready) {
+                g100d_events_enable(&g_events, false);
+                g100d_ui_close(&g_events.input, &g_app);
+                painted = NULL;
+                interrupted = 0u;
+                ready = false;
+            }
+            (void)ui_delay(50u);
+            now += 50u;
+            continue;
+        }
+        if (!ready) {
+            g100d_events_enable(&g_events, true);
+            ready = true;
+        }
+        const bool changed = g100d_dispatch(&g_events, &g_app, now);
+        if (changed) {
+            last_input = now;
+            stage_active_lut_if_changed();
+        }
+        if (g_app.menu_open) {
+            const bool acquiring = !atomic_load(&g_events.display_budget);
+            g100d_hold_display(&g_events, true);
+            if (acquiring) {
+                /* Allow an in-flight swap to finish, then sample the pair again. */
+                painted = NULL;
+                (void)ui_delay(16u);
+                now += 16u;
+                continue;
+            }
+            if (changed || painted != lcd.front || stock != lcd.back) {
+                /* No library calls during rendering. The SD transfer buffer is idle. */
+                if (g100d_lcd_present(&lcd, &g_app, g_library.scratch, sizeof(g_library.scratch))) {
+                    painted = lcd.front;
+                    stock = lcd.back;
+                    interrupted = 0u;
+                } else {
+                    painted = NULL;
+                    /* A rapidly changing LCD mode must not trap controls behind
+                     * a menu that has never reached the screen. */
+                    if (++interrupted >= 3u) {
+                        g100d_events_enable(&g_events, false);
+                        g100d_ui_close(&g_events.input, &g_app);
+                        ready = false;
+                        interrupted = 0u;
+                    }
+                }
+            } else if (now - last_input >= 85u) {
+                prismanta_library_idle(&g_app);
+            }
+        } else {
+            if (painted == lcd.front && stock == lcd.back)
+                (void)g100d_lcd_present(&lcd, NULL, NULL, 0u);
+            painted = NULL;
+            g100d_hold_display(&g_events, false);
+        }
+        const uint32_t delay = g_app.menu_open ? 16u : 25u;
+        (void)ui_delay(delay);
+        now += delay;
+    }
+}
+
+static const g100d_task_t ui_descriptor = {
+    .attributes = 2u, .entry = ui_task, .priority = 150,
+    .stack_bytes = sizeof(g_ui_stack), .stack = g_ui_stack
+};
+
+/* =========================================================================
+ * Stage-2 Entry Point (called from entry.S @ 0x05380005)
+ * ========================================================================= */
+int prismanta_g100d_entry(uint32_t stage1_calls) {
+    g100d_icache_inv_all();
+
+    if (g_init_sentinel == PRISM_INIT_DONE) {
+        g_state.boot_calls = stage1_calls;
+        return (g_state.boot_status == PRISM_BOOT_ACTIVE) ? 1 : 0;
+    }
+
+    zero_u32_range(__bss_start, __bss_end);
+    zero_u32_range(__far_start, __far_end);
+    g_init_sentinel = PRISM_INIT_DONE;
+
+    g_state.magic = PRISM_STATE_MAGIC;
+    g_state.boot_calls = stage1_calls;
+    g_state.serial = 1u;
+
+    /* 1. Safe-start bypass: holding DISP or BACK (DEL) keeps the camera 100% stock. */
+    if (safe_start_requested()) {
+        g_state.boot_status = PRISM_BOOT_SAFE_BYPASS;
+        (void)sd_write_file(PRISM_RUN_PATH, "safe\n");
+        return 0;
+    }
+
+    /* 2. Crash-loop breaker: skip booting if the previous attempt never cleared PRISM.RUN. */
+    if (crash_guard_prev_failed()) {
+        g_state.boot_status = PRISM_BOOT_CRASH_SKIPPED;
+        (void)sd_write_file(PRISM_RUN_PATH, "skipped\n");
+        return 0;
+    }
+    (void)sd_write_file(PRISM_RUN_PATH, "starting\n");
+
+    /* 3. Load Prismanta preferences and the optional menu color library. */
+    const int cfg_bytes = sd_read_file(G100D_CFG_PATH, g_cfg_buf, (uint32_t)sizeof(g_cfg_buf));
+    const size_t cfg_len = (cfg_bytes > 0) ? (size_t)cfg_bytes : 0u;
+    g_state.cfg_applied = g100d_parse_cfg((const char *)g_cfg_buf, cfg_len, &g_boot_cfg);
+
+    prismanta_app_init(&g_app, g100d_target_hal());
+    /* The desktop simulator starts open. On camera the stock view owns input until triggered. */
+    g_app.menu_open = 0u;
+    g_app.lang_id = g_boot_cfg.lang_id;
+    g_app.trigger_mode = g_boot_cfg.trigger_mode;
+    g_app.auto_apply = g_boot_cfg.auto_apply;
+    g_app.half_shutter_exit = g_boot_cfg.half_shutter_exit;
+    (void)prismanta_library_mount(&g_app, &g_library, profile_read, layout_write);
+
+    /* 4. Verify stock instruction words and install RAM hooks (roll back on any mismatch). */
+    if (!install_verified_hooks()) {
+        g_state.boot_status = PRISM_BOOT_VERIFY_FAILED;
+        (void)sd_write_file(PRISM_RUN_PATH, "verify_fail\n");
+        return 0;
+    }
+
+    if (ui_create(&ui_descriptor) <= 0) {
+        g_state.boot_status = PRISM_BOOT_UI_FAILED;
+        (void)sd_write_file(PRISM_RUN_PATH, "ui_fail\n");
+        return 0;
+    }
+
+    /* 5. Mark healthy boot by clearing the "starting" sentinel in a:\PRISM.RUN. */
+    g_state.boot_status = PRISM_BOOT_ACTIVE;
+    (void)sd_write_file(PRISM_RUN_PATH, "ok\n");
+    return 1;
+}

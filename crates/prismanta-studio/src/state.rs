@@ -1,0 +1,1290 @@
+use std::path::PathBuf;
+
+use prismanta_flash::{CameraCfg, CameraModel, SdCardInfo};
+use prismanta_lut::library::{self, CardVersion, Layout, Resource, Slot};
+use prismanta_lut::{FilmTuneParams, GrainLevel, Lut3D, LutInputBase, NlutPack, NlutRecord};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+    path::Path,
+};
+
+use crate::i18n::{UiLang, t};
+use crate::prefs_store::SavedSlot;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StudioScreen {
+    Welcome,
+    Home,
+    Films,
+    Luts,
+    Firmware,
+    Install,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilmCategory {
+    All,
+    Negative,
+    Slide,
+    Cinema,
+    Monochrome,
+}
+
+impl FilmCategory {
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::Negative,
+        Self::Slide,
+        Self::Cinema,
+        Self::Monochrome,
+    ];
+
+    pub fn label(self, lang: UiLang) -> &'static str {
+        match self {
+            Self::All => t(lang, "全部", "All"),
+            Self::Negative => t(lang, "负片", "Negative"),
+            Self::Slide => t(lang, "反转片", "Slide"),
+            Self::Cinema => t(lang, "电影", "Cinema"),
+            Self::Monochrome => t(lang, "黑白", "Mono"),
+        }
+    }
+}
+
+/// LUT group filter matching the 326-LUT pack categories + Custom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LutGroupFilter {
+    All,
+    Synced,
+    Negative,
+    Slide,
+    Cinema,
+    Fuji,
+    Mono,
+    Creative,
+    Custom,
+}
+
+impl LutGroupFilter {
+    pub const ALL: [Self; 9] = [
+        Self::All,
+        Self::Synced,
+        Self::Negative,
+        Self::Slide,
+        Self::Cinema,
+        Self::Fuji,
+        Self::Mono,
+        Self::Creative,
+        Self::Custom,
+    ];
+
+    pub fn label(self, lang: UiLang) -> &'static str {
+        match self {
+            Self::All => t(lang, "全部", "All"),
+            Self::Synced => t(lang, "快捷", "Quick"),
+            Self::Negative => t(lang, "负片", "Negative"),
+            Self::Slide => t(lang, "反转片", "Slide"),
+            Self::Cinema => t(lang, "电影", "Print"),
+            Self::Fuji => t(lang, "富士", "Fuji"),
+            Self::Mono => t(lang, "黑白", "B&W"),
+            Self::Creative => t(lang, "创意", "Creative"),
+            Self::Custom => t(lang, "自定义", "Custom"),
+        }
+    }
+
+    pub fn matches(self, entry: &LutEntry) -> bool {
+        match self {
+            Self::All => true,
+            Self::Synced => entry.in_camera,
+            Self::Negative => matches!(entry.group, 2..=4),
+            Self::Slide => entry.group == 5,
+            Self::Cinema => entry.group == 6,
+            Self::Fuji => entry.group == 8,
+            Self::Mono => entry.group == 9,
+            Self::Creative => matches!(entry.group, 0 | 1 | 7 | 10),
+            Self::Custom => entry.group == 11,
+        }
+    }
+}
+
+pub fn lut_group_name(group: u8, lang: UiLang) -> &'static str {
+    match group {
+        0 => "Prismanta",
+        1 => t(lang, "曝光辅助", "Exposure"),
+        2 => t(lang, "彩色负片", "Negative"),
+        3 => t(lang, "现代负片", "New Neg"),
+        4 => t(lang, "复古负片", "Classic Neg"),
+        5 => t(lang, "反转片", "Slide"),
+        6 => t(lang, "电影印片", "Print Film"),
+        7 => t(lang, "拍立得", "Instant"),
+        8 => t(lang, "富士 X-Trans", "Fuji X-Trans"),
+        9 => t(lang, "黑白", "B&W"),
+        10 => t(lang, "特色配方", "Special"),
+        _ => t(lang, "自定义", "Custom"),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OsdLanguage {
+    Chinese,
+    English,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FnShortcut {
+    ClickFn4,
+    HoldFn1,
+    HoldMenu,
+    HoldDisp,
+}
+
+impl FnShortcut {
+    pub const ALL: [Self; 4] = [
+        Self::ClickFn4,
+        Self::HoldFn1,
+        Self::HoldMenu,
+        Self::HoldDisp,
+    ];
+
+    pub fn label(self, lang: UiLang) -> &'static str {
+        match self {
+            Self::ClickFn4 => t(lang, "单击 Fn4", "Click Fn4"),
+            Self::HoldFn1 => t(lang, "长按 Fn1", "Hold Fn1"),
+            Self::HoldMenu => t(lang, "长按 MENU", "Hold MENU"),
+            Self::HoldDisp => t(lang, "长按 DISP", "Hold DISP"),
+        }
+    }
+
+    pub fn cfg_key(self) -> &'static str {
+        match self {
+            Self::ClickFn4 => "fn4",
+            Self::HoldFn1 => "fn1_hold",
+            Self::HoldMenu => "menu_hold",
+            Self::HoldDisp => "disp_hold",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BootMode {
+    Ram,
+    Flash,
+}
+
+impl BootMode {
+    pub fn label(self, lang: UiLang) -> &'static str {
+        match self {
+            Self::Ram => t(lang, "RAM 临时模式", "RAM Mode"),
+            Self::Flash => t(lang, "Flash 持久模式", "Flash Mode"),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FilmPreset {
+    pub id: &'static str,
+    pub brand: &'static str,
+    pub name: &'static str,
+    pub iso: &'static str,
+    pub desc_zh: &'static str,
+    pub desc_en: &'static str,
+    pub category: FilmCategory,
+    pub canister: [std::cell::OnceCell<std::sync::Arc<gpui_kit::RenderImage>>; 2],
+    pub nlut: NlutRecord,
+    pub default_params: FilmTuneParams,
+}
+
+impl FilmPreset {
+    pub fn desc(&self, lang: UiLang) -> &'static str {
+        t(lang, self.desc_zh, self.desc_en)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CameraSlot {
+    pub number: usize,
+    pub favorite: bool,
+    pub film_id: Option<&'static str>,
+    pub params: FilmTuneParams,
+    pub modified: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum LutSource {
+    Cube(std::sync::Arc<Lut3D>),
+    Nlut(NlutRecord),
+}
+
+#[derive(Debug, Clone)]
+pub struct LutEntry {
+    pub id: String,
+    pub name: String,
+    pub group: u8,
+    pub source: LutSource,
+    pub input_base: LutInputBase,
+    pub strength: f32,
+    pub in_camera: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CameraPrefs {
+    pub osd_language: OsdLanguage,
+    pub fn_shortcut: FnShortcut,
+    pub auto_apply_last: bool,
+    pub half_shutter_exit: bool,
+    pub backup_before_sync: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct StudioState {
+    pub lang: UiLang,
+    pub screen: StudioScreen,
+    pub skip_welcome_next: bool,
+    pub target_model: CameraModel,
+    pub sd_card: Option<SdCardInfo>,
+    card_layout: Layout,
+    card_version: CardVersion,
+    card_root: Option<PathBuf>,
+    pub ram_activating: bool,
+    pub sync_feedback: Option<String>,
+    pub sync_feedback_is_error: bool,
+    pub firmware_version: &'static str,
+    pub boot_mode: BootMode,
+
+    // Film Simulation (12 camera slots)
+    pub film_presets: Vec<FilmPreset>,
+    pub slots: Vec<CameraSlot>,
+    pub selected_slot_idx: usize,
+    pub film_category: FilmCategory,
+    pub slot_tweak_open: bool,
+    pub lut_tweak_open: bool,
+    pub slots_dirty: bool,
+
+    // The quick list is a subset of the full LUT library.
+    pub luts: Vec<LutEntry>,
+    pub selected_lut_idx: usize,
+    pub lut_group_filter: LutGroupFilter,
+    pub lut_search_query: String,
+    pub lut_import_error: Option<String>,
+    pub luts_dirty: bool,
+
+    // Shared reference photo & split compare state
+    pub active_photo_idx: usize,
+    pub split_compare: bool,
+    pub split_ratio: f32,
+
+    // Camera Preferences
+    pub prefs: CameraPrefs,
+}
+
+struct FilmMeta {
+    id: &'static str,
+    brand: &'static str,
+    name: &'static str,
+    iso: &'static str,
+    desc_zh: &'static str,
+    desc_en: &'static str,
+    category: FilmCategory,
+    grain: GrainLevel,
+}
+
+const BUILTIN_FILM_META: [FilmMeta; 21] = [
+    FilmMeta {
+        id: "classic-neg",
+        brand: "FUJIFILM",
+        name: "Classic Neg",
+        iso: "400",
+        desc_zh: "青绿暗部 · 暖调高光",
+        desc_en: "Cool teal shadows · warm highlights",
+        category: FilmCategory::Negative,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "classic-chrome",
+        brand: "FUJIFILM",
+        name: "Classic Chrome",
+        iso: "200",
+        desc_zh: "克制纪实 · 低饱和层次",
+        desc_en: "Muted documentary · refined depth",
+        category: FilmCategory::Slide,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "portra-400",
+        brand: "KODAK",
+        name: "Portra 400",
+        iso: "400",
+        desc_zh: "自然暖肤 · 柔和过渡",
+        desc_en: "Warm skin tones · soft roll-off",
+        category: FilmCategory::Negative,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "portra-160",
+        brand: "KODAK",
+        name: "Portra 160",
+        iso: "160",
+        desc_zh: "细腻清透 · 自然人像",
+        desc_en: "Fine grain · clean portraits",
+        category: FilmCategory::Negative,
+        grain: GrainLevel::Off,
+    },
+    FilmMeta {
+        id: "ektar-100",
+        brand: "KODAK",
+        name: "Ektar 100",
+        iso: "100",
+        desc_zh: "鲜明饱和 · 极细颗粒",
+        desc_en: "Punchy colour · ultra fine grain",
+        category: FilmCategory::Negative,
+        grain: GrainLevel::Off,
+    },
+    FilmMeta {
+        id: "gold-200",
+        brand: "KODAK",
+        name: "Gold 200",
+        iso: "200",
+        desc_zh: "日光暖调 · 日常胶片",
+        desc_en: "Golden warmth · everyday negative",
+        category: FilmCategory::Negative,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "ultramax-400",
+        brand: "KODAK",
+        name: "UltraMax 400",
+        iso: "400",
+        desc_zh: "明快通透 · 浓郁蓝天",
+        desc_en: "Punchy everyday · bright skies",
+        category: FilmCategory::Negative,
+        grain: GrainLevel::Standard,
+    },
+    FilmMeta {
+        id: "pro-400h",
+        brand: "FUJIFILM",
+        name: "Pro 400H",
+        iso: "400",
+        desc_zh: "清新空气感 · 日系柔光",
+        desc_en: "Airy pastels · soft daylight",
+        category: FilmCategory::Negative,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "superia-400",
+        brand: "FUJIFILM",
+        name: "Superia 400",
+        iso: "400",
+        desc_zh: "青绿暗部 · 日常街拍",
+        desc_en: "Green shadows · street negative",
+        category: FilmCategory::Negative,
+        grain: GrainLevel::Standard,
+    },
+    FilmMeta {
+        id: "vista-200",
+        brand: "AGFA",
+        name: "Vista 200",
+        iso: "200",
+        desc_zh: "暖红明快 · 假日色彩",
+        desc_en: "Warm reds · lively colour",
+        category: FilmCategory::Negative,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "velvia-50",
+        brand: "FUJIFILM",
+        name: "Velvia 50",
+        iso: "50",
+        desc_zh: "高反差 · 浓烈风光",
+        desc_en: "Vivid landscape · deep contrast",
+        category: FilmCategory::Slide,
+        grain: GrainLevel::Off,
+    },
+    FilmMeta {
+        id: "provia-100f",
+        brand: "FUJIFILM",
+        name: "Provia 100F",
+        iso: "100",
+        desc_zh: "中性均衡 · 通透正片",
+        desc_en: "Neutral balanced slide",
+        category: FilmCategory::Slide,
+        grain: GrainLevel::Off,
+    },
+    FilmMeta {
+        id: "kodachrome-64",
+        brand: "KODAK",
+        name: "Kodachrome 64",
+        iso: "64",
+        desc_zh: "复古杂志 · 厚重红调",
+        desc_en: "Classic 70s magazine · rich reds",
+        category: FilmCategory::Slide,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "kodak-2383",
+        brand: "KODAK",
+        name: "Vision 2383",
+        iso: "500",
+        desc_zh: "影院打印 · 青橙电影感",
+        desc_en: "Cinema print · teal-amber depth",
+        category: FilmCategory::Cinema,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "cinestill-800t",
+        brand: "CINESTILL",
+        name: "CineStill 800T",
+        iso: "800",
+        desc_zh: "冷调夜景 · 霓虹高光",
+        desc_en: "Tungsten night · glowing highlights",
+        category: FilmCategory::Cinema,
+        grain: GrainLevel::Standard,
+    },
+    FilmMeta {
+        id: "cinestill-50d",
+        brand: "CINESTILL",
+        name: "CineStill 50D",
+        iso: "50",
+        desc_zh: "日光电影 · 精细柔和",
+        desc_en: "Daylight cinema · fine grain",
+        category: FilmCategory::Cinema,
+        grain: GrainLevel::Off,
+    },
+    FilmMeta {
+        id: "vision3-250d",
+        brand: "KODAK",
+        name: "Vision3 250D",
+        iso: "250",
+        desc_zh: "宽容日光 · 柔和高光",
+        desc_en: "Soft daylight cinema negative",
+        category: FilmCategory::Cinema,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "eterna-250d",
+        brand: "FUJIFILM",
+        name: "Eterna 250D",
+        iso: "250",
+        desc_zh: "柔和低饱和 · 宽广暗部",
+        desc_en: "Muted cinema · gentle shadows",
+        category: FilmCategory::Cinema,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "acros-100",
+        brand: "FUJIFILM",
+        name: "Acros 100",
+        iso: "100",
+        desc_zh: "细腻黑白 · 深邃黑位",
+        desc_en: "Fine monochrome · deep blacks",
+        category: FilmCategory::Monochrome,
+        grain: GrainLevel::Low,
+    },
+    FilmMeta {
+        id: "tri-x-400",
+        brand: "KODAK",
+        name: "Tri-X 400",
+        iso: "400",
+        desc_zh: "高反差纪实 · 硬朗颗粒",
+        desc_en: "Gritty street B&W · classic punch",
+        category: FilmCategory::Monochrome,
+        grain: GrainLevel::High,
+    },
+    FilmMeta {
+        id: "hp5-plus",
+        brand: "ILFORD",
+        name: "HP5 Plus 400",
+        iso: "400",
+        desc_zh: "经典银盐 · 宽容黑白",
+        desc_en: "Classic forgiving B&W",
+        category: FilmCategory::Monochrome,
+        grain: GrainLevel::Standard,
+    },
+];
+
+impl StudioState {
+    pub fn new() -> Self {
+        let film_pack = NlutPack::builtin_films();
+        let film_presets: Vec<FilmPreset> = BUILTIN_FILM_META
+            .iter()
+            .zip(film_pack.records.into_iter())
+            .map(|(meta, nlut)| FilmPreset {
+                id: meta.id,
+                brand: meta.brand,
+                name: meta.name,
+                iso: meta.iso,
+                desc_zh: meta.desc_zh,
+                desc_en: meta.desc_en,
+                category: meta.category,
+                canister: Default::default(),
+                nlut,
+                default_params: FilmTuneParams {
+                    strength: 100.0,
+                    wb_warm: 0.0,
+                    wb_tint: 0.0,
+                    contrast: 0.0,
+                    grain: meta.grain,
+                },
+            })
+            .collect();
+
+        let mut slots = Vec::with_capacity(12);
+        let initial_assignments = [
+            Some("classic-neg"),
+            Some("portra-400"),
+            Some("kodak-2383"),
+            Some("acros-100"),
+        ];
+        for i in 0..12 {
+            let film_id = initial_assignments.get(i).copied().flatten();
+            let params = film_id
+                .and_then(|id| film_presets.iter().find(|p| p.id == id))
+                .map(|p| p.default_params)
+                .unwrap_or_default();
+            slots.push(CameraSlot {
+                number: i + 1,
+                favorite: false,
+                film_id,
+                params,
+                modified: false,
+            });
+        }
+
+        let lut_pack = NlutPack::builtin_luts();
+        let mut luts: Vec<LutEntry> = Vec::with_capacity(lut_pack.records.len());
+        for (idx, rec) in lut_pack.records.into_iter().enumerate() {
+            let default_enabled = matches!(
+                rec.name.as_str(),
+                "Classic Neg"
+                    | "Kodak Portra 400"
+                    | "Kodak 2383 CL-map"
+                    | "Fuji Velvia 50"
+                    | "CineStill 800T"
+            );
+            let group = rec.group;
+            let name = rec.name.clone();
+            luts.push(LutEntry {
+                id: format!("nlut-{idx}"),
+                name,
+                group,
+                source: LutSource::Nlut(rec),
+                input_base: LutInputBase::Standard,
+                strength: 100.0,
+                in_camera: default_enabled,
+            });
+        }
+
+        let initial_lut_idx = luts
+            .iter()
+            .position(|l| l.name == "Kodak 2383 CL-map")
+            .unwrap_or(0);
+
+        Self {
+            lang: UiLang::Zh,
+            screen: StudioScreen::Welcome,
+            skip_welcome_next: true,
+            target_model: CameraModel::LumixG100D,
+            sd_card: None,
+            card_layout: Layout {
+                active: 1,
+                last: 1,
+                ..Default::default()
+            },
+            card_root: None,
+            card_version: CardVersion::default(),
+            ram_activating: false,
+            sync_feedback: None,
+            sync_feedback_is_error: false,
+            firmware_version: "V1.5",
+            boot_mode: BootMode::Ram,
+            film_presets,
+            slots,
+            selected_slot_idx: 0,
+            film_category: FilmCategory::All,
+            slot_tweak_open: false,
+            lut_tweak_open: false,
+            slots_dirty: false,
+            luts,
+            selected_lut_idx: initial_lut_idx,
+            lut_group_filter: LutGroupFilter::All,
+            lut_search_query: String::new(),
+            lut_import_error: None,
+            luts_dirty: false,
+            active_photo_idx: 0,
+            split_compare: true,
+            split_ratio: 0.5,
+            prefs: CameraPrefs {
+                osd_language: OsdLanguage::Chinese,
+                fn_shortcut: FnShortcut::ClickFn4,
+                auto_apply_last: true,
+                half_shutter_exit: true,
+                backup_before_sync: true,
+            },
+        }
+    }
+
+    pub fn used_slot_count(&self) -> usize {
+        self.slots.iter().filter(|s| s.film_id.is_some()).count()
+    }
+
+    pub fn synced_lut_count(&self) -> usize {
+        self.luts.iter().filter(|l| l.in_camera).count()
+    }
+
+    pub fn selected_slot(&self) -> &CameraSlot {
+        &self.slots[self
+            .selected_slot_idx
+            .min(self.slots.len().saturating_sub(1))]
+    }
+
+    pub fn selected_slot_mut(&mut self) -> &mut CameraSlot {
+        let idx = self
+            .selected_slot_idx
+            .min(self.slots.len().saturating_sub(1));
+        &mut self.slots[idx]
+    }
+
+    pub fn find_film(&self, id: &str) -> Option<&FilmPreset> {
+        self.film_presets.iter().find(|p| p.id == id)
+    }
+
+    pub fn assign_film_to_selected_slot(&mut self, film_id: &'static str) {
+        let defaults = self
+            .find_film(film_id)
+            .map(|p| p.default_params)
+            .unwrap_or_default();
+        let slot = self.selected_slot_mut();
+        slot.favorite = false;
+        slot.film_id = Some(film_id);
+        slot.params = defaults;
+        slot.modified = false;
+        self.slots_dirty = true;
+    }
+
+    pub fn clear_selected_slot(&mut self) {
+        let slot = self.selected_slot_mut();
+        slot.favorite = false;
+        slot.film_id = None;
+        slot.params = FilmTuneParams::default();
+        slot.modified = false;
+        self.slot_tweak_open = false;
+        self.slots_dirty = true;
+    }
+
+    pub fn reset_selected_slot_params(&mut self) {
+        let Some(film_id) = self.selected_slot().film_id else {
+            return;
+        };
+        if let Some(defaults) = self.find_film(film_id).map(|p| p.default_params) {
+            let slot = self.selected_slot_mut();
+            slot.params = defaults;
+            slot.modified = false;
+            self.slots_dirty = true;
+        }
+    }
+
+    /// Occupied destinations insert at the requested position. An empty camera
+    /// slot is a direct move, leaving the other numbered slots untouched.
+    pub fn move_slot(&mut self, from: usize, to: usize) -> bool {
+        if from == to
+            || from >= self.slots.len()
+            || to >= self.slots.len()
+            || self.slots[from].film_id.is_none()
+        {
+            return false;
+        }
+        let empty = self.slots[to].film_id.is_none();
+        for cursor in [&mut self.card_layout.active, &mut self.card_layout.last] {
+            let index = *cursor as usize;
+            if index == from + 1 {
+                *cursor = (to + 1) as u16;
+            } else if !empty && from < to && index > from + 1 && index <= to + 1 {
+                *cursor -= 1;
+            } else if !empty && to < from && index > to && index <= from {
+                *cursor += 1;
+            }
+        }
+        if empty {
+            self.slots.swap(from, to);
+        } else if from < to {
+            self.slots[from..=to].rotate_left(1);
+        } else {
+            self.slots[to..=from].rotate_right(1);
+        }
+        for (i, slot) in self.slots.iter_mut().enumerate() {
+            slot.number = i + 1;
+        }
+        self.selected_slot_idx = to;
+        self.slots_dirty = true;
+        true
+    }
+
+    pub fn move_quick_lut(&mut self, from: usize, to: usize) -> bool {
+        if from == to
+            || ![from, to]
+                .iter()
+                .all(|i| self.luts.get(*i).is_some_and(|l| l.in_camera))
+        {
+            return false;
+        }
+        let entry = self.luts.remove(from);
+        self.luts.insert(to, entry);
+        self.selected_lut_idx = to;
+        self.luts_dirty = true;
+        true
+    }
+
+    pub fn selected_lut(&self) -> Option<&LutEntry> {
+        self.luts.get(self.selected_lut_idx)
+    }
+
+    pub fn selected_lut_mut(&mut self) -> Option<&mut LutEntry> {
+        self.luts.get_mut(self.selected_lut_idx)
+    }
+
+    pub fn remove_selected_custom_lut(&mut self) -> bool {
+        let idx = self.selected_lut_idx;
+        let Some(entry) = self.luts.get(idx) else {
+            return false;
+        };
+        if entry.group != 11 {
+            return false;
+        }
+        self.luts.remove(idx);
+        if self.luts.is_empty() {
+            self.selected_lut_idx = 0;
+        } else if idx >= self.luts.len() {
+            self.selected_lut_idx = self.luts.len() - 1;
+        }
+        self.luts_dirty = true;
+        true
+    }
+
+    pub fn restore_slots(&mut self, saved: &[SavedSlot]) {
+        for (slot, entry) in self.slots.iter_mut().zip(saved.iter()) {
+            if let Some(id) = entry.film_id.as_deref()
+                && let Some(preset) = self.film_presets.iter().find(|p| p.id == id)
+            {
+                slot.film_id = Some(preset.id);
+                slot.params = FilmTuneParams {
+                    strength: entry.strength.clamp(0.0, 100.0),
+                    wb_warm: entry.wb_warm.clamp(-12.0, 12.0),
+                    wb_tint: entry.wb_tint.clamp(-12.0, 12.0),
+                    contrast: entry.contrast.clamp(-20.0, 20.0),
+                    grain: GrainLevel::from_index(entry.grain as usize),
+                };
+                slot.modified = entry.modified;
+                continue;
+            }
+            slot.film_id = None;
+            slot.params = FilmTuneParams::default();
+            slot.modified = false;
+        }
+    }
+
+    pub fn camera_display_name(&self) -> &'static str {
+        match self.target_model {
+            CameraModel::LumixG100D => "LUMIX DC-G100D",
+            CameraModel::LumixGx85 => "LUMIX GX85",
+        }
+    }
+
+    pub fn set_sync_feedback(&mut self, msg: String, is_error: bool) {
+        self.sync_feedback = Some(msg);
+        self.sync_feedback_is_error = is_error;
+    }
+
+    pub fn clear_sync_feedback(&mut self) {
+        self.sync_feedback = None;
+        self.sync_feedback_is_error = false;
+    }
+
+    pub fn camera_cfg(&self) -> CameraCfg<'_> {
+        CameraCfg {
+            osd_english: matches!(self.prefs.osd_language, OsdLanguage::English),
+            trigger_key: self.prefs.fn_shortcut.cfg_key(),
+            auto_apply: self.prefs.auto_apply_last,
+            half_shutter_exit: self.prefs.half_shutter_exit,
+        }
+    }
+
+    fn enabled_records(&self) -> impl Iterator<Item = NlutRecord> + '_ {
+        self.luts
+            .iter()
+            .filter(|l| l.in_camera)
+            .map(|entry| match &entry.source {
+                LutSource::Nlut(rec) => NlutRecord {
+                    name: entry.name.clone(),
+                    group: entry.group,
+                    ..rec.with_tuning(FilmTuneParams {
+                        strength: entry.strength,
+                        ..Default::default()
+                    })
+                },
+                LutSource::Cube(lut) => lut.to_nlut_with_strength(
+                    &entry.name,
+                    entry.group,
+                    entry.input_base,
+                    entry.strength,
+                ),
+            })
+    }
+
+    pub fn pack_enabled_luts(&self) -> (usize, Vec<u8>) {
+        let records: Vec<_> = self.enabled_records().collect();
+        (records.len(), NlutPack::encode(&records))
+    }
+
+    pub(crate) fn resource(entry: &LutEntry) -> Resource {
+        let rec = match &entry.source {
+            LutSource::Nlut(rec) => rec.clone(),
+            LutSource::Cube(lut) => {
+                lut.to_nlut_record_with_base(&entry.name, entry.group, entry.input_base)
+            }
+        };
+        Resource::lut(rec)
+    }
+
+    pub fn card_contents(&self) -> (Vec<Resource>, Layout) {
+        let mut items = library::builtin_resources();
+        let mut ids: HashSet<_> = items.iter().map(|r| r.id).collect();
+        let mut layout = self.card_layout.clone();
+        for (dst, slot) in layout.films.iter_mut().zip(&self.slots) {
+            *dst = slot
+                .film_id
+                .and_then(|fid| self.film_presets.iter().position(|p| p.id == fid))
+                .map(|i| Slot {
+                    id: items[i].id,
+                    params: slot.params,
+                    favorite: slot.favorite,
+                    modified: slot.modified,
+                })
+                .unwrap_or_default();
+        }
+        let old = std::mem::take(&mut layout.quick);
+        let mut seen = HashSet::new();
+        for entry in &self.luts {
+            let r = Self::resource(entry);
+            if entry.in_camera && seen.insert(r.id) {
+                let mut slot = old
+                    .iter()
+                    .find(|s| s.id == r.id)
+                    .copied()
+                    .unwrap_or_else(|| r.slot());
+                slot.params.strength = entry.strength;
+                slot.modified |= entry.strength != 100.;
+                layout.quick.push(slot);
+            }
+            if ids.insert(r.id) {
+                items.push(r);
+            }
+        }
+        for cursor in [&mut layout.active, &mut layout.last] {
+            let i = *cursor as usize;
+            if i > 12 {
+                *cursor = old
+                    .get(i - 13)
+                    .and_then(|s| layout.quick.iter().position(|q| q.id == s.id))
+                    .map_or(0, |j| j as u16 + 13);
+            } else if i > 0 && layout.films[i - 1].id == 0 {
+                *cursor = 0;
+            }
+        }
+        layout.language = self.prefs.osd_language as u8;
+        layout.trigger = self.prefs.fn_shortcut as u8;
+        layout.auto_apply = self.prefs.auto_apply_last;
+        layout.half_exit = self.prefs.half_shutter_exit;
+        (items, layout)
+    }
+
+    pub fn card_snapshot(&self, root: &Path) -> (Vec<Resource>, Layout) {
+        let (items, mut layout) = self.card_contents();
+        if self.card_root.as_deref() != Some(root) {
+            layout.revision = 0;
+        }
+        (items, layout)
+    }
+
+    pub fn accept_sync(&mut self, root: &Path, layout: Layout, version: CardVersion) {
+        self.card_version = version;
+        self.card_layout = layout;
+        self.card_root = Some(root.to_owned());
+    }
+
+    #[cfg(test)]
+    pub fn save_card(&mut self, root: &Path) -> io::Result<usize> {
+        let (items, mut layout) = self.card_snapshot(root);
+        layout.revision = library::save(root, &items, &layout)?;
+        let version = CardVersion::saved(&items, layout.clone());
+        self.accept_sync(root, layout, version);
+        self.slots_dirty = false;
+        self.luts_dirty = false;
+        Ok(items.len())
+    }
+
+    pub fn has_edits(&self) -> bool {
+        self.slots_dirty || self.luts_dirty
+    }
+
+    /// Only transfer library fields. Navigation and appearance can change during a read.
+    pub fn adopt_card(&mut self, other: Self) {
+        self.card_root = other.card_root;
+        self.card_version = other.card_version;
+        self.card_layout = other.card_layout;
+        self.slots = other.slots;
+        self.luts = other.luts;
+        self.selected_slot_idx = other.selected_slot_idx;
+        self.selected_lut_idx = other.selected_lut_idx;
+        self.slots_dirty = other.slots_dirty;
+        self.luts_dirty = other.luts_dirty;
+        self.prefs = CameraPrefs {
+            backup_before_sync: self.prefs.backup_before_sync,
+            ..other.prefs
+        };
+    }
+
+    pub fn read_card(&mut self, root: &Path) -> io::Result<bool> {
+        let version = CardVersion::read(root)?;
+        self.apply_card(root, version)
+    }
+
+    fn apply_card(&mut self, root: &Path, version: CardVersion) -> io::Result<bool> {
+        let builtins = library::builtin_resources();
+        let items = version.catalog(root, &builtins)?;
+        if version.layout.is_none() {
+            // A first sync may have stopped between publishing the index and
+            // writing USER1.DAT. Retain any imported LUTs on that card.
+            self.import_card_luts(items);
+            self.card_layout.revision = 0;
+            self.card_root = Some(root.to_owned());
+            self.card_version = version;
+            return Ok(false);
+        }
+        let layout = version.layout.as_ref().unwrap();
+        let films: HashMap<_, _> = builtins
+            .iter()
+            .zip(&self.film_presets)
+            .map(|(r, p)| (r.id, p.id))
+            .collect();
+        let quick: HashMap<_, _> = layout
+            .quick
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.id, (i, s)))
+            .collect();
+        let available: HashSet<_> = items.iter().map(|r| (r.id, r.film)).collect();
+        if quick.len() != layout.quick.len()
+            || items.iter().any(|r| r.film && !films.contains_key(&r.id))
+            || layout.films.iter().any(|s| {
+                s.id != 0 && (!films.contains_key(&s.id) || !available.contains(&(s.id, true)))
+            })
+            || quick.keys().any(|id| !available.contains(&(*id, false)))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "槽位与卡上资源库不匹配",
+            ));
+        }
+        for (slot, s) in self.slots.iter_mut().zip(&layout.films) {
+            slot.film_id = films.get(&s.id).copied();
+            slot.params = s.params;
+            slot.modified = s.modified;
+            slot.favorite = s.favorite;
+        }
+        self.import_card_luts(items);
+        let mut order = HashMap::new();
+        for entry in &mut self.luts {
+            let id = Self::resource(entry).id;
+            entry.in_camera = quick.contains_key(&id);
+            if let Some(&(i, s)) = quick.get(&id) {
+                entry.strength = s.params.strength;
+                order.insert(entry.id.clone(), i);
+            }
+        }
+        self.luts
+            .sort_by_key(|e| order.get(&e.id).copied().unwrap_or(usize::MAX));
+        self.selected_slot_idx = if (1..=12).contains(&layout.active) {
+            layout.active as usize - 1
+        } else {
+            0
+        };
+        self.selected_lut_idx = (layout.active as usize)
+            .saturating_sub(13)
+            .min(self.luts.len().saturating_sub(1));
+        self.prefs.osd_language = if layout.language == 1 {
+            OsdLanguage::English
+        } else {
+            OsdLanguage::Chinese
+        };
+        self.prefs.fn_shortcut = FnShortcut::ALL
+            .get(layout.trigger as usize)
+            .copied()
+            .unwrap_or(FnShortcut::ClickFn4);
+        self.prefs.auto_apply_last = layout.auto_apply;
+        self.prefs.half_shutter_exit = layout.half_exit;
+        self.accept_sync(root, layout.clone(), version);
+        self.slots_dirty = false;
+        self.luts_dirty = false;
+        Ok(true)
+    }
+
+    fn import_card_luts(&mut self, items: Vec<Resource>) {
+        let mut known: HashSet<_> = self.luts.iter().map(|e| Self::resource(e).id).collect();
+        for r in items.into_iter().filter(|r| !r.film) {
+            if known.insert(r.id) {
+                self.luts.push(LutEntry {
+                    id: format!("card-{:08x}", r.id),
+                    name: r.record.name.clone(),
+                    group: r.record.group,
+                    source: LutSource::Nlut(r.record),
+                    input_base: LutInputBase::Standard,
+                    strength: 100.,
+                    in_camera: false,
+                });
+            }
+        }
+    }
+
+    /// Run on a worker. A different card with the same revision must not inherit
+    /// unsaved edits. Reloading is an explicit action bound to the conflicting version.
+    pub(crate) fn prepare_usb(
+        &mut self,
+        root: &Path,
+        reload: Option<&CardVersion>,
+    ) -> io::Result<Result<SyncPlan, CardVersion>> {
+        let version = CardVersion::read(root)?;
+        if self.has_edits() && version.layout.is_some() && reload != Some(&version) {
+            if self.card_version != version {
+                return Ok(Err(version));
+            }
+        } else {
+            self.apply_card(root, version.clone())?;
+        }
+        let (items, mut layout) = self.card_contents();
+        layout.revision = version.layout.as_ref().map_or(0, |l| l.revision);
+        Ok(Ok(SyncPlan {
+            items,
+            layout,
+            version,
+        }))
+    }
+}
+
+pub(crate) struct SyncPlan {
+    pub items: Vec<Resource>,
+    pub layout: Layout,
+    pub version: CardVersion,
+}
+
+pub(crate) struct FirmwareWrite {
+    pub image: std::sync::Arc<prismanta_flash::install::LoaderImage>,
+    pub cfg: String,
+    pub backup: bool,
+}
+
+pub(crate) struct UsbCommit {
+    pub layout: Layout,
+    pub version: CardVersion,
+    pub firmware: io::Result<()>,
+}
+
+impl SyncPlan {
+    /// Publish the loader only after the exact library preview is committed.
+    /// Keep that revision for retries even if the final firmware write fails.
+    pub(crate) fn commit(
+        &self,
+        root: &Path,
+        firmware: Option<FirmwareWrite>,
+        verify: impl Fn() -> io::Result<()>,
+    ) -> io::Result<UsbCommit> {
+        let mut layout = self.layout.clone();
+        layout.revision =
+            library::save_verified(root, &self.items, &layout, &self.version, &verify)?;
+        let version = CardVersion::saved(&self.items, layout.clone());
+        let firmware = match firmware {
+            Some(job) => job
+                .image
+                .install_verified(root, &job.cfg, job.backup, verify),
+            None => Ok(()),
+        };
+        Ok(UsbCommit {
+            layout,
+            version,
+            firmware,
+        })
+    }
+}
+
+pub fn grain_label(g: GrainLevel, lang: UiLang) -> &'static str {
+    match g {
+        GrainLevel::Off => t(lang, "关闭", "Off"),
+        GrainLevel::Low => t(lang, "低", "Low"),
+        GrainLevel::Standard => t(lang, "标准", "Std"),
+        GrainLevel::High => t(lang, "强", "High"),
+    }
+}
+
+pub fn input_base_label(b: LutInputBase, lang: UiLang) -> &'static str {
+    match b {
+        LutInputBase::Standard => t(lang, "标准", "Standard"),
+        LutInputBase::VLogL => "V-Log L",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resource_sync_and_conflicts_do_not_publish_firmware() -> io::Result<()> {
+        use prismanta_flash::{CFG_FILENAME, LOADER_FILENAME, install::LoaderImage};
+        use std::{fs, sync::Arc};
+        let root = std::env::current_exe()?
+            .with_file_name(format!("studio-install-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let src = root.join("source.bin");
+        fs::write(&src, b"G100test")?;
+        let image = Arc::new(LoaderImage::read(&src)?);
+        let mut state = StudioState::new();
+        let mut plan = state.prepare_usb(&root, None)?.ok().unwrap();
+        plan.items.truncate(21);
+        plan.layout.quick.clear();
+        let loader = root.join(LOADER_FILENAME);
+        let cfg = root.join(CFG_FILENAME);
+        let install = || {
+            Some(FirmwareWrite {
+                image: image.clone(),
+                cfg: "lang=0\n".into(),
+                backup: true,
+            })
+        };
+        let saved = plan.commit(&root, None, || Ok(()))?;
+        saved.firmware?;
+        assert!(!loader.exists() && !cfg.exists());
+        assert!(plan.commit(&root, install(), || Ok(())).is_err());
+        assert!(!loader.exists() && !cfg.exists());
+        plan.version = saved.version;
+        plan.layout = saved.layout;
+        let saved = plan.commit(&root, install(), || Ok(()))?;
+        saved.firmware?;
+        assert_eq!(fs::read(loader)?, b"G100test");
+        assert_eq!(fs::read(cfg)?, b"lang=0\n");
+        assert_eq!(CardVersion::read(&root)?, saved.version);
+        fs::remove_dir_all(root)
+    }
+
+    #[test]
+    fn usb_conflict_never_discards_edits_or_reloads_a_different_version() {
+        let root = std::env::current_exe()
+            .unwrap()
+            .with_file_name(format!("usb-conflict-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let mut desktop = StudioState::new();
+        let fresh = desktop.prepare_usb(&root, None).unwrap().ok().unwrap();
+        assert!(!root.join("PRISM").exists());
+        assert_eq!(fresh.layout.revision, 0);
+        let items = &fresh.items[..21];
+        let mut camera = fresh.layout;
+        camera.quick.clear();
+        camera.revision = library::save(&root, items, &camera).unwrap();
+        desktop.read_card(&root).unwrap();
+        desktop.move_slot(0, 9);
+        let local = desktop.prepare_usb(&root, None).unwrap().ok().unwrap();
+        assert_eq!(local.layout.active, 10);
+        camera.films[0].params.strength = 32.;
+        camera.revision = library::save(&root, items, &camera).unwrap();
+        let conflict = desktop.prepare_usb(&root, None).unwrap().err().unwrap();
+        assert!(desktop.has_edits());
+        assert!(desktop.slots[9].film_id.is_some());
+        camera.films[0].params.strength = 42.;
+        camera.revision = library::save(&root, items, &camera).unwrap();
+        let newer = desktop
+            .prepare_usb(&root, Some(&conflict))
+            .unwrap()
+            .err()
+            .unwrap();
+        assert!(desktop.has_edits());
+        let plan = desktop
+            .prepare_usb(&root, Some(&newer))
+            .unwrap()
+            .ok()
+            .unwrap();
+        assert!(!desktop.has_edits());
+        assert_eq!(plan.layout, camera);
+        assert_eq!(CardVersion::read(&root).unwrap(), newer);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn camera_edits_survive_desktop_sync() {
+        let root = std::env::current_exe()
+            .unwrap()
+            .with_file_name(format!("card-roundtrip-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let mut state = StudioState::new();
+        assert_eq!(state.save_card(&root).unwrap(), 347);
+        let mut l = Layout::read(&root).unwrap().unwrap();
+        let items = library::load_resources(&root).unwrap();
+        l.films[11] = l.films[0];
+        l.films[11].params.wb_warm = 9.;
+        l.films[11].favorite = true;
+        l.films[1] = Slot::default();
+        l.quick.reverse();
+        l.quick[0].params.strength = 43.;
+        l.active = 12;
+        l.revision = library::save(&root, &items, &l).unwrap();
+        assert!(state.save_card(&root).is_err());
+        assert!(state.read_card(&root).unwrap());
+        assert_eq!(state.luts[0].strength, 43.);
+        assert!(state.move_slot(11, 1));
+        assert!(state.move_quick_lut(0, 2));
+        state.save_card(&root).unwrap();
+        let updated = Layout::read(&root).unwrap().unwrap();
+        assert_eq!(updated.active, 2);
+        assert!(updated.films[1].favorite);
+        assert_eq!(updated.films[1].params.wb_warm, 9.);
+        assert_eq!(updated.films[11].id, 0);
+        assert_eq!(updated.quick[2].id, l.quick[0].id);
+        let (saved, layout) = state.card_snapshot(&root);
+        library::verify_saved(&root, &saved, &layout, updated.revision).unwrap();
+        std::fs::write(root.join("PRISM/USER1.DAT"), b"short").unwrap();
+        assert!(library::verify_saved(&root, &saved, &layout, updated.revision).is_err());
+        assert_eq!(Layout::read(&root).unwrap().unwrap().revision, l.revision);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn dragging_slots_keeps_camera_numbers_and_moves_tuning_with_the_film() {
+        let mut state = StudioState::new();
+        state.slots[2].params.contrast = -8.;
+        state.slots[2].modified = true;
+        let films = |state: &StudioState| state.slots.iter().map(|s| s.film_id).collect::<Vec<_>>();
+        let before = films(&state);
+        assert!(state.move_slot(2, 0));
+        assert_eq!(&films(&state)[..3], &[before[2], before[0], before[1]]);
+        assert_eq!(state.selected_slot_idx, 0);
+        assert_eq!(state.selected_slot().params.contrast, -8.);
+        assert!(state.selected_slot().modified && state.slots_dirty);
+        assert!(state.move_slot(0, 2));
+        assert_eq!(films(&state), before);
+        assert!(state.move_slot(2, 11));
+        let mut expected = before;
+        expected.swap(2, 11);
+        assert_eq!(films(&state), expected);
+        assert_eq!(state.selected_slot().number, 12);
+        assert_eq!(state.selected_slot().params.contrast, -8.);
+        assert!(
+            state
+                .slots
+                .iter()
+                .enumerate()
+                .all(|(i, s)| s.number == i + 1)
+        );
+        state.slots_dirty = false;
+        for (from, to) in [(2, 0), (11, 11), (12, 1), (0, 12)] {
+            assert!(!state.move_slot(from, to));
+        }
+        assert!(!state.slots_dirty);
+        assert_eq!(state.selected_slot_idx, 11);
+        assert_eq!(films(&state), expected);
+    }
+}

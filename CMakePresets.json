@@ -47,5 +47,19 @@
         "PRISMANTA_ENABLE_SANITIZERS": "OFF"
       }
     }
+  ],
+  "buildPresets": [
+    {
+      "name": "sim-zig-cc",
+      "configurePreset": "sim-zig-cc"
+    },
+    {
+      "name": "test-asan",
+      "configurePreset": "test-asan"
+    },
+    {
+      "name": "g100d-arm-gcc",
+      "configurePreset": "g100d-arm-gcc"
+    }
   ]
 }

@@ -44,3 +44,11 @@ The camera UI/color core compiles into a host shared library (`prismanta_sim.dll
 
 `crates/prismanta-sim` wraps this C ABI via `libloading`, and `crates/prismanta-studio` blits the RGBA buffer directly onto a GPUI Canvas/texture.
 
+## 4. RAM Installation Flow (G100D V1.5)
+
+- The user enters the engineering service interface (`04DA:2370`) once with **Fn4 (AF/AE LOCK) + WB + DISP** at power-on and keeps the battery installed.
+- Read-only preflight verifies the two V1.5 version anchors, the stock mount call, and the all-`FF` Stage-1 cave (4 service commands).
+- Aligned Stage-1 halfword pairs are written with the verified 32-bit store opcode `0x4A` (16-bit `0x9C` only for an unpaired halfword). A fresh 44-halfword install uses 22 word writes; the 2-halfword mount hook is written only after the full cave read-back passes.
+- A complete fresh install uses 30 commands (4 preflight + 22 word writes + 1 cave read-back + 2 hook writes + 1 hook read-back), finishing in one service session with no intermediate reboot; a resumed install writes only the remaining verified prefix.
+- After activation, the user unplugs USB and performs a normal OFF→ON power cycle without a key combination. The RAM hook persists across ordinary power switches while the battery remains installed and is cleared by full power removal; no Flash is written.
+

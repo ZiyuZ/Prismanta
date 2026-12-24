@@ -49,6 +49,8 @@ cargo check
 cargo run -p prismanta-studio
 ```
 
-## 开源协议
+## 开源协议与致谢
 
-本项目基于 MIT 协议开源。
+- Prismanta 本体源代码基于 **MIT 协议**开源。
+- 内置胶片模拟 LUT 数据（`crates/prismanta-lut/assets/builtin_films.nlut`）源自 **t3mujinpack**（MIT）与 **NOVA**（`frxncyyy/nova`，MIT + Commons Clause 非商用协议），在此致谢。
+- 内置参考样片采用 Unsplash 免费许可，仅用于色彩效果预览。

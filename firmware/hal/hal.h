@@ -22,6 +22,14 @@ typedef enum {
     PRISMANTA_KEY_PLAY = 8,
     PRISMANTA_KEY_FN1 = 9,
     PRISMANTA_KEY_FN2 = 10,
+    PRISMANTA_KEY_FRONT_PREV = 11,
+    PRISMANTA_KEY_FRONT_NEXT = 12,
+    PRISMANTA_KEY_REAR_PREV = 13,
+    PRISMANTA_KEY_REAR_NEXT = 14,
+    /* Targets reporting only one direction pair use the focused level. */
+    PRISMANTA_KEY_DIAL_PREV = 15,
+    PRISMANTA_KEY_DIAL_NEXT = 16,
+    PRISMANTA_KEY_MANAGE = 17, /* long SET */
 } prismanta_key_t;
 
 typedef enum {

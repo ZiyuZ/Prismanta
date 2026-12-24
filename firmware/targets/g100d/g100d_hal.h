@@ -1,0 +1,132 @@
+#ifndef PRISMANTA_G100D_HAL_H
+#define PRISMANTA_G100D_HAL_H
+
+#include "hal.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* =========================================================================
+ * LUMIX DC-G100D (MC3231, fw V1.5) Memory Map & Safety Invariants
+ * ========================================================================= */
+#define G100D_PROG_BASE        0x04A80000u
+#define G100D_FARPOOL_BASE     0x05340000u
+#define G100D_FARPOOL_SIZE     0x00040000u /* 256 KiB */
+#define G100D_LDR_BASE         0x05380000u
+#define G100D_LDR_SIZE         0x00070000u /* 448 KiB window */
+#define G100D_BSS_START_ABI    0x053E50C0u
+#define G100D_BSS_HARD_CAP     0x053F0000u
+#define G100D_TASK_STACK_BYTES 12288u      /* 12 KiB ThreadX task stack */
+
+#define G100D_CFG_PATH         "a:\\PRISM.CFG"
+
+/* =========================================================================
+ * 9x9x9 Hardware 3D LUT Format
+ *
+ * Raw input: 729 nodes x 3 bytes {Y, Cb, Cr}, 6-bit (0..63), indexed as
+ *   ((iy * 9) + icb) * 9 + icr
+ * Hardware output: 1458 x u16 (2916 bytes) ordered across 8 parity
+ * sub-lattices and 8 core/face/edge/corner groups:
+ *   packed[2 * n]     = Y (bits 5..0)
+ *   packed[2 * n + 1] = Cr (bits 5..0) | (Cb << 6) (bits 11..6)
+ * ========================================================================= */
+#define G100D_LUT3D_NODES        729u
+#define G100D_LUT3D_RAW_BYTES    (G100D_LUT3D_NODES * 3u)   /* 2187 bytes */
+#define G100D_LUT3D_PACKED_U16   (G100D_LUT3D_NODES * 2u)   /* 1458 u16 */
+#define G100D_LUT3D_PACKED_BYTES (G100D_LUT3D_PACKED_U16 * 2u) /* 2916 bytes */
+#define G100D_LUT3D_SEC_OFFSET   0x14E4u
+
+/* =========================================================================
+ * Verified G100D V1.5 Key Bitmasks (key table @ 0x05165AB8)
+ * ========================================================================= */
+#define G100D_KEY_LEFT   0x00000001u
+#define G100D_KEY_RIGHT  0x00000002u
+#define G100D_KEY_UP     0x00000004u
+#define G100D_KEY_DOWN   0x00000008u
+#define G100D_KEY_CENTER 0x00000010u /* MENU/SET */
+#define G100D_KEY_PLAY   0x00000020u
+#define G100D_KEY_DISP   0x00000040u
+#define G100D_KEY_DEL    0x00000080u /* Trash / Back */
+#define G100D_KEY_FN1    0x00080000u
+#define G100D_KEY_FN2    0x00100000u
+#define G100D_KEY_FN3    0x00200000u
+#define G100D_KEY_FN4    0x00400000u
+#define G100D_KEY_DIAL_L 0x04000000u
+#define G100D_KEY_DIAL_R 0x08000000u
+
+/*
+ * Provisional half-shutter (S1) bitmask.
+ * Override at compile time if confirmed differently against key table 0x05165AB8.
+ */
+#ifndef G100D_KEY_S1
+#define G100D_KEY_S1     0x00000100u
+#endif
+
+/* Trigger modes matching prismanta_trigger_mode_t. */
+#define G100D_TRIGGER_FN4_CLICK 0u
+#define G100D_TRIGGER_FN1_HOLD  1u
+#define G100D_TRIGGER_MENU_HOLD 2u
+#define G100D_TRIGGER_DISP_HOLD 3u
+
+typedef struct {
+    uint8_t lang_id;           /* 0 = ZH (default), 1 = EN */
+    uint8_t trigger_mode;      /* G100D_TRIGGER_* */
+    uint8_t auto_apply;        /* 0 = OFF, 1 = ON */
+    uint8_t half_shutter_exit; /* 0 = OFF, 1 = ON */
+} g100d_boot_cfg_t;
+
+/*
+ * Pack 729 x 3-byte 6-bit {Y, Cb, Cr} entries (2187 bytes) into the G100D
+ * ISP 1458 x u16 hardware node order (2916 bytes). Pure integer, zero heap.
+ */
+void g100d_lut3d_pack(uint16_t *packed_out, const uint8_t *ycbcr6_2187);
+
+/*
+ * Translate raw G100D key edge/held masks into a logical prismanta_key_t.
+ * - When menu_open != 0: S1 half-shutter immediately yields PRISMANTA_KEY_BACK
+ *   to exit back to Live View; otherwise maps standard LUMIX D-pad/buttons.
+ * - When menu_open == 0: recognizes the configured trigger_mode (single-click
+ *   Fn4 edge on mode 0, or held Fn1/MENU/DISP on modes 1..3) and yields
+ *   PRISMANTA_KEY_FN1 to open the menu.
+ */
+prismanta_key_t g100d_translate_keys(
+    uint32_t pressed_mask,
+    uint32_t held_mask,
+    uint8_t trigger_mode,
+    uint8_t menu_open
+);
+
+/* Populate safe default boot configuration values. */
+void g100d_boot_cfg_defaults(g100d_boot_cfg_t *out);
+
+/*
+ * Parse key=value lines from a PRISM.CFG buffer into *out (always initialized
+ * with safe defaults first). Zero heap allocation.
+ * Supported keys: lang=, trigger=, auto_apply=, half_shutter_exit=
+ * Returns the number of recognized entries applied (>= 0), or -1 if out is NULL.
+ */
+int g100d_parse_cfg(const char *buf, size_t len, g100d_boot_cfg_t *out);
+
+/*
+ * Verify that `count` 32-bit words at `addr` match `expected` before installing
+ * any runtime RAM hook. Returns false on NULL pointers, count == 0, or any mismatch.
+ */
+bool g100d_verify_original_words(
+    const uint32_t *addr,
+    const uint32_t *expected,
+    size_t count
+);
+
+/* Return the static G100D HAL table suitable for prismanta_app_init(). */
+const prismanta_hal_t *g100d_target_hal(void);
+
+/* CPU compositor entry for a caller-owned 960 x 640 premultiplied RGBA8 layer.
+ * Call on a clean layer, serialized with menu state updates. No LCD I/O. */
+bool g100d_draw_osd(uint8_t *rgba, size_t capacity);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* PRISMANTA_G100D_HAL_H */

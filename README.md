@@ -49,6 +49,8 @@ cargo check
 cargo run -p prismanta-studio
 ```
 
-## License
+## License & Acknowledgments
 
-Licensed under the MIT License.
+- Prismanta source code is licensed under the **MIT License**.
+- Built-in film simulation LUT tables (`crates/prismanta-lut/assets/builtin_films.nlut`) are derived from **t3mujinpack** (MIT) and **NOVA** (`frxncyyy/nova`, MIT + Commons Clause — non-commercial use only).
+- Sample reference photographs are provided under the Unsplash License for preview purposes.

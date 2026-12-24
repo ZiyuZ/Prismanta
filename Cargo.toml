@@ -21,6 +21,7 @@ all = "warn"
 
 # Optimize GPUI rendering and layout crates in dev builds for smooth UI interaction.
 [profile.dev.package]
+prismanta-lut = { opt-level = 3 }
 gpui = { opt-level = 3 }
 gpui-base = { opt-level = 3 }
 gpui-component = { opt-level = 3 }
