@@ -169,14 +169,22 @@ fn get(url: &str, max: u64) -> Result<Vec<u8>> {
         .timeout_global(Some(Duration::from_secs(timeout)))
         .build()
         .new_agent();
-    Ok(agent
+    let mut response = agent
         .get(url)
         .header("User-Agent", "Prismanta-Studio")
-        .call()?
-        .body_mut()
+        .call()?;
+    read_body(response.body_mut(), max)
+}
+
+fn read_body(body: &mut ureq::Body, max: u64) -> Result<Vec<u8>> {
+    // ureq rejects the next read at the limit, even if it would return EOF.
+    // Leave room for that probe, while keeping our size cap inclusive.
+    let bytes = body
         .with_config()
-        .limit(max)
-        .read_to_vec()?)
+        .limit(max.saturating_add(1))
+        .read_to_vec()?;
+    ensure!(bytes.len() as u64 <= max, "Response exceeds {max} bytes");
+    Ok(bytes)
 }
 
 /// Use public release metadata only. Never transmit camera data or credentials.

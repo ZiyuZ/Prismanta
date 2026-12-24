@@ -1,5 +1,19 @@
 use super::*;
 
+#[test]
+fn response_limit_accepts_exact_size_and_rejects_extra_data() {
+    let limit = 83_791;
+    for size in [limit - 1, limit, limit + 1, limit + 2] {
+        let mut body = ureq::Body::builder().data(vec![0u8; size]);
+        let result = read_body(&mut body, limit as u64);
+        if size <= limit {
+            assert_eq!(result.unwrap().len(), size);
+        } else {
+            assert!(result.is_err());
+        }
+    }
+}
+
 fn listing(p: Product, s: &str, preview: bool) -> Listing {
     let version = Version::parse(s).unwrap();
     Listing {

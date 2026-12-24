@@ -2,7 +2,7 @@
 name = "prismanta-studio"
 default-run = "prismanta-studio"
 build = "../desktop/build.rs"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 edition.workspace = true
 license.workspace = true
 
