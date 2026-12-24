@@ -16,6 +16,11 @@ Prismanta is third-party firmware for the Panasonic LUMIX G100D with 21 film sim
 
 </div>
 
+<p align="center">
+  <img src="docs/assets/g100d-en.jpg" alt="The G100D film picker in the simulator with Classic Neg selected" width="720" /><br />
+  <em>Simulator preview. The camera display and final image may differ.</em>
+</p>
+
 ## First installation
 
 > **Alpha** · Only for the Panasonic LUMIX **DC-G100D** running stock firmware **V1.5 / MC3231**.
@@ -24,7 +29,7 @@ You'll need a Windows x64 PC and a USB data cable. Leave the SD card in the came
 
 1. Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes the G100D firmware. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install Prismanta firmware**.
 2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version, then click **Write firmware and library**. Wait for Studio to confirm safe ejection before unplugging USB.
-3. In shooting mode, check that **Fn4** is assigned to **AF/AE LOCK**. If Fn4 already shows **AFL/AEL**, continue to the next step. If holding Fn4 does not open the settings, go to **Custom → Operation → Fn Button Set → Setting in REC mode** and change Fn4 there.
+3. In shooting mode, press **Fn4**. If **AEL** appears at the bottom left of the screen, continue to the next step. Otherwise, hold Fn4 for about two seconds and select **AF/AE LOCK**. If the settings don’t open, go to **Custom → Operation → Fn Button Set → Setting in REC mode** and assign Fn4 there.
 4. Switch the camera off. Hold **Fn4 + WB + DISP** while switching it on. Release the buttons and reconnect USB. The normal shooting screen may still appear in service mode. Once Studio detects the camera, click **Finish installation**.
 5. When the wizard reports that installation is complete, unplug USB and switch the camera off and back on normally. Look for **Prismanta loaded**, then press your shortcut to open the menu.
 
@@ -36,14 +41,16 @@ By default, press **Fn4** briefly to open the menu. Choose **Film Simulation** o
 - Press **Fn1** to fine-tune the current look. Press **MENU/SET** or half-press the shutter to apply and exit. Press **Back** to cancel the current change.
 - Only one film simulation or LUT can be active at a time. Choose **No Film Simulation** or **No LUT** to turn it off.
 
-<p align="center">
-  <img src="docs/assets/g100d-en.jpg" alt="The G100D film picker in the simulator with Classic Neg selected" width="720" /><br />
-  <em>Simulator preview. The camera display and final image may differ.</em>
-</p>
-
 ## Manage the camera in Studio
 
 Connect the camera via USB and select **PC (Storage)**. In Studio, you can reorder films, import `.cube` files, organize Quick LUTs and set the camera shortcut. Click **Apply to camera** in the title bar and confirm the write.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-en-dark.png" />
+    <img src="docs/assets/studio-en-light.png" alt="Prismanta Studio showing the G100D firmware version, film order, Quick LUT previews and camera preferences" width="900" />
+  </picture>
+</p>
 
 ## Updates
 
