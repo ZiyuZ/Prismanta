@@ -41,6 +41,8 @@ FW_THUMB_FN(void,     fw_irq_restore, 0x2FA68Cu, uint32_t state);
 
 /* Verified live key state (read at boot for safe-start bypass) */
 #define G100D_KEY_LIVE_STATE   0x06D1EC54u
+#define G100D_TCB_BASE         0x06DD3888u
+#define G100D_TCB_STRIDE       0x144u
 
 /* Verified RAM hook sites and stock Thumb-2 BL halfwords */
 #define G100D_LUT_HOOK_RAM     (G100D_PROG_BASE + 0x1F239Au) /* 0x04C7239A: bl 0x04C7194C */
@@ -125,6 +127,7 @@ typedef struct {
     uint32_t staged_tuning;
     int32_t  cfg_applied;
     int32_t  last_file_rc;
+    uint32_t task_id;
 } prismanta_g100d_state_t;
 
 /* Kept in .data via non-zero sentinel so dirty RAM can never skip first-boot init
@@ -306,6 +309,72 @@ static bool verify_hook_site(const g100d_hook_desc_t *h) {
     return g100d_verify_original_words(&live_word, &expected_word, 1u);
 }
 
+static bool hook_patch_word(const g100d_hook_desc_t *h, uint16_t patch_hw[2]) {
+    return encode_t2_bl(h->site_ram, h->tramp_addr, patch_hw);
+}
+
+static bool hook_site_is_current_patch(const g100d_hook_desc_t *h) {
+    uint16_t patch_hw[2];
+    if (!hook_patch_word(h, patch_hw)) return false;
+    const uint32_t ours =
+        (uint32_t)patch_hw[0] | ((uint32_t)patch_hw[1] << 16u);
+    return read_site_word_aligned(h->site_ram) == ours;
+}
+
+static bool decode_t2_bl_target(uint16_t hw0, uint16_t hw1,
+                                uint32_t src, uint32_t *target) {
+    if ((hw0 & 0xF800u) != 0xF000u || (hw1 & 0xD000u) != 0xD000u) {
+        return false;
+    }
+    const uint32_t s = ((uint32_t)hw0 >> 10u) & 1u;
+    const uint32_t imm10 = (uint32_t)hw0 & 0x3FFu;
+    const uint32_t j1 = ((uint32_t)hw1 >> 13u) & 1u;
+    const uint32_t j2 = ((uint32_t)hw1 >> 11u) & 1u;
+    const uint32_t i1 = (~(j1 ^ s)) & 1u;
+    const uint32_t i2 = (~(j2 ^ s)) & 1u;
+    const uint32_t imm11 = (uint32_t)hw1 & 0x7FFu;
+    uint32_t d = (s << 24u) | (i1 << 23u) | (i2 << 22u) |
+                 (imm10 << 12u) | (imm11 << 1u);
+    if ((d & 0x01000000u) != 0u) d |= 0xFE000000u;
+    *target = src + 4u + d;
+    return true;
+}
+
+/* A warm restart after an application update can leave the previous build's
+ * BL patch at a pinned hook site. Accept it only if it is a well-formed
+ * Thumb-2 BL into the application window; anything else is refused. */
+static bool hook_site_is_legacy_app_patch(const g100d_hook_desc_t *h) {
+    const uint32_t live = read_site_word_aligned(h->site_ram);
+    uint32_t target = 0u;
+    if (!decode_t2_bl_target((uint16_t)(live & 0xFFFFu),
+                             (uint16_t)(live >> 16u),
+                             h->site_ram, &target)) {
+        return false;
+    }
+    return target >= 0x05380000u && target < 0x053F0000u;
+}
+
+static bool hook_site_is_ours(const g100d_hook_desc_t *h) {
+    return hook_site_is_current_patch(h) ||
+           hook_site_is_legacy_app_patch(h);
+}
+
+static const g100d_hook_desc_t g_runtime_hooks[4] = {
+    { G100D_LUT_HOOK_RAM,    G100D_LUT_ORIG_HW0,    G100D_LUT_ORIG_HW1,
+      (uint32_t)(uintptr_t)&prismanta_lut_tramp,   PRISM_HOOK_LUT },
+    { G100D_KEY_HOOK_RAM,    G100D_KEY_ORIG_HW0,    G100D_KEY_ORIG_HW1,
+      (uint32_t)(uintptr_t)&prismanta_key_tramp,   PRISM_HOOK_KEY },
+    { G100D_TOUCH1_HOOK_RAM, G100D_TOUCH1_ORIG_HW0, G100D_TOUCH1_ORIG_HW1,
+      (uint32_t)(uintptr_t)&prismanta_touch_tramp, PRISM_HOOK_TOUCH1 },
+    { G100D_TOUCH2_HOOK_RAM, G100D_TOUCH2_ORIG_HW0, G100D_TOUCH2_ORIG_HW1,
+      (uint32_t)(uintptr_t)&prismanta_touch_tramp, PRISM_HOOK_TOUCH2 },
+};
+
+static const g100d_hook_desc_t g_display_hook = {
+    0x054BEB94u, 0xF034u, 0xFB5Du,
+    (uint32_t)(uintptr_t)&prismanta_display_tramp, PRISM_HOOK_DISPLAY
+};
+
 static void rollback_hooks(const g100d_hook_desc_t *hooks, size_t count) {
     for (size_t i = 0u; i < count; ++i) {
         if ((g_state.hooks_mask & hooks[i].mask_bit) != 0u) {
@@ -316,41 +385,53 @@ static void rollback_hooks(const g100d_hook_desc_t *hooks, size_t count) {
     }
 }
 
-static bool install_verified_hooks(void) {
-    const g100d_hook_desc_t hooks[4] = {
-        { G100D_LUT_HOOK_RAM,    G100D_LUT_ORIG_HW0,    G100D_LUT_ORIG_HW1,
-          (uint32_t)(uintptr_t)&prismanta_lut_tramp,   PRISM_HOOK_LUT },
-        { G100D_KEY_HOOK_RAM,    G100D_KEY_ORIG_HW0,    G100D_KEY_ORIG_HW1,
-          (uint32_t)(uintptr_t)&prismanta_key_tramp,   PRISM_HOOK_KEY },
-        { G100D_TOUCH1_HOOK_RAM, G100D_TOUCH1_ORIG_HW0, G100D_TOUCH1_ORIG_HW1,
-          (uint32_t)(uintptr_t)&prismanta_touch_tramp, PRISM_HOOK_TOUCH1 },
-        { G100D_TOUCH2_HOOK_RAM, G100D_TOUCH2_ORIG_HW0, G100D_TOUCH2_ORIG_HW1,
-          (uint32_t)(uintptr_t)&prismanta_touch_tramp, PRISM_HOOK_TOUCH2 },
-    };
+static void restore_hook_if_ours(const g100d_hook_desc_t *h) {
+    if (!hook_site_is_ours(h)) return;
+    const uint16_t orig_hw[2] = { h->orig_hw0, h->orig_hw1 };
+    write_site_halfwords(h->site_ram, orig_hw);
+}
 
-    /* Phase 1: verify every stock instruction word before modifying RAM. */
+/* Warm restarts keep the patched hook sites in RAM; restore them to stock
+ * when the app deliberately falls back (safe-start key bypass or failure). */
+static void restore_runtime_hooks(void) {
     for (size_t i = 0u; i < 4u; ++i) {
-        if (!verify_hook_site(&hooks[i])) {
+        restore_hook_if_ours(&g_runtime_hooks[i]);
+    }
+    restore_hook_if_ours(&g_display_hook);
+}
+
+static bool install_verified_hooks(void) {
+    /* Phase 1: accept stock words or our own exact patch from an earlier
+     * warm-restart instance; refuse any foreign bytes before writing. */
+    for (size_t i = 0u; i < 4u; ++i) {
+        if (!verify_hook_site(&g_runtime_hooks[i]) &&
+            !hook_site_is_ours(&g_runtime_hooks[i])) {
             return false;
         }
     }
 
-    /* Phase 2: patch sites and confirm readback; roll back all on any failure. */
+    /* Phase 2: keep already-current patches, retarget stock or previous-build
+     * patches to this build's trampolines, and confirm readback. */
     for (size_t i = 0u; i < 4u; ++i) {
+        const g100d_hook_desc_t *h = &g_runtime_hooks[i];
+        if (hook_site_is_current_patch(h)) {
+            g_state.hooks_mask |= h->mask_bit;
+            continue;
+        }
         uint16_t patch_hw[2];
-        if (!encode_t2_bl(hooks[i].site_ram, hooks[i].tramp_addr, patch_hw)) {
-            rollback_hooks(hooks, 4u);
+        if (!hook_patch_word(h, patch_hw)) {
+            rollback_hooks(g_runtime_hooks, 4u);
             return false;
         }
-        write_site_halfwords(hooks[i].site_ram, patch_hw);
-        const uint32_t readback = read_site_word_aligned(hooks[i].site_ram);
+        write_site_halfwords(h->site_ram, patch_hw);
+        const uint32_t readback = read_site_word_aligned(h->site_ram);
         const uint32_t expected =
             (uint32_t)patch_hw[0] | ((uint32_t)patch_hw[1] << 16u);
         if (!g100d_verify_original_words(&readback, &expected, 1u)) {
-            rollback_hooks(hooks, 4u);
+            rollback_hooks(g_runtime_hooks, 4u);
             return false;
         }
-        g_state.hooks_mask |= hooks[i].mask_bit;
+        g_state.hooks_mask |= h->mask_bit;
     }
 
     return true;
@@ -482,24 +563,27 @@ uint32_t prismanta_display_hold(uint32_t *index) {
 /* The display module can load later than the startup hooks. Only touch
  * its aligned BL once the manager exists and the V1.5 instruction matches. */
 static bool ensure_display_hook(void) {
-    const g100d_hook_desc_t hook = {
-        0x054BEB94u, 0xF034u, 0xFB5Du, (uint32_t)(uintptr_t)&prismanta_display_tramp, PRISM_HOOK_DISPLAY
-    };
+    const g100d_hook_desc_t *hook = &g_display_hook;
     uint16_t patch[2];
-    if (!encode_t2_bl(hook.site_ram, hook.tramp_addr, patch)) return false;
+    if (!hook_patch_word(hook, patch)) return false;
     const uint32_t word = (uint32_t)patch[0] | ((uint32_t)patch[1] << 16u);
-    volatile uint32_t *site = (volatile uint32_t *)hook.site_ram;
-    if (g_state.hooks_mask & PRISM_HOOK_DISPLAY) return *site == word;
-    if (!verify_hook_site(&hook)) return false;
-    const uint32_t irq = fw_irq_lock();
-    const uint32_t stock = (uint32_t)hook.orig_hw0 | ((uint32_t)hook.orig_hw1 << 16u);
-    if (*site == stock) {
-        *site = word;
-        if (*site != word) *site = stock;
-        else g_state.hooks_mask |= PRISM_HOOK_DISPLAY;
-        g100d_dcache_clean_range((const void *)site, 4u);
-        g100d_icache_inv_all();
+    volatile uint32_t *site = (volatile uint32_t *)hook->site_ram;
+    if (*site == word) {
+        g_state.hooks_mask |= PRISM_HOOK_DISPLAY;
+        return true;
     }
+    if (g_state.hooks_mask & PRISM_HOOK_DISPLAY) return false;
+    if (!verify_hook_site(hook) && !hook_site_is_legacy_app_patch(hook)) return false;
+    const uint32_t irq = fw_irq_lock();
+    const uint32_t previous = *site;
+    *site = word;
+    if (*site != word) {
+        *site = previous;
+    } else {
+        g_state.hooks_mask |= PRISM_HOOK_DISPLAY;
+    }
+    g100d_dcache_clean_range((const void *)site, 4u);
+    g100d_icache_inv_all();
     fw_irq_restore(irq);
     return (g_state.hooks_mask & PRISM_HOOK_DISPLAY) != 0u;
 }
@@ -592,12 +676,28 @@ static const g100d_task_t ui_descriptor = {
     .stack_bytes = sizeof(g_ui_stack), .stack = g_ui_stack
 };
 
+static int task_alive(void) {
+    if (g_state.magic != PRISM_STATE_MAGIC ||
+        g_state.task_id < 1u || g_state.task_id > 511u) {
+        return 0;
+    }
+    const uint32_t *tcb =
+        (const uint32_t *)(uintptr_t)(G100D_TCB_BASE +
+            (g_state.task_id - 1u) * G100D_TCB_STRIDE);
+    return tcb[0] == 0x54485244u &&
+           tcb[0xD8u / 4u] == (uint32_t)(uintptr_t)ui_task;
+}
+
 /* =========================================================================
  * Stage-2 Entry Point (called from entry.S @ 0x05380005)
  * ========================================================================= */
 int prismanta_g100d_entry(uint32_t stage1_calls) {
     g100d_icache_inv_all();
 
+    if (task_alive()) {
+        g_state.boot_calls = stage1_calls;
+        return (int)g_state.task_id;
+    }
     if (g_init_sentinel == PRISM_INIT_DONE) {
         g_state.boot_calls = stage1_calls;
         return (g_state.boot_status == PRISM_BOOT_ACTIVE) ? 1 : 0;
@@ -613,6 +713,7 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
 
     /* 1. Safe-start bypass: holding DISP or BACK (DEL) keeps the camera 100% stock. */
     if (safe_start_requested()) {
+        restore_runtime_hooks();
         g_state.boot_status = PRISM_BOOT_SAFE_BYPASS;
         (void)sd_write_file(PRISM_RUN_PATH, "safe\n");
         return 0;
@@ -620,6 +721,7 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
 
     /* 2. Crash-loop breaker: skip booting if the previous attempt never cleared PRISM.RUN. */
     if (crash_guard_prev_failed()) {
+        restore_runtime_hooks();
         g_state.boot_status = PRISM_BOOT_CRASH_SKIPPED;
         (void)sd_write_file(PRISM_RUN_PATH, "skipped\n");
         return 0;
@@ -640,21 +742,26 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
     g_app.half_shutter_exit = g_boot_cfg.half_shutter_exit;
     (void)prismanta_library_mount(&g_app, &g_library, profile_read, layout_write);
 
-    /* 4. Verify stock instruction words and install RAM hooks (roll back on any mismatch). */
+    /* 4. Verify stock instruction words, or accept our own warm-restart patch,
+     * and install RAM hooks (roll back on any mismatch). */
     if (!install_verified_hooks()) {
+        restore_runtime_hooks();
         g_state.boot_status = PRISM_BOOT_VERIFY_FAILED;
         (void)sd_write_file(PRISM_RUN_PATH, "verify_fail\n");
         return 0;
     }
 
-    if (ui_create(&ui_descriptor) <= 0) {
+    const int tid = ui_create(&ui_descriptor);
+    if (tid <= 0) {
+        restore_runtime_hooks();
         g_state.boot_status = PRISM_BOOT_UI_FAILED;
         (void)sd_write_file(PRISM_RUN_PATH, "ui_fail\n");
         return 0;
     }
+    g_state.task_id = (uint32_t)tid;
 
     /* 5. Mark healthy boot by clearing the "starting" sentinel in a:\PRISM.RUN. */
     g_state.boot_status = PRISM_BOOT_ACTIVE;
     (void)sd_write_file(PRISM_RUN_PATH, "ok\n");
-    return 1;
+    return tid;
 }
