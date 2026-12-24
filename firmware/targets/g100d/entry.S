@@ -139,3 +139,54 @@ orig_touch_dispatch:
     .global prismanta_jpeg_tramp
 prismanta_jpeg_tramp:
     b.w prismanta_jpeg_select
+
+    /* Noreturn stack switch used for both self-reload and resuming the new
+     * build's UI task on the same TCB. r0 = stack top, r1 = Thumb target. */
+    .thumb_func
+    .global g100d_reload_switch
+g100d_reload_switch:
+    mov sp, r0
+    movs r0, #0
+    bx r1
+
+    /* Reload stub copied verbatim to 0x0537E100 before the image is replaced.
+     * It must not reference any symbol inside the application image. */
+    .section .text.reload_stub, "ax", %progbits
+    .align 2
+    .thumb_func
+    .global g100d_reload_stub_start
+g100d_reload_stub_start:
+    push {r4-r6, lr}
+    ldr r4, =0x0537E000        /* g100d_reload_control_t */
+    ldr r5, [r4, #0]           /* src (staged in .osd) */
+    ldr r6, [r4, #4]           /* len */
+    ldr r1, =0x05380000        /* destination image base */
+    mov r2, r6
+    cbz r2, 2f
+1:
+    ldrb r3, [r5], #1
+    strb r3, [r1], #1
+    subs r2, r2, #1
+    bne 1b
+2:
+    ldr r0, =0x05380000
+    mov r1, r6
+    ldr r3, =0x04F24050        /* stock dcache clean+invalidate (ARM) */
+    blx r3
+    movs r0, #0
+    mcr p15, 0, r0, c7, c1, 0  /* ICIALLUIS */
+    mcr p15, 0, r0, c7, c1, 6  /* BPIALLIS  */
+    dsb sy
+    isb sy
+    ldr r0, =0x524C4F44        /* G100D_RELOAD_CALLS_MAGIC */
+    ldr r1, =0x05380005        /* new Stage-2 entry (Thumb) */
+    blx r1
+3:
+    ldr r0, =1000
+    ldr r3, =0x04D7A7E4        /* stock dly_tsk; park on failure */
+    blx r3
+    b 3b
+    .align 2
+    .pool
+    .global g100d_reload_stub_end
+g100d_reload_stub_end:

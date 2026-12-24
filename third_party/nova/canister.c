@@ -95,13 +95,17 @@ static inline u32 mix2(u32 a, u32 b, int f) /* a -> b by f/256 */
 #define TW 320
 #define TH HB
 #define U_FRONT (TW / 2)
+/* All poses are upright with rotation zero. Only the central half of the
+ * cylinder is visible. Leave a wide guard band for bilinear filtering. */
+#define TEX_MARGIN 48
+#define TEX_WIDTH (TW - 2 * TEX_MARGIN)
 #define U_LIP (U_FRONT + TW * 82 / 360)
 #define NPROF 256
 
 typedef struct {
     u16 pal[16];
     int npal, gloss, leader_ramp, leader_lv;
-    u8 tex[TW * TH / 2];
+    u8 tex[TEX_WIDTH * TH / 2];
 } slot;
 static slot label;
 #ifdef PM_STUDIO_LABEL_AA
@@ -121,14 +125,16 @@ static const filmspec *label_keys[5];
 static unsigned next_label;
 #endif
 static inline int tget(const slot *c, int u, int v) {
-    int i = u * TH + v;
+    if (u < TEX_MARGIN || u >= TW - TEX_MARGIN) return 0;
+    int i = (u - TEX_MARGIN) * TH + v;
     u8 b = c->tex[i >> 1];
     return (i & 1) ? b >> 4 : b & 15;
 }
 static inline void tset(slot *c, int u, int v, int k) {
-    int i = u * TH + v;
+    if (u < TEX_MARGIN || u >= TW - TEX_MARGIN) return;
+    int i = (u - TEX_MARGIN) * TH + v;
 #ifdef PM_STUDIO_LABEL_AA
-    glyph_ink[i] = 0;
+    glyph_ink[u * TH + v] = 0;
 #endif
     u8 *b = &c->tex[i >> 1];
     *b = (u8)((i & 1) ? ((*b & 15) | k << 4) : ((*b & 0xf0) | k));

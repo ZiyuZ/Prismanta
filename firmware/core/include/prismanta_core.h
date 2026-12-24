@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 /* Firmware releases are independent of Studio and Panasonic's system version. */
-#define PRISMANTA_FIRMWARE_VERSION "0.1.7"
+#define PRISMANTA_FIRMWARE_VERSION "0.1.8"
 #define PRISMANTA_SIM_WIDTH       960u
 #define PRISMANTA_SIM_HEIGHT      640u
 #define PRISMANTA_BAR_HEIGHT      44
@@ -93,6 +93,14 @@ typedef enum {
     PRISMANTA_ACCENT_COUNT = 4,
 } prismanta_accent_t;
 
+/* Firmware-update check policy when the menu opens. Stored in layout byte 22. */
+typedef enum {
+    PRISMANTA_UPDATE_PROMPT = 0,
+    PRISMANTA_UPDATE_OFF    = 1,
+    PRISMANTA_UPDATE_AUTO   = 2,
+    PRISMANTA_UPDATE_COUNT  = 3,
+} prismanta_update_mode_t;
+
 typedef struct {
     const prismanta_hal_t *hal;
     /* Attached NLUT pack (caller-owned static/FARPOOL buffer; zero heap). */
@@ -131,6 +139,7 @@ typedef struct {
     uint8_t guide_safe;         /* 0 = OFF, 1 = 90%, 2 = 80% */
     uint8_t trigger_mode;       /* prismanta_trigger_mode_t */
     uint8_t accent_mode;        /* prismanta_accent_t */
+    uint8_t update_mode;        /* prismanta_update_mode_t */
 
     uint16_t previous;          /* Selection on entry to the shooting menu. */
     uint8_t original[5];        /* Tuning or preferences before editing. */
@@ -142,6 +151,8 @@ typedef struct {
     uint8_t tune_first : 2;     /* First visible parameter, zero based. */
     bool peek_mode : 1;         /* Full-bleed DISP peek */
     bool grain_unavailable : 1; /* Preserve saved values if the target cannot apply grain. */
+    bool update_available : 1;  /* Target found a valid pending update marker. */
+    bool reload_requested : 1;  /* Target must perform the controlled self-reload. */
 } prismanta_app_t;
 
 /* The opaque borders can be replaced without reconstructing the canisters.
@@ -155,7 +166,7 @@ typedef struct {
 typedef struct {
     prismanta_film_card_t cards[PRISMANTA_FILM_COLUMNS];
     uint16_t first, y, width, height;
-    uint8_t count, thickness, accent, lang, guide, dim, safe;
+    uint8_t count, thickness, accent, lang, guide, dim, safe, group;
 } prismanta_film_strip_t;
 
 bool prismanta_film_strip(const prismanta_app_t *app, prismanta_film_strip_t *strip);

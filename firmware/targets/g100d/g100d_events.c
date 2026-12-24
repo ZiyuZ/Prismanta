@@ -1,4 +1,5 @@
 #include "g100d_events.h"
+#include "prismanta_library.h"
 
 #define KEYS 0xffffu
 #define MAX_MISSED_SWAPS 60u
@@ -96,6 +97,7 @@ bool g100d_dispatch(g100d_events_t *q, prismanta_app_t *app, uint32_t now) {
     bool changed = false;
     const unsigned end = atomic_load(&q->head);
     unsigned tail = atomic_load(&q->tail);
+    prismanta_library_input_batch(app, true);
     while (tail != end) {
         const g100d_event_t event = q->items[tail];
         tail = (tail + 1u) % G100D_EVENT_COUNT;
@@ -108,6 +110,7 @@ bool g100d_dispatch(g100d_events_t *q, prismanta_app_t *app, uint32_t now) {
         }
     }
     changed |= g100d_input_keys(&q->input, app, q->input.held, now);
+    prismanta_library_input_batch(app, false);
     atomic_store(&q->capture, app->menu_open);
     return changed;
 }

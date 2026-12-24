@@ -51,14 +51,27 @@ SECTIONS {
     } > LDR
     ASSERT(__bss_end <= 0x053F0000, "G100D .bss exceeds 0x053F0000 hard limit")
 
-    .far (NOLOAD) : {
+    .far 0x05340000 (NOLOAD) : {
         . = ALIGN(64);
         __far_start = .;
-        *(.far*)
+        *(.far)
         . = ALIGN(64);
-        __far_end = .;
+        __far_data_end = .;
     } > FARPOOL
-    ASSERT(__far_end <= 0x05380000, "G100D .far exceeds FARPOOL limit 0x05380000")
+    ASSERT(__far_data_end <= 0x0537B000, "G100D .far overflows fixed UI stack region")
+
+    /* Fixed UI stack: the task survives self-reload and keeps one TCB stack ABI. */
+    .uistack 0x0537B000 (NOLOAD) : {
+        __ui_stack_start = .;
+        KEEP(*(.far.stack))
+        . = ALIGN(64);
+    } > FARPOOL
+    ASSERT(__ui_stack_start == 0x0537B000, "G100D UI stack base moved")
+    ASSERT(__ui_stack_start + 0x3000 == 0x0537E000, "G100D UI stack size changed")
+
+    /* 0x0537E000..0x05380000 is reserved for the reload stub and its stack. */
+    __far_end = 0x0537E000;
+    ASSERT(__far_end <= 0x0537E000, "G100D reload region was cleared")
 
     /DISCARD/ : {
         *(.ARM.exidx*)
