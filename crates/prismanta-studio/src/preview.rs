@@ -1,6 +1,6 @@
 use crate::{
     PrismantaStudio,
-    state::{LutEntry, LutSource},
+    state::{LutEntry, StudioState},
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -8,8 +8,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
 use prismanta_lut::{
-    FilmTuneParams, Lut3D, LutInputBase, NlutRecord, apply_lut_to_bgra, apply_nlut_film_to_bgra,
-    rgb_to_bgra,
+    FilmTuneParams, LutInputBase, NlutRecord, apply_nlut_film_to_bgra, library::Slot, rgb_to_bgra,
 };
 
 const SAMPLE_STREET_JPG: &[u8] = include_bytes!("../assets/samples/street.jpg");
@@ -71,23 +70,7 @@ impl ReferencePhoto {
 // Jobs own their input so no UI entity or graphics context crosses threads.
 pub enum Grade {
     Film(NlutRecord, FilmTuneParams),
-    Cube(Arc<Lut3D>, f32, LutInputBase),
-}
-
-impl Grade {
-    pub fn for_lut(entry: &LutEntry) -> Self {
-        match &entry.source {
-            LutSource::Cube(lut) => Self::Cube(lut.clone(), entry.strength, entry.input_base),
-            LutSource::Nlut(rec) => Self::Film(
-                rec.clone(),
-                FilmTuneParams {
-                    strength: entry.strength,
-                    grain: prismanta_lut::GrainLevel::Off,
-                    ..Default::default()
-                },
-            ),
-        }
-    }
+    Lut(LutEntry, Arc<[Slot]>),
 }
 
 pub const HOME_ITEMS: usize = 4;
@@ -95,6 +78,7 @@ pub const HOME_ITEMS: usize = 4;
 #[derive(Default)]
 pub(crate) struct HomePreviews {
     keys: Vec<(String, LutInputBase, f32)>,
+    saved: Arc<[Slot]>,
     pub images: Vec<Arc<RenderImage>>,
     task: Option<Task<()>>,
 }
@@ -124,13 +108,14 @@ impl PrismantaStudio {
             .filter(|entry| entry.in_camera && entry.visible())
             .take(HOME_ITEMS);
         let previews = &mut self.home_previews;
-        if quick
-            .clone()
-            .map(|e| (e.id.as_str(), e.input_base, e.strength))
-            .eq(previews
-                .keys
-                .iter()
-                .map(|(id, base, strength)| (id.as_str(), *base, *strength)))
+        if previews.saved.as_ref() == self.state.saved_lut_slots()
+            && quick
+                .clone()
+                .map(|e| (e.id.as_str(), e.input_base, e.strength))
+                .eq(previews
+                    .keys
+                    .iter()
+                    .map(|(id, base, strength)| (id.as_str(), *base, *strength)))
         {
             return;
         }
@@ -142,7 +127,10 @@ impl PrismantaStudio {
         if previews.keys.is_empty() {
             return;
         }
-        let grades = quick.map(Grade::for_lut).collect::<Vec<_>>();
+        previews.saved = self.state.saved_lut_slots().into();
+        let grades = quick
+            .map(|entry| Grade::Lut(entry.clone(), previews.saved.clone()))
+            .collect::<Vec<_>>();
         let photo = self
             .reference_photos
             .get(1)
@@ -200,14 +188,16 @@ impl PreviewJob {
             width, height, rgb, ..
         } = self.photo;
         let mut pixels = vec![0; (width * height * 4) as usize];
-        match self.grade {
-            Grade::Film(record, params) => {
-                apply_nlut_film_to_bgra(&rgb, width, &record, &params, None, &mut pixels)
+        let (record, params) = match self.grade {
+            Grade::Film(record, params) => (record, params),
+            Grade::Lut(entry, saved) => {
+                // Convert on the preview worker using the same table and slot as USB sync.
+                let resource = StudioState::resource(&entry);
+                let slot = entry.camera_slot(&resource, &saved);
+                (resource.record, slot.params)
             }
-            Grade::Cube(lut, strength, base) => {
-                apply_lut_to_bgra(&rgb, width, &lut, strength, base, false, None, &mut pixels)
-            }
-        }
+        };
+        apply_nlut_film_to_bgra(&rgb, width, &record, &params, None, &mut pixels);
         bgra_to_render_image(width, height, pixels)
     }
 }
@@ -260,6 +250,49 @@ pub fn builtin_reference_photos() -> Vec<ReferencePhoto> {
 #[cfg(test)]
 mod tests {
     use super::{FilmTuneParams, Grade, PreviewJob, ReferencePhoto};
+
+    #[test]
+    fn imported_cube_previews_the_card_table_and_saved_tuning() {
+        use crate::state::{LutEntry, LutSource, StudioState};
+        use prismanta_lut::{GrainLevel, Lut3D, LutInputBase};
+        use std::sync::Arc;
+
+        let photo = ReferencePhoto::from_rgb("test".into(), 2, 1, vec![208, 92, 60, 27, 74, 194]);
+        let cube = Arc::new(Lut3D::from_transform("test", 33, |[r, g, b]| {
+            [r * r, g.sqrt(), 1. - b]
+        }));
+        for input_base in [LutInputBase::Standard, LutInputBase::VLogL] {
+            let entry = LutEntry {
+                id: "test".into(),
+                name: "test".into(),
+                group: 11,
+                source: LutSource::Cube(cube.clone()),
+                input_base,
+                strength: 65.,
+                grain: GrainLevel::Off,
+                in_camera: true,
+            };
+            let resource = StudioState::resource(&entry);
+            let mut saved = resource.slot();
+            saved.params.wb_warm = 6.;
+            saved.params.wb_tint = -3.;
+            saved.params.contrast = 10.;
+            let render = |grade| {
+                PreviewJob {
+                    photo: photo.clone(),
+                    grade,
+                }
+                .render()
+            };
+            let imported = render(Grade::Lut(entry.clone(), Arc::from([saved])));
+            let untuned = render(Grade::Lut(entry, Arc::from([])));
+            saved.params.strength = 65.;
+            let card = render(Grade::Film(resource.record, saved.params));
+            assert_eq!(imported.as_bytes(0), card.as_bytes(0));
+            assert_ne!(imported.as_bytes(0), untuned.as_bytes(0));
+        }
+    }
+
     #[test]
     fn preview_strength_applies_across_the_entire_frame() {
         let photo = ReferencePhoto::from_rgb("test".into(), 2, 1, vec![208, 92, 60, 208, 92, 60]);

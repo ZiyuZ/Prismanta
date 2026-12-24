@@ -530,7 +530,10 @@ impl PrismantaStudio {
                 let preset = &self.state.film_presets[slot.preset_index];
                 Some(Grade::Film(preset.nlut.clone(), slot.params))
             }
-            StudioScreen::Luts => self.state.selected_lut().map(Grade::for_lut),
+            StudioScreen::Luts => self
+                .state
+                .selected_lut()
+                .map(|entry| Grade::Lut(entry.clone(), self.state.saved_lut_slots().into())),
             _ => None,
         }
     }
