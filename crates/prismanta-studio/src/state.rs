@@ -780,13 +780,8 @@ impl StudioState {
         self.sync_feedback_is_error = false;
     }
 
-    pub fn camera_cfg(&self) -> CameraCfg<'_> {
-        CameraCfg {
-            osd_english: matches!(self.prefs.osd_language, OsdLanguage::English),
-            trigger_key: self.prefs.fn_shortcut.cfg_key(),
-            auto_apply: self.prefs.auto_apply_last,
-            half_shutter_exit: self.prefs.half_shutter_exit,
-        }
+    pub(crate) fn installed_shortcut(&self) -> FnShortcut {
+        FnShortcut::from_wire(self.card_layout.trigger).unwrap_or_default()
     }
 
     fn enabled_records(&self) -> impl Iterator<Item = NlutRecord> + '_ {
@@ -886,6 +881,9 @@ impl StudioState {
     }
 
     pub fn accept_sync(&mut self, root: &Path, layout: Layout, version: CardVersion) {
+        if self.screen == StudioScreen::Install && !self.trigger_dirty {
+            self.prefs.fn_shortcut = FnShortcut::from_wire(layout.trigger).unwrap_or_default();
+        }
         self.trigger_dirty = self.prefs.fn_shortcut.wire_id() != layout.trigger;
         self.card_version = version;
         self.card_layout = layout;
@@ -1095,7 +1093,6 @@ pub(crate) struct SyncPlan {
 
 pub(crate) struct FirmwareWrite {
     pub image: std::sync::Arc<prismanta_flash::install::LoaderImage>,
-    pub cfg: String,
     pub backup: bool,
 }
 
@@ -1112,6 +1109,27 @@ pub(crate) enum WriteProgress {
 }
 
 impl SyncPlan {
+    /// The installer must not apply an unrelated desktop shortcut to the camera.
+    pub(crate) fn prepare_install_shortcut(&mut self, root: &Path, update: bool) -> io::Result<()> {
+        self.layout.trigger = match (update, &self.version.layout) {
+            (false, _) => FnShortcut::default().wire_id(),
+            (true, Some(saved)) => saved.trigger,
+            (true, None) => FnShortcut::from_boot_config(root)?.wire_id(),
+        };
+        Ok(())
+    }
+
+    fn camera_cfg(&self) -> CameraCfg<'static> {
+        CameraCfg {
+            osd_english: self.layout.language == OsdLanguage::English as u8,
+            trigger_key: FnShortcut::from_wire(self.layout.trigger)
+                .unwrap_or_default()
+                .cfg_key(),
+            auto_apply: self.layout.auto_apply,
+            half_shutter_exit: self.layout.half_exit,
+        }
+    }
+
     /// Invalidate confirmations for the previous choice without copying LUTs.
     pub(crate) fn update_trigger(self: &mut std::sync::Arc<Self>, shortcut: FnShortcut) {
         std::sync::Arc::make_mut(self).layout.trigger = shortcut.wire_id();
@@ -1161,8 +1179,12 @@ impl SyncPlan {
         let firmware = match firmware {
             Some(job) => {
                 report(WriteProgress::Firmware);
-                job.image
-                    .install_verified(root, &job.cfg, job.backup, verify)
+                job.image.install_verified(
+                    root,
+                    &self.camera_cfg().to_cfg_text(),
+                    job.backup,
+                    verify,
+                )
             }
             None => Ok(()),
         };
@@ -1228,44 +1250,40 @@ mod tests {
     }
 
     #[test]
-    fn last_minute_wizard_trigger_change() -> io::Result<()> {
+    fn wizard_defaults_to_fn4_and_preserves_the_camera_shortcut_on_update() -> io::Result<()> {
         use prismanta_flash::{CFG_FILENAME, install::LoaderImage};
         use std::{fs, sync::Arc};
         let root = std::env::current_exe()?
             .with_file_name(format!("studio-trigger-{}", std::process::id()));
         fs::create_dir(&root)?;
         let cfg = root.join(CFG_FILENAME);
-        fs::write(&cfg, "custom=keep\n")?;
+        fs::write(&cfg, "custom=keep\ntrigger=fn2_hold\n")?;
         let mut state = StudioState::new();
-        state.luts_dirty = true;
-        let mut plan = state.prepare_usb(&root, None)?.ok().unwrap();
-        assert_eq!(plan.layout.trigger, FnShortcut::default().wire_id());
-        Arc::make_mut(&mut plan.items).truncate(library::SLOT_COUNT);
-        plan.layout.quick.clear();
-        let mut plan = Arc::new(plan);
-        let old_confirmation = plan.clone();
-        let trigger = FnShortcut {
+        state.screen = StudioScreen::Install;
+        state.prefs.fn_shortcut = FnShortcut {
             key: TriggerKey::Fn3,
             hold: true,
         };
-        state.set_trigger(trigger);
-        plan.update_trigger(trigger);
-        assert!(!Arc::ptr_eq(&plan, &old_confirmation));
-        assert!(Arc::ptr_eq(&plan.items, &old_confirmation.items));
-        assert_eq!(
-            old_confirmation.layout.trigger,
-            FnShortcut::default().wire_id()
-        );
+        state.luts_dirty = true;
+        let mut plan = state.prepare_usb(&root, None)?.ok().unwrap();
+        plan.prepare_install_shortcut(&root, true)?;
+        assert_eq!(plan.camera_cfg().trigger_key, "fn2_hold");
+        plan.prepare_install_shortcut(&root, false)?;
+        assert_eq!(plan.layout.trigger, FnShortcut::default().wire_id());
+        Arc::make_mut(&mut plan.items).truncate(library::SLOT_COUNT);
+        plan.layout.quick.clear();
         let src = root.join("source.bin");
         fs::write(&src, b"G100test\0PRISM:PMS2F\0")?;
         let job = FirmwareWrite {
             image: Arc::new(LoaderImage::read(&src)?),
-            cfg: state.camera_cfg().to_cfg_text(),
             backup: false,
         };
         let mut progress = Vec::new();
-        plan.commit_reporting(&root, Some(job), || Ok(()), |p| progress.push(p))?
-            .firmware?;
+        let installed = plan.commit_reporting(&root, Some(job), || Ok(()), |p| progress.push(p))?;
+        installed.firmware?;
+        state.accept_sync(&root, installed.layout, installed.version);
+        assert_eq!(state.installed_shortcut(), FnShortcut::default());
+        assert_eq!(state.prefs.fn_shortcut, FnShortcut::default());
         use library::LibraryProgress::{Verifying, Writing};
         let expected = (1..=library::SLOT_COUNT)
             .map(Writing)
@@ -1274,16 +1292,22 @@ mod tests {
             .chain([WriteProgress::Firmware]);
         assert_eq!(progress, expected.collect::<Vec<_>>());
         let text = fs::read_to_string(&cfg)?;
-        assert!(text.contains("trigger=fn3_hold\n") && text.contains("custom=keep"));
+        assert!(text.contains("trigger=fn4_click\n") && text.contains("custom=keep"));
         assert_eq!(text.matches("trigger").count(), 1);
         let saved = Layout::read(&root)?.unwrap();
-        assert_eq!(saved.trigger, 10);
+        assert_eq!(saved.trigger, FnShortcut::default().wire_id());
         // An explicit pre-connection choice must leave the camera library intact.
         let mut desktop = StudioState::new();
         desktop.set_trigger(FnShortcut::from_wire(5).unwrap());
         let edit = desktop.prepare_usb(&root, None)?.ok().unwrap();
         assert_eq!(edit.layout.trigger, 5);
         assert_eq!(edit.layout.films, saved.films);
+        let mut edit = Arc::new(edit);
+        let old_confirmation = edit.clone();
+        edit.update_trigger(FnShortcut::from_wire(10).unwrap());
+        assert_eq!(edit.layout.trigger, 10);
+        assert_eq!(old_confirmation.layout.trigger, 5);
+        assert!(Arc::ptr_eq(&edit.items, &old_confirmation.items));
         // A camera-side edit wins over the older boot file and invalidates our plan.
         let mut camera = saved;
         camera.trigger = 11;
@@ -1292,6 +1316,15 @@ mod tests {
         let mut reopened = StudioState::new();
         reopened.read_card(&root)?;
         assert_eq!(reopened.prefs.fn_shortcut.wire_id(), 11);
+        reopened.screen = StudioScreen::Install;
+        reopened.set_trigger(FnShortcut::from_wire(5).unwrap());
+        let mut update = reopened.prepare_usb(&root, None)?.ok().unwrap();
+        update.prepare_install_shortcut(&root, true)?;
+        assert_eq!(update.camera_cfg().trigger_key, "fn4_hold");
+        reopened.accept_sync(&root, update.layout, update.version);
+        assert_eq!(reopened.installed_shortcut().wire_id(), 11);
+        assert_eq!(reopened.prefs.fn_shortcut.wire_id(), 5);
+        assert!(reopened.has_edits());
         fs::remove_dir_all(root)
     }
 
@@ -1314,7 +1347,6 @@ mod tests {
         let install = || {
             Some(FirmwareWrite {
                 image: image.clone(),
-                cfg: "lang=0\n".into(),
                 backup: true,
             })
         };
@@ -1332,7 +1364,7 @@ mod tests {
         let saved = plan.commit(&root, install(), || Ok(()))?;
         saved.firmware?;
         assert_eq!(fs::read(loader)?, b"G100test\0PRISM:PMS2F\0");
-        assert_eq!(fs::read(cfg)?, b"lang=0\n");
+        assert!(fs::read_to_string(cfg)?.contains("trigger=fn4_click\n"));
         assert_eq!(CardVersion::read(&root)?, saved.version);
         fs::remove_dir_all(root)
     }

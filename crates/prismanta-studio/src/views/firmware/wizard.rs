@@ -248,7 +248,8 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
         OsdLanguage::English => UiLang::En,
     };
     let notice = t(camera_lang, "Prismanta 已加载", "Prismanta loaded");
-    let shortcut = shortcut_label(prefs.fn_shortcut, lang);
+    let installed = studio.state.installed_shortcut();
+    let shortcut = shortcut_label(installed, lang);
     let headline = if update {
         t(
             lang,
@@ -263,11 +264,7 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
         UiLang::En => format!("Wait for “{notice}”. {shortcut} to open the menu."),
     };
     let (prefix, restart, suffix) = match lang {
-        UiLang::Zh => (
-            "请拔下 USB 线，",
-            "关机后再开机",
-            "。无需按键或取出电池。",
-        ),
+        UiLang::Zh => ("请拔下 USB 线，", "关机后再开机", "。无需按键或取出电池。"),
         UiLang::En => (
             "Unplug USB and ",
             "switch the camera off and back on",
@@ -287,7 +284,7 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
         .gap_7()
         .child(fn4::camera(fn4::Diagram::Loaded {
             notice,
-            key: prefs.fn_shortcut.key,
+            key: installed.key,
         }))
         .child(
             v_flex()
@@ -320,7 +317,12 @@ fn completed_page(studio: &PrismantaStudio, p: StudioPalette, update: bool) -> D
                     el.child(div().text_color(p.muted).child(message))
                 })
                 .child(restart_text)
-                .child(div().text_color(p.muted).child(instruction)),
+                .child(div().child(instruction))
+                .child(div().text_color(p.muted).child(t(
+                    lang,
+                    "可在相机「设置」或 Studio「偏好」中修改菜单快捷键。",
+                    "Change the menu shortcut in camera Settings or Studio Preferences.",
+                ))),
         )
 }
 

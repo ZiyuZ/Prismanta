@@ -31,11 +31,11 @@ You'll need a Windows x64 PC and a USB data cable. Leave the SD card in the came
 2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version, then click **Write firmware and library**. Wait for Studio to confirm safe ejection before unplugging USB.
 3. In shooting mode, press **Fn4**. If **AEL** appears at the bottom left of the screen, continue to the next step. Otherwise, hold Fn4 for about two seconds and select **AF/AE LOCK**. If the settings don’t open, go to **Custom → Operation → Fn Button Set → Setting in REC mode** and assign Fn4 there.
 4. Switch the camera off. Hold **Fn4 + WB + DISP** while switching it on. Release the buttons and reconnect USB. The normal shooting screen may still appear in service mode. Once Studio detects the camera, click **Finish installation**.
-5. When the wizard reports that installation is complete, unplug USB and switch the camera off and back on normally. Look for **Prismanta loaded**, then press your shortcut to open the menu.
+5. When the wizard reports that installation is complete, unplug USB and switch the camera off and back on normally. Look for **Prismanta loaded**, then briefly press **Fn4** to open the menu.
 
 ## Camera controls
 
-By default, press **Fn4** briefly to open the menu. Choose **Film Simulation** or **LUT** and press **MENU/SET**.
+You can change the menu shortcut in Prismanta **Settings** on the camera or **Preferences** in Studio. Firmware updates preserve the camera’s shortcut. Choose **Film Simulation** or **LUT** and press **MENU/SET**.
 
 - Use the **front dial** or up/down to switch categories and the **rear dial** or left/right to choose a look.
 - Press **Fn1** to fine-tune the current look. Press **MENU/SET** or half-press the shutter to apply and exit. Press **Back** to cancel the current change.

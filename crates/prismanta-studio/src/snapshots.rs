@@ -332,6 +332,21 @@ pub fn run() {
                                 state: ProgressState::Interrupted,
                             });
                         }
+                        if matches!(name, "wizard-complete" | "wizard-restart") {
+                            let mut layout = prismanta_lut::library::Layout::default();
+                            if name == "wizard-restart" {
+                                layout.trigger = crate::state::FnShortcut {
+                                    key: crate::state::TriggerKey::Fn2,
+                                    hold: true,
+                                }
+                                .wire_id();
+                            }
+                            studio.state.accept_sync(
+                                std::path::Path::new("snapshot"),
+                                layout,
+                                Default::default(),
+                            );
+                        }
                         if name == "wizard-complete" {
                             use prismanta_flash::usb_watch::{Progress, ProgressState};
                             studio.usb_progress = Some(Progress {

@@ -40,6 +40,26 @@ pub struct Trigger {
 }
 
 impl Trigger {
+    /// Used when updating a camera that has a boot configuration but no saved library.
+    pub fn from_boot_config(root: &std::path::Path) -> std::io::Result<Self> {
+        use std::io::{ErrorKind, Read};
+        let file = match std::fs::File::open(root.join(crate::CFG_FILENAME)) {
+            Ok(file) => file,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e),
+        };
+        // Match the G100D boot buffer and the last valid assignment.
+        let mut bytes = Vec::new();
+        file.take(512).read_to_end(&mut bytes)?;
+        Ok(String::from_utf8_lossy(&bytes)
+            .lines()
+            .rev()
+            .filter_map(|line| line.split_once('='))
+            .filter(|(key, _)| key.trim().eq_ignore_ascii_case("trigger"))
+            .find_map(|(_, value)| Self::parse(value))
+            .unwrap_or_default())
+    }
+
     // Rows follow TriggerKey::ALL. Columns are short and long press.
     const IDS: [[u8; 2]; 6] = [[4, 1], [5, 9], [6, 10], [0, 11], [7, 2], [8, 3]];
     const NAMES: [&'static str; 12] = [

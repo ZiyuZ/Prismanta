@@ -419,7 +419,7 @@ impl PrismantaStudio {
                     let failed = volume.clone();
                     let result = cx.background_executor().spawn(async move {
                         let version = choice.filter(|(v, _)| v == &volume).map(|(_, version)| version);
-                        let plan = state.prepare_usb(volume.io_root(), version.as_deref())?;
+                        let mut plan = state.prepare_usb(volume.io_root(), version.as_deref())?;
                         let loader = if installing {
                             prismanta_update::preferred_loader().ok().filter(LoaderImage::supports_pms2).map(Arc::new)
                         } else {None};
@@ -427,6 +427,9 @@ impl PrismantaStudio {
                             LoaderImage::check_library_target(volume.io_root(), None)?;
                         }
                         let card_firmware = installing.then(|| CardFirmware::inspect(volume.io_root()));
+                        if let (Ok(plan), Some(firmware)) = (&mut plan, &card_firmware) {
+                            plan.prepare_install_shortcut(volume.io_root(), firmware.is_update())?;
+                        }
                         volume.verify_writable()?;
                         Ok::<_, io::Error>((volume, state, plan, loader, card_firmware))
                     }).await;
@@ -543,7 +546,6 @@ impl PrismantaStudio {
                 }
                 Some(FirmwareWrite {
                     image,
-                    cfg: self.state.camera_cfg().to_cfg_text(),
                     backup: self.state.prefs.backup_before_sync,
                 })
             }
@@ -828,7 +830,6 @@ fn summary(
         .items_center()
         .justify_center()
         .gap_4()
-        .when(installing && ready, |el| el.gap_2())
         .child(
             Icon::new(if blocked {
                 IconName::TriangleAlert
@@ -872,9 +873,6 @@ fn summary(
         })
         .when(!text.is_empty(), |el| {
             el.child(div().text_sm().text_color(p.muted).child(text))
-        })
-        .when(ready && installing, |el| {
-            el.child(super::super::trigger_controls(studio, p, cx))
         })
         .when(blocked, |el| {
             el.child(div().text_sm().child(t(
