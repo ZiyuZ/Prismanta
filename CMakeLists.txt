@@ -99,6 +99,7 @@ if(CMAKE_CROSSCOMPILING)
 
     find_program(PRISMANTA_OBJCOPY arm-none-eabi-objcopy REQUIRED)
     add_custom_command(TARGET prismanta_g100d_elf POST_BUILD
+        BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/G100DLDR.BIN"
         COMMAND ${PRISMANTA_OBJCOPY} -O binary
             "$<TARGET_FILE:prismanta_g100d_elf>"
             "${CMAKE_CURRENT_BINARY_DIR}/G100DLDR.BIN"
