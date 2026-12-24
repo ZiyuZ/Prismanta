@@ -54,6 +54,13 @@ fn options() -> Option<Options> {
     if matches!(page.as_str(), "films-tune" | "films" | "all") {
         pages.push(("films-tune", StudioScreen::Films));
     }
+    if page == "apply" {
+        pages.extend([
+            ("pending", StudioScreen::Films),
+            ("apply", StudioScreen::Luts),
+            ("recent-boot", StudioScreen::Firmware),
+        ]);
+    }
     if page == "firmware-progress" {
         pages.push(("firmware-progress", StudioScreen::Install));
     }
@@ -119,18 +126,28 @@ fn options() -> Option<Options> {
 pub fn run() {
     let Some(options) = options() else {
         eprintln!(
-            "Usage: just snap [all|welcome|home|films|luts|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
+            "Usage: just snap [all|welcome|home|films|luts|apply|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
         );
         std::process::exit(2);
     };
-    let bundled = prismanta_flash::install::LoaderImage::bundled()
-        .ok()
+    let bundled = options
+        .pages
+        .iter()
+        .any(|(_, s)| *s == StudioScreen::Install)
+        .then(prismanta_flash::install::LoaderImage::bundled)
+        .and_then(Result::ok)
         .map(std::sync::Arc::new);
     // Exercise the real version reader on the local build directory only.
-    let card_fixture = std::env::current_exe().ok().and_then(|exe| {
-        exe.parent()
-            .map(prismanta_flash::install::CardFirmware::inspect)
-    });
+    let card_fixture = options
+        .pages
+        .iter()
+        .any(|(_, s)| *s == StudioScreen::Home)
+        .then(std::env::current_exe)
+        .and_then(Result::ok)
+        .and_then(|exe| {
+            exe.parent()
+                .map(prismanta_flash::install::CardFirmware::inspect)
+        });
     application().with_assets(StudioAssets).run(move |cx| {
         init(cx);
         Theme::change(options.mode, None, cx);
@@ -251,7 +268,12 @@ pub fn run() {
                         }
                         studio.usb_observation = (name == "wizard-retry")
                             .then_some(prismanta_flash::usb_watch::Observation::Absent);
+                        studio.state.luts_dirty = matches!(name, "pending" | "apply");
+                        studio.last_boot = (name == "recent-boot").then(|| {
+                            prismanta_flash::install::LastBoot::Loaded(Some("0.1.6".into()))
+                        });
                         studio.storage = match name {
+                            "apply" => StoragePhase::Preview(false),
                             "wizard-write" | "wizard-update" => StoragePhase::Preview(false),
                             "wizard-writing" => {
                                 StoragePhase::PreviewWrite(crate::state::WriteProgress::Library(

@@ -32,6 +32,7 @@ typedef enum {
     PRISMANTA_KEY_MANAGE = 17, /* long SET */
     PRISMANTA_KEY_FN3 = 18,
     PRISMANTA_KEY_FN4 = 19,
+    PRISMANTA_KEY_HALF_PRESS = 20, /* exit only, never a menu trigger */
 } prismanta_key_t;
 
 typedef enum {

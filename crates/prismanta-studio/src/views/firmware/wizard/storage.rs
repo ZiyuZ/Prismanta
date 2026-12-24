@@ -334,7 +334,6 @@ impl PrismantaStudio {
         if self.storage.active() || self.syncing_card {
             return;
         }
-        self.navigate_to(StudioScreen::Home, cx);
         self.watch_storage(cx);
     }
 
@@ -347,6 +346,7 @@ impl PrismantaStudio {
             return;
         }
         self.storage = StoragePhase::Waiting;
+        self.last_boot = None;
         self.card_firmware = None;
         self.sd_scan = None;
         self.state.sd_card = None;
@@ -438,8 +438,11 @@ impl PrismantaStudio {
                             Ok((volume, state, Ok(plan), loader, card_firmware)) => {
                                 this.loader = loader;
                                 this.card_firmware = card_firmware;
+                                let retain_editor = !installing && state.has_edits();
                                 this.state.adopt_card(state);
-                                this.card_loaded(cx);
+                                if !retain_editor {
+                                    this.card_loaded(cx);
+                                }
                                 this.storage = StoragePhase::Ready(volume, Arc::new(plan));
                             }
                             Ok((volume, _, Err(version), _, _)) => {
@@ -544,8 +547,11 @@ impl PrismantaStudio {
                     backup: self.state.prefs.backup_before_sync,
                 })
             }
-            StudioScreen::Home => None,
-            _ => return,
+            StudioScreen::Home
+            | StudioScreen::Films
+            | StudioScreen::Luts
+            | StudioScreen::Firmware => None,
+            StudioScreen::Welcome => return,
         };
         let volume = volume.clone();
         let plan = plan.clone();
@@ -597,6 +603,9 @@ impl PrismantaStudio {
                 });
                 let (phase, error) = StoragePhase::after_write(target.clone(), installing, saved);
                 this.storage = phase;
+                if matches!(this.storage, StoragePhase::Done(_)) {
+                    this.auto_volume = Some(target.clone());
+                }
                 if matches!(this.storage, StoragePhase::Ejecting) {
                     this.eject_camera(target, cx);
                     return;
@@ -772,8 +781,10 @@ fn summary(
     let (lut_count, quick) = match &studio.storage {
         StoragePhase::Ready(_, plan) => (
             plan.items.iter().filter(|r| !r.film).count(),
-            plan.layout.quick.len(),
+            plan.layout.quick_count(),
         ),
+        #[cfg(feature = "snapshots")]
+        StoragePhase::Preview(_) => (state.luts.len(), state.synced_lut_count()),
         _ => (0, 0),
     };
     let text = if done {
@@ -804,7 +815,7 @@ fn summary(
     };
     v_flex()
         .w_full()
-        .min_h(px(226.))
+        .min_h(px(if installing { 226. } else { 154. }))
         .items_center()
         .justify_center()
         .gap_4()
@@ -923,7 +934,9 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
             .ghost()
             .small()
             .disabled(busy)
-            .icon(Icon::new(IconName::ChevronLeft))
+            .when(install, |button| {
+                button.icon(Icon::new(IconName::ChevronLeft))
+            })
             .label(if install {
                 t(lang, "退出向导", "Exit setup")
             } else if matches!(studio.storage, StoragePhase::Done(_)) {
@@ -935,8 +948,11 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
                 if install {
                     this.navigate_to(this.wizard_return, cx);
                 } else if !this.syncing_card {
+                    let done = matches!(this.storage, StoragePhase::Done(_));
                     this.close_storage();
-                    this.start_sd_scan(false, cx);
+                    if !done || this.state.screen == StudioScreen::Home {
+                        this.start_sd_scan(false, cx);
+                    }
                     cx.notify();
                 }
             })),
@@ -1096,7 +1112,7 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
                 } else if install {
                     t(lang, "写入固件和资源", "Write firmware and library")
                 } else {
-                    t(lang, "确认同步", "Confirm sync")
+                    t(lang, "确认应用", "Apply changes")
                 })
                 .when_some(confirmed, |button, plan| {
                     button.on_click(
@@ -1172,7 +1188,7 @@ fn storage_pane(
         phase if phase.volume().is_some() => {
             summary(studio, phase.volume().unwrap().display_name(), p, cx)
         }
-        _ if studio.state.screen == StudioScreen::Home => div().text_sm().child(t(
+        _ if studio.state.screen != StudioScreen::Install => div().text_sm().child(t(
             lang,
             "请连接相机并选择 PC (Storage)",
             "Connect the camera and select PC (Storage).",

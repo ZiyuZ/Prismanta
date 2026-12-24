@@ -2,9 +2,7 @@
 
 # Prismanta · Film Simulation and LUT Firmware for the LUMIX G100D
 
-**Change film with a turn of the dial.**
-
-Preview 21 film simulations and your own LUTs in the viewfinder.
+Prismanta adds 21 film simulations and support for custom LUTs to the LUMIX G100D, with live previews on the camera.
 
 **English** · [简体中文](README.zh-CN.md) · [Downloads and release notes](https://github.com/ZiyuZ/Prismanta/releases)
 
@@ -16,9 +14,19 @@ Preview 21 film simulations and your own LUTs in the viewfinder.
 
 ## Choose a look on the camera
 
-Press your shortcut to open the menu. Turn the front dial to switch between film, LUTs, tuning and settings. Use the rear dial or left and right buttons to preview a look, then press MENU/SET to confirm. Select **No Film Simulation** or **No LUT** to turn the effect off.
+Press your shortcut, turn a dial to choose Film Simulation, LUT or Settings, and press MENU/SET. After you apply a look, the shortcut returns to that picker until you power off. Press Back to return to the main menu.
 
-On the LUT tab, hold MENU/SET to add, move, reset or remove a quick LUT. If the list is empty, press MENU/SET once to add one. In the LUT library, use up and down to switch categories and Fn1 / Fn2 to turn pages.
+| Control | Choose a look | Fine tuning |
+| --- | --- | --- |
+| Front dial or up/down | Switch categories | Choose a parameter |
+| Rear dial or left/right | Preview a look | Adjust the value |
+| Fn1 | Fine-tune the current look | — |
+| Fn2 / Fn3 | Previous / next page | — |
+| DISP | Hide or show the menu | Hide or show the menu |
+| MENU/SET or half-press shutter | Apply and exit | Apply and exit |
+| Back | Cancel preview and return to the main menu | Cancel adjustments and return to the picker |
+
+You can disable half-press exit in Settings. Choose **No Film Simulation** or **No LUT** to disable the corresponding effect. You can apply LUTs directly from any category. Hold MENU/SET to pin or unpin a LUT, then press MENU/SET to save.
 
 - **Film simulations** — All 21 stocks are available, including Classic Neg, Portra 400 and Acros 100. Put your favorites first.
 - **Custom LUTs** — Import your own `.cube` files and keep them on the SD card. Use one film or LUT at a time.
@@ -32,7 +40,7 @@ On the LUT tab, hold MENU/SET to add, move, reset or remove a quick LUT. If the 
 2. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install firmware**.
 3. Connect the camera with a USB data cable and choose **PC (Storage)**. Review the version, confirm the write and follow the wizard through activation. Leave the SD card in the camera.
 
-Use Studio to preview looks, reorder films, manage LUTs and set the camera shortcut. Sync your changes over USB.
+Use Studio to preview looks, reorder films, manage LUTs and set the camera shortcut. Connect over USB, select **Apply to camera** in the title bar and confirm the changes in the editor.
 
 ## Updates
 

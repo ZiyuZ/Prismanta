@@ -373,17 +373,6 @@ pub fn render_films_view(
                                         .truncate()
                                         .child(active_film.name),
                                 ),
-                        )
-                        .child(
-                            h_flex().items_center().flex_none().gap_2().child(
-                                Button::new("sync-slots-sd")
-                                    .primary()
-                                    .small()
-                                    .label(t(lang, "同步到相机", "Sync to camera"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.perform_sd_sync(cx);
-                                    })),
-                            ),
                         ),
                 )
                 .child(

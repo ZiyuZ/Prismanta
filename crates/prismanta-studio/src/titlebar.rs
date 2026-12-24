@@ -53,6 +53,14 @@ pub fn render_titlebar(
         t(lang, "查看设备主页", "View devices").to_string()
     };
 
+    let tooltip_text = match studio.last_boot.as_ref() {
+        Some(boot) => format!(
+            "{tooltip_text}\n{}",
+            crate::views::firmware::boot_label(lang, boot)
+        ),
+        None => tooltip_text,
+    };
+
     TitleBar::new().h(px(42.0)).bg(p.surface).child(
         h_flex()
             .w_full()
@@ -178,6 +186,19 @@ pub fn render_titlebar(
                                 }))
                                 .child(status_text),
                         )
+                        .when(studio.state.has_edits(), |el| {
+                            el.child(
+                                Button::new("apply-to-camera")
+                                    .primary()
+                                    .small()
+                                    .disabled(studio.syncing_card || studio.storage.active())
+                                    .label(t(lang, "应用到相机", "Apply to camera"))
+                                    .tooltip(t(lang, "有尚未应用的修改", "Pending changes"))
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.perform_sd_sync(cx)),
+                                    ),
+                            )
+                        })
                         .child(
                             Button::new("install-wizard")
                                 .outline()

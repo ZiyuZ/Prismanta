@@ -103,6 +103,8 @@ pub enum SimKey {
     RearPrev = 13,
     RearNext = 14,
     Manage = 17,
+    Fn3 = 18,
+    HalfPress = 20,
 }
 
 #[repr(i32)]

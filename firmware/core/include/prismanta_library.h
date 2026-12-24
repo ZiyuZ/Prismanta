@@ -20,8 +20,9 @@ typedef struct prismanta_library {
     _Alignas(64) uint8_t cache[PM_CACHE_SIZE][PM_RESOURCE_BYTES];
     uint32_t cached[PM_CACHE_SIZE];
     uint16_t view[PM_LIB_ITEMS];
-    uint16_t items, visible, cursor, target;
-    uint8_t current, hand, mode, filter, dirty, error, prefetch;
+    uint16_t items, visible, cursor;
+    uint8_t current, hand, pinned, filter, dirty, error, prefetch;
+    uint8_t groups[2]; /* Last film and LUT categories for this session. */
     pm_library_read_t read;
     pm_library_write_t write;
 } prismanta_library_t;

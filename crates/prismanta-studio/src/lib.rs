@@ -158,6 +158,7 @@ pub struct PrismantaStudio {
     storage_watch: Option<Task<()>>,
     firmware_watch: Option<Task<()>>,
     updates: updates::Updates,
+    last_boot: Option<prismanta_flash::install::LastBoot>,
     local_firmware: Option<String>,
     card_firmware: Option<prismanta_flash::install::CardFirmware>,
     storage: StoragePhase,
@@ -307,6 +308,7 @@ impl PrismantaStudio {
             storage_watch: None,
             firmware_watch: None,
             updates: updates::Updates::default(),
+            last_boot: None,
             local_firmware: None,
             card_firmware: None,
             loader: None,
@@ -390,6 +392,7 @@ impl PrismantaStudio {
             self.state.screen = screen;
             if matches!(screen, StudioScreen::Welcome | StudioScreen::Install) {
                 self.firmware_watch = None;
+                self.last_boot = None;
                 self.card_firmware = None;
             } else if self.firmware_watch.is_none() {
                 self.watch_firmware_versions(cx);
@@ -730,7 +733,11 @@ impl PrismantaStudio {
     }
 
     pub fn perform_sd_sync(&mut self, cx: &mut Context<Self>) {
-        if cfg!(windows) && (self.auto_volume.is_some() || self.state.sd_card.is_none()) {
+        if cfg!(windows)
+            && (self.card_firmware.is_some()
+                || self.auto_volume.is_some()
+                || self.state.sd_card.is_none())
+        {
             self.sync_usb_resources(cx);
         } else if let Some(card) = self.state.sd_card.clone() {
             self.run_sd_sync(&card, cx);
@@ -789,7 +796,7 @@ impl PrismantaStudio {
         let (items, layout) = self.state.card_snapshot(&root);
         let count = items.len();
         let films = self.state.slots.len();
-        let luts = layout.quick.len();
+        let luts = layout.quick_count();
         let pending = (self.state.slots_dirty, self.state.luts_dirty);
         self.state.slots_dirty = false;
         self.state.luts_dirty = false;
@@ -1277,8 +1284,30 @@ impl Render for PrismantaStudio {
         };
 
         let font_family = cx.theme().font_family.clone();
+        let apply = (self.storage.active()
+            && matches!(
+                self.state.screen,
+                StudioScreen::Films | StudioScreen::Luts | StudioScreen::Firmware
+            ))
+        .then(|| {
+            div()
+                .absolute()
+                .size_full()
+                .occlude()
+                .bg(rgba(0x00000060))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .w(px(520.))
+                        .max_w_full()
+                        .child(views::firmware::sync_panel(self, cx)),
+                )
+        });
 
         v_flex()
+            .relative()
             .size_full()
             .min_w_0()
             .min_h_0()
@@ -1299,6 +1328,7 @@ impl Render for PrismantaStudio {
                 200,
                 6.0,
             ))
+            .children(apply)
     }
 }
 

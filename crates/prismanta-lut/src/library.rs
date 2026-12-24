@@ -136,6 +136,10 @@ fn builtin_films() -> impl Iterator<Item = Resource> {
         .map(|(record, (group, grain))| Resource::new(record, true, group, grain))
 }
 
+pub fn is_diagnostic(name: &str) -> bool {
+    matches!(name, "Identity (test)" | "Tint test Cr+" | "Tint test Cb+")
+}
+
 pub fn builtin_resources() -> Vec<Resource> {
     builtin_films()
         .chain(
@@ -151,7 +155,8 @@ pub fn builtin_resources() -> Vec<Resource> {
 pub struct Slot {
     pub id: u32,
     pub params: FilmTuneParams,
-    pub favorite: bool,
+    /// Keep the active grade and per-LUT tuning outside the Quick shelf.
+    pub unlisted: bool,
     pub modified: bool,
 }
 
@@ -209,9 +214,13 @@ impl Layout {
             .collect();
         l
     }
+    pub fn quick_count(&self) -> usize {
+        self.quick.iter().filter(|s| !s.unlisted).count()
+    }
+
     fn valid_film_order(&self) -> bool {
         self.films.iter().enumerate().all(|(i, slot)| {
-            slot.id != 0 && !slot.favorite && !self.films[..i].iter().any(|s| s.id == slot.id)
+            slot.id != 0 && !slot.unlisted && !self.films[..i].iter().any(|s| s.id == slot.id)
         })
     }
 
@@ -235,7 +244,7 @@ impl Layout {
                 p.wb_tint.round().clamp(-12., 12.) as i8 as u8,
                 p.contrast.round().clamp(-20., 20.) as i8 as u8,
                 p.grain.index() as u8,
-                s.favorite as u8 | ((s.modified as u8) << 1),
+                ((s.unlisted as u8) << 2) | ((s.modified as u8) << 1),
                 0,
                 0,
             ]);
@@ -279,7 +288,7 @@ impl Layout {
                     contrast: b[7] as i8 as f32,
                     grain: GrainLevel::from_index(b[8] as usize),
                 },
-                favorite: b[9] & 1 != 0,
+                unlisted: b[9] & 4 != 0,
                 modified: b[9] & 2 != 0,
             };
             if i < SLOT_COUNT {
@@ -609,7 +618,12 @@ fn encode_resources(
     for item in items {
         let data = NlutPack::encode(std::slice::from_ref(&item.record));
         idx.extend_from_slice(&item.id.to_le_bytes());
-        idx.extend_from_slice(&[item.film as u8, item.category, item.grain, 0]);
+        let category = if !item.film && item.category != 11 && is_diagnostic(&item.record.name) {
+            255
+        } else {
+            item.category
+        };
+        idx.extend_from_slice(&[item.film as u8, category, item.grain, 0]);
         idx.extend_from_slice(&data[8..28]);
         put(format!("{:08X}.LUT", item.id), data)?;
     }
@@ -632,7 +646,7 @@ mod tests {
             Slot::default(),
             layout.films[1],
             Slot {
-                favorite: true,
+                unlisted: true,
                 ..layout.films[0]
             },
         ] {

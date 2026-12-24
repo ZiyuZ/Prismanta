@@ -131,13 +131,14 @@ typedef struct {
     uint8_t guide_safe;         /* 0 = OFF, 1 = 90%, 2 = 80% */
     uint8_t trigger_mode;       /* prismanta_trigger_mode_t */
     uint8_t accent_mode;        /* prismanta_accent_t */
-    uint8_t auto_apply;         /* 0 = OFF, 1 = ON */
-    uint8_t half_shutter_exit;  /* 0 = OFF, 1 = ON */
-    uint8_t hud_mode;           /* 0 = compact, 1 = extended */
 
-    /* Touch drag tracking & peek mode. */
-    uint8_t dial_edit;          /* SET toggles rear dial between rows and values. */
+    uint16_t previous;          /* Selection on entry to the shooting menu. */
+    uint8_t original[5];        /* Tuning or preferences before editing. */
     uint8_t touch_target;       /* TOUCH_NONE when no slider is being dragged. */
+    bool home : 1;
+    bool auto_apply : 1;
+    bool half_shutter_exit : 1;
+    bool hud_mode : 1;
     uint8_t tune_first : 2;     /* First visible parameter, zero based. */
     bool peek_mode : 1;         /* Full-bleed DISP peek */
     bool grain_unavailable : 1; /* Preserve saved values if the target cannot apply grain. */
@@ -177,6 +178,7 @@ void prismanta_app_set_hud(prismanta_app_t *app, uint8_t guide_mode, uint8_t dim
 int prismanta_app_is_lut_active(const prismanta_app_t *app);
 
 void prismanta_app_close_menu(prismanta_app_t *app);
+void prismanta_app_cancel_menu(prismanta_app_t *app);
 void prismanta_app_on_key(prismanta_app_t *app, prismanta_key_t key);
 void prismanta_app_on_touch(prismanta_app_t *app, int32_t x, int32_t y, prismanta_touch_phase_t phase);
 

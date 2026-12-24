@@ -9,7 +9,24 @@ pub(crate) use wizard::storage::{StoragePhase, render as render_install, sync_pa
 
 use crate::palette::StudioPalette;
 use crate::state::{FnShortcut, OsdLanguage, TriggerKey};
-use prismanta_flash::install::CardFirmware;
+use prismanta_flash::install::{CardFirmware, LastBoot};
+
+pub(crate) fn boot_label(lang: crate::i18n::UiLang, boot: &LastBoot) -> String {
+    let detail = match boot {
+        LastBoot::Loaded(Some(version)) => format!("{} v{version}", t(lang, "已加载", "Loaded")),
+        LastBoot::Loaded(None) => t(lang, "已加载，版本未知", "Loaded, version unknown").into(),
+        LastBoot::Safe => t(lang, "安全启动，未加载", "Safe start, not loaded").into(),
+        LastBoot::Skipped => t(
+            lang,
+            "上次异常后跳过加载",
+            "Skipped after an interrupted start",
+        )
+        .into(),
+        LastBoot::Incomplete => t(lang, "未完成加载", "Startup incomplete").into(),
+        LastBoot::Failed => t(lang, "加载失败", "Failed to load").into(),
+    };
+    format!("{} · {detail}", t(lang, "最近一次启动", "Last startup"))
+}
 
 impl PrismantaStudio {
     pub(crate) fn watch_firmware_versions(&mut self, cx: &mut Context<Self>) {
@@ -57,8 +74,14 @@ impl PrismantaStudio {
                     .background_executor()
                     .spawn(async move {
                         let volume = prismanta_flash::camera_volume::detect().ok().flatten();
-                        let change = (volume != previous)
-                            .then(|| volume.as_ref().map(|v| CardFirmware::inspect(v.io_root())));
+                        let change = (volume != previous).then(|| {
+                            volume.as_ref().map(|v| {
+                                (
+                                    CardFirmware::inspect(v.io_root()),
+                                    LastBoot::read(v.io_root()),
+                                )
+                            })
+                        });
                         (volume, change)
                     })
                     .await;
@@ -69,7 +92,22 @@ impl PrismantaStudio {
                             if studio.storage.active() || studio.syncing_card {
                                 return;
                             }
-                            studio.card_firmware = version;
+                            let (firmware, boot) = version.unzip();
+                            studio.card_firmware = firmware;
+                            studio.last_boot = boot.flatten();
+                            // A late USB attachment needs the same background library
+                            // read as startup. Never override an explicit folder or edits.
+                            if previous.is_none() {
+                                if studio.auto_volume.take().is_some() {
+                                    studio.state.sd_card = None;
+                                }
+                            } else if studio.sd_scan.is_none()
+                                && previous != studio.auto_volume
+                                && (studio.auto_volume.is_some() || studio.state.sd_card.is_none())
+                                && !studio.state.has_edits()
+                            {
+                                studio.start_sd_scan(false, cx);
+                            }
                             cx.notify();
                         })
                         .is_err()
@@ -201,6 +239,14 @@ fn update_panel(
     let text = v_flex()
         .gap_1()
         .child(div().text_sm().text_color(p.fg).child(version))
+        .when_some(studio.last_boot.as_ref(), |el, boot| {
+            el.child(
+                div()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child(boot_label(lang, boot)),
+            )
+        })
         .when_some(status, |el, (zh, en)| {
             el.child(div().text_sm().text_color(p.muted).child(t(lang, zh, en)))
         });

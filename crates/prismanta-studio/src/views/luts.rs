@@ -197,11 +197,13 @@ pub fn render_luts_view(
     let selected_idx = studio.state.selected_lut_idx;
     let selected = studio.state.selected_lut();
     let active_group = studio.state.lut_group_filter;
-    let luts_dirty = studio.state.luts_dirty;
     let query = studio.state.lut_search_query.trim().to_lowercase();
     let mut enabled = Vec::new();
     let mut matching = Vec::new();
     for (idx, entry) in studio.state.luts.iter().enumerate() {
+        if entry.group != 11 && prismanta_lut::library::is_diagnostic(&entry.name) {
+            continue;
+        }
         if entry.in_camera {
             enabled.push(idx);
         }
@@ -350,19 +352,6 @@ pub fn render_luts_view(
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.open_export_lut_pack_dialog(cx);
                                         })),
-                                )
-                                .child(
-                                    Button::new("sync-luts-sd")
-                                        .primary()
-                                        .small()
-                                        .label(if luts_dirty {
-                                            t(lang, "写入 SD 卡", "Write to SD")
-                                        } else {
-                                            t(lang, "同步到相机", "Sync")
-                                        })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.perform_sd_sync(cx);
-                                        })),
                                 ),
                         ),
                 )
@@ -418,7 +407,8 @@ pub fn render_luts_view(
                                                                         .selected_lut_mut()
                                                                     {
                                                                         l.input_base = base;
-                                                                        this.state.luts_dirty = true;
+                                                                        this.state.luts_dirty =
+                                                                            true;
                                                                     }
                                                                     this.request_preview(cx);
                                                                     cx.notify();

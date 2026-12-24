@@ -1,5 +1,6 @@
 /* Storage for card-backed menus. Raw NLUT previews still use the memory-pack path. */
-enum { PM_NORMAL, PM_ACTIONS, PM_PICK, PM_MOVE };
+/* A library-only LUT can be applied and tuned without pinning it to Quick. */
+enum { PM_UNLISTED = 4, PM_TOGGLE = 8 };
 static prismanta_library_t *pm_lib(const prismanta_app_t *a) {
     return a != NULL && a->lut_rec_size == 0u ? a->library : NULL;
 }
@@ -36,12 +37,15 @@ static const uint8_t *lib_find(const prismanta_library_t *l, uint32_t id) {
     }
     return NULL;
 }
-static uint16_t pm_films(const prismanta_app_t *a) { return pm_lib(a) ? PM_FILM_SLOTS : a->lut_count; }
-static uint16_t pm_quick(const prismanta_app_t *a) {
-    return pm_lib(a) ? (uint16_t)(a->lut_count - PM_FILM_SLOTS) : a->lut_count;
+static uint16_t pm_visible(const prismanta_app_t *a) {
+    return pm_lib(a) ? pm_lib(a)->visible : a->lut_count;
 }
-static uint16_t pm_lut_pos(const prismanta_app_t *a, uint16_t row) {
-    return pm_lib(a) && row ? (uint16_t)(PM_FILM_SLOTS + row) : row;
+static uint16_t pm_position(const prismanta_app_t *a, uint16_t row) {
+    return pm_lib(a) && row ? pm_lib(a)->view[row - 1u] : row;
+}
+static uint16_t pm_cursor(const prismanta_app_t *a) {
+    return pm_lib(a) ? pm_lib(a)->cursor :
+        (a->tab_index == PRISMANTA_TAB_FILMS ? a->film_cursor : a->lut_cursor);
 }
 static const char *lib_file(unsigned n) { return (n & 1u) ? "USER1.DAT" : "USER0.DAT"; }
 static uint32_t lib_valid(const uint8_t *p, int len, unsigned file) {
@@ -57,7 +61,7 @@ static uint32_t lib_valid(const uint8_t *p, int len, unsigned file) {
     for (unsigned i = 0; i < PM_FILM_SLOTS; ++i) {
         const uint8_t *row = p + 24u + i * 12u;
         const uint32_t id = lib_u32(row);
-        if (!id || (row[9] & 1u)) return 0u;
+        if (!id || (row[9] & PM_UNLISTED)) return 0u;
         for (unsigned j = 0; j < i; ++j)
             if (lib_u32(p + 24u + j * 12u) == id) return 0u;
     }
@@ -86,7 +90,7 @@ static int lib_fetch(prismanta_library_t *l, uint16_t pos, int select) {
         return 0;
     do {
         l->hand = (uint8_t)((l->hand + 1u) % PM_CACHE_SIZE);
-    } while (l->hand == l->current);
+    } while (l->hand == l->current || l->hand == l->pinned);
     lib_copy(l->cache[l->hand], p, PM_RESOURCE_BYTES);
     l->cached[l->hand] = id;
     if (select)
@@ -123,7 +127,7 @@ static int lib_select(prismanta_app_t *a, uint16_t pos) {
         a->wb_tint = (int8_t)s[6];
         a->contrast = (int8_t)s[7];
         a->grain_level = s[8];
-        a->last_lut_index = pos;
+        /* Last confirmed selection stays pinned until SET or half shutter. */
     }
     a->lut_cursor = pos > PM_FILM_SLOTS ? (uint16_t)(pos - PM_FILM_SLOTS) : 0u;
     a->film_cursor = pos <= PM_FILM_SLOTS ? pos : 0u;
@@ -135,12 +139,12 @@ static int lib_select(prismanta_app_t *a, uint16_t pos) {
 }
 void prismanta_library_idle(prismanta_app_t *a) {
     prismanta_library_t *l = pm_lib(a);
-    if (!l || !a->lut_index || l->mode || l->prefetch >= 4u)
+    if (!l || !a->lut_index || a->home || l->prefetch >= 4u)
         return;
     static const int8_t offsets[] = {1, -1, 2, -2};
-    const int32_t i = (int32_t)a->lut_index + offsets[l->prefetch++];
-    if (i > 0 && i <= a->lut_count && (i <= (int32_t)PM_FILM_SLOTS) == (a->lut_index <= PM_FILM_SLOTS))
-        (void)lib_fetch(l, (uint16_t)i, 0);
+    const int32_t i = (int32_t)l->cursor + offsets[l->prefetch++];
+    if (i > 0 && i <= l->visible)
+        (void)lib_fetch(l, l->view[i - 1], 0);
 }
 
 int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_library_read_t read,
@@ -163,7 +167,10 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     if (v1 > v0)
         lib_copy(l->layout, l->scratch, (size_t)n1);
     const uint8_t *p = l->layout;
-    const uint16_t total = (uint16_t)(PM_FILM_SLOTS + pm_read_le16(p + 12));
+    uint16_t total = (uint16_t)(PM_FILM_SLOTS + pm_read_le16(p + 12));
+    /* Build the in-memory catalog once. The index remains resident, tables
+     * are still loaded on demand. Row bytes 10..11 are RAM-only metadata. */
+    for (uint16_t i = 0; i < l->items; ++i) l->scratch[i] = 0u;
     for (uint16_t i = 1; i <= total; ++i) {
         const uint8_t *s = lib_row(l, i);
         const uint8_t *r = lib_find(l, lib_u32(s));
@@ -171,10 +178,30 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
             (int8_t)s[5] > 12 || (int8_t)s[6] < -12 || (int8_t)s[6] > 12 || (int8_t)s[7] < -20 ||
             (int8_t)s[7] > 20 || s[8] >= PRISMANTA_GRAIN_COUNT)
             return -4;
+        const size_t k = (size_t)(r - l->index - 12) / 28u;
+        if (l->scratch[k]) return -4;
+        l->scratch[k] = 1u;
+        uint8_t *row = lib_row(l, i);
+        row[9] &= (uint8_t)(PM_UNLISTED | 2u);
+        lib_put(row + 10, (uint32_t)k, 2u);
+    }
+    for (uint16_t i = 0; i < l->items; ++i) {
+        const uint8_t *r = lib_item(l, i);
+        if (r[4] || l->scratch[i]) continue;
+        if (total >= PM_FILM_SLOTS + PM_LIB_ITEMS) return -4;
+        uint8_t *row = lib_row(l, ++total);
+        lib_copy(row, r, 4u);
+        row[4] = 100u;
+        row[5] = row[6] = row[7] = 0u;
+        row[8] = r[6];
+        row[9] = PM_UNLISTED;
+        lib_put(row + 10, i, 2u);
     }
     l->read = read;
     l->write = write;
-    l->mode = PM_NORMAL;
+    l->groups[0] = l->groups[1] = l->filter = 0u;
+    l->cursor = l->visible = 0u;
+    l->pinned = PM_CACHE_SIZE;
     l->dirty = 0u;
     l->error = 0u;
     l->hand = 0u;
@@ -190,12 +217,15 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     a->accent_mode = p[20] % PRISMANTA_ACCENT_COUNT;
     a->auto_apply = p[19] & 1u;
     a->half_shutter_exit = (p[19] >> 1) & 1u;
-    a->lut_cursor = total > PM_FILM_SLOTS ? 1u : 0u;
+    a->home = true;
     a->last_lut_index = pm_read_le16(p + 16);
     if (a->last_lut_index > total) a->last_lut_index = 0u;
     const uint16_t pos = pm_read_le16(p + 14);
     if (!a->auto_apply || pos > total || !lib_select(a, pos))
         (void)lib_select(a, 0u);
+    if (a->lut_index > PM_FILM_SLOTS && (lib_row(l, pos)[9] & PM_UNLISTED))
+        l->groups[1] = 1u;
+    a->previous = a->lut_index;
     return 0;
 }
 
@@ -205,15 +235,30 @@ int prismanta_library_save(prismanta_app_t *a) {
         return 0;
     lib_store_tuning(a);
     uint8_t *p = l->layout;
-    lib_put(p + 12, pm_quick(a), 2);
-    lib_put(p + 14, a->lut_index, 2);
-    lib_put(p + 16, a->last_lut_index, 2);
-    p[18] = a->trigger_mode;
-    p[19] = (uint8_t)(a->auto_apply | (a->half_shutter_exit << 1));
-    p[20] = a->accent_mode;
-    p[21] = a->lang_id;
-    const size_t len = 24u + 12u * (size_t)a->lut_count;
-    const uint32_t sum = lib_sum(p + 12, len - 12u), old = lib_u32(p + 4);
+    /* Compact the working catalog only at commit. Unpinned LUTs need a
+     * persistent row only while selected or when they carry custom tuning. */
+    uint8_t *out = l->scratch;
+    lib_copy(out, p, 24u);
+    lib_put(out + 14, 0u, 4u);
+    uint16_t count = 0u;
+    for (uint16_t i = 1; i <= a->lut_count; ++i) {
+        const uint8_t *row = lib_row(l, i);
+        if ((row[9] & PM_UNLISTED) && !(row[9] & 2u) &&
+            i != a->lut_index && i != a->last_lut_index) continue;
+        uint8_t *dest = out + 24u + (size_t)count * 12u;
+        lib_copy(dest, row, 10u);
+        dest[10] = dest[11] = 0u;
+        ++count;
+        if (i == a->lut_index) lib_put(out + 14, count, 2u);
+        if (i == a->last_lut_index) lib_put(out + 16, count, 2u);
+    }
+    lib_put(out + 12, count - PM_FILM_SLOTS, 2u);
+    out[18] = a->trigger_mode;
+    out[19] = (uint8_t)(a->auto_apply | (a->half_shutter_exit << 1));
+    out[20] = a->accent_mode;
+    out[21] = a->lang_id;
+    const size_t len = 24u + 12u * (size_t)count;
+    const uint32_t sum = lib_sum(l->scratch + 12, len - 12u), old = lib_u32(p + 4);
     if (lib_u32(p + 8) == (sum ^ old)) {
         l->dirty = 0u;
         return 0;
@@ -223,7 +268,6 @@ int prismanta_library_save(prismanta_app_t *a) {
         return -1;
     }
     const uint32_t next = old + 1u;
-    lib_copy(l->scratch, p, len);
     lib_put(l->scratch + 4, next, 4);
     lib_put(l->scratch + 8, sum ^ next, 4);
     if (l->write(lib_file(next), l->scratch, len) != (int)len) {

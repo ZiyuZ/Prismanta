@@ -1,0 +1,48 @@
+use prismanta_lut::library::{self, Layout};
+use prismanta_sim::{SimEngine, SimKey::*};
+
+#[test]
+#[ignore = "requires PRISMANTA_TEST_DLL"]
+fn shoot_resume_and_cancel_without_touch() {
+    let dll = std::path::PathBuf::from(std::env::var_os("PRISMANTA_TEST_DLL").unwrap());
+    let mut camera = SimEngine::load(&dll, None).unwrap();
+    let items = library::builtin_resources();
+    let layout = Layout::initial(&items);
+    camera
+        .mount_preview(library::preview_card(&items, &layout).unwrap())
+        .unwrap();
+
+    // First entry: Films > Negative. The first stock is Classic Neg.
+    for key in [Set, FrontNext, Left, HalfPress] {
+        camera.send_key(key);
+    }
+    assert!(!camera.is_menu_open() && !camera.is_lut_active());
+    camera.open_menu();
+    camera.send_key(Right);
+    assert!(camera.is_lut_active(), "shortcut should resume the picker");
+    camera.send_key(Fn1);
+    for _ in 0..20 {
+        camera.send_key(RearPrev);
+    }
+    assert!(!camera.is_lut_active());
+    camera.send_key(Back);
+    assert!(camera.is_menu_open() && camera.is_lut_active());
+    camera.send_key(Back);
+    assert!(camera.is_menu_open() && !camera.is_lut_active());
+
+    // LUTs > All. The camera can apply an unpinned entry without a dialog.
+    for key in [Right, Set, Down, Fn3, HalfPress] {
+        camera.send_key(key);
+    }
+    assert!(camera.is_lut_active() && !camera.is_menu_open());
+    camera.open_menu();
+    camera.send_key(Fn2);
+    assert!(!camera.is_lut_active(), "previous page should reach No LUT");
+    camera.send_key(Back);
+    assert!(
+        camera.is_lut_active(),
+        "Back restores the last confirmed effect"
+    );
+    camera.send_key(Back);
+    assert!(!camera.is_menu_open());
+}

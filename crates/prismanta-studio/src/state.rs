@@ -785,7 +785,7 @@ impl StudioState {
             *dst = Slot {
                 id: items[slot.preset_index].id,
                 params: slot.params,
-                favorite: false,
+                unlisted: false,
                 modified: slot.modified,
             };
         }
@@ -793,12 +793,17 @@ impl StudioState {
         let mut seen = HashSet::new();
         for entry in &self.luts {
             let r = Self::resource(entry);
-            if entry.in_camera && seen.insert(r.id) {
+            // A camera selection need not be pinned to Quick. Keep its row and
+            // per-resource tuning, remapping active/last by ID below.
+            if (entry.in_camera || old.iter().any(|s| s.id == r.id) || entry.strength != 100.)
+                && seen.insert(r.id)
+            {
                 let mut slot = old
                     .iter()
                     .find(|s| s.id == r.id)
                     .copied()
                     .unwrap_or_else(|| r.slot());
+                slot.unlisted = !entry.in_camera;
                 slot.params.strength = entry.strength;
                 slot.modified |= entry.strength != 100.;
                 layout.quick.push(slot);
@@ -936,7 +941,7 @@ impl StudioState {
         let mut order = HashMap::new();
         for entry in &mut self.luts {
             let id = Self::resource(entry).id;
-            entry.in_camera = quick.contains_key(&id);
+            entry.in_camera = quick.get(&id).is_some_and(|(_, s)| !s.unlisted);
             if let Some(&(i, s)) = quick.get(&id) {
                 entry.strength = s.params.strength;
                 order.insert(entry.id.clone(), i);
@@ -949,9 +954,16 @@ impl StudioState {
         } else {
             0
         };
-        self.selected_lut_idx = (layout.active as usize)
-            .saturating_sub(library::FIRST_QUICK as usize)
-            .min(self.luts.len().saturating_sub(1));
+        self.selected_lut_idx = layout
+            .active
+            .checked_sub(library::FIRST_QUICK)
+            .and_then(|i| layout.quick.get(i as usize))
+            .and_then(|slot| {
+                self.luts
+                    .iter()
+                    .position(|e| Self::resource(e).id == slot.id)
+            })
+            .unwrap_or(0);
         self.prefs.osd_language = if layout.language == 1 {
             OsdLanguage::English
         } else {

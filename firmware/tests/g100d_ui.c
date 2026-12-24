@@ -99,6 +99,7 @@ static void test_cursor(prismanta_app_t app) {
     g100d_lcd_t expected = {.front=reference, .back=back, .words=G100D_LCD_WORDS};
     prismanta_film_strip_t cache = {0};
     app.menu_open = 1u;
+    app.home = false;
     app.tab_index = PRISMANTA_TAB_FILMS;
     app.row_index = 1u;
     app.film_cursor = app.lut_index = 1u;
@@ -149,6 +150,8 @@ static void test_lcd(prismanta_app_t *app) {
     for (unsigned i = 0; i < G100D_LCD_WORDS; ++i) assert(front[i] == MARKER);
     assert(!prismanta_app_draw_osd_rows(app, band, sizeof(band), HEIGHT-1u, 2u));
     assert(!prismanta_app_draw_osd_rows(app, band, sizeof(band), 0u, 13u));
+    verify_frame(app);
+    app->home = false;
     for (uint8_t tab = 0; tab < PRISMANTA_TAB_COUNT; ++tab) {
         app->tab_index = tab;
         app->lang_id = tab & 1u;
@@ -159,10 +162,10 @@ static void test_lcd(prismanta_app_t *app) {
         app->row_index = 1u;
         verify_frame(app);
         if (tab == PRISMANTA_TAB_TUNE) {
-            prismanta_app_on_key(app, PRISMANTA_KEY_REAR_PREV);
+            prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_PREV);
             assert(app->row_index == 5u && app->tune_first == 2u);
             verify_frame(app);
-            prismanta_app_on_key(app, PRISMANTA_KEY_REAR_NEXT);
+            prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_NEXT);
             assert(app->row_index == 1u && !app->tune_first);
         }
     }
@@ -234,6 +237,7 @@ static void test_triggers(prismanta_app_t *app) {
 static void test_keys(prismanta_app_t *app) {
     g100d_input_t in = {0};
     app->tab_index = PRISMANTA_TAB_FILMS;
+    app->home = false;
     app->trigger_mode = PRISMANTA_TRIGGER_MENU_HOLD;
     assert(!g100d_input_keys(&in, app, G100D_KEY_CENTER, 5));
     assert(!g100d_input_keys(&in, app, 0, 500));
@@ -250,19 +254,24 @@ static void test_keys(prismanta_app_t *app) {
     assert(g100d_input_keys(&in, app, 0, 1200));
     assert(!app->menu_open && app->lut_index == active);
     prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
-    assert(g100d_input_keys(&in, app, G100D_KEY_UP, 1400));
+    assert(g100d_input_keys(&in, app, G100D_KEY_DEL, 1400));
+    assert(app->home);
     assert(g100d_input_keys(&in, app, G100D_KEY_DIAL_R, 1510));
     assert(app->tab_index == PRISMANTA_TAB_LUTS);
-    assert(g100d_input_keys(&in, app, G100D_KEY_DOWN, 1610));
+    assert(!g100d_input_keys(&in, app, G100D_KEY_CENTER, 1600));
+    assert(g100d_input_keys(&in, app, 0, 1650));
+    assert(!app->home);
     assert(app->lut_cursor == 0u && app->film_cursor == active);
     assert(g100d_input_keys(&in, app, G100D_KEY_DIAL_R, 1680));
     assert(app->lut_index == 1u && app->lut_cursor == 1u && app->film_cursor == 0u);
     assert(!g100d_input_touch(&in, app, 640, 0, 1));
     assert(!g100d_input_touch(&in, app, 0, 480, 1));
-    assert(g100d_input_touch(&in, app, 70, 330, 3));
-    assert(app->tab_index == PRISMANTA_TAB_FILMS);
+    assert(g100d_input_touch(&in, app, 600, 15, 3));
+    assert(app->home && app->film_cursor == active);
     assert(g100d_input_touch(&in, app, 0, 0, 0));
     assert(!in.touch_down);
+    prismanta_app_on_key(app, PRISMANTA_KEY_SET);
+    prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
     app->half_shutter_exit = 0;
     assert(!g100d_input_keys(&in, app, G100D_KEY_S1, 1710));
     assert(app->menu_open);
@@ -270,6 +279,9 @@ static void test_keys(prismanta_app_t *app) {
     app->half_shutter_exit = 1;
     assert(g100d_input_keys(&in, app, G100D_KEY_S1, 1800));
     assert(!app->menu_open);
+    prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
+    assert(!app->home && app->tab_index == PRISMANTA_TAB_LUTS && app->lut_cursor == 1u);
+    prismanta_app_close_menu(app);
     puts("Input: time wrap, trigger, short/long SET, shared dial, touch and shutter verified");
 }
 
@@ -322,7 +334,11 @@ static void test_events(prismanta_app_t *app) {
     assert(g100d_post_keys(&events, 0, G100D_FRONT_DIAL_PREV));
     assert(g100d_post_keys(&events, 0, 0u));
     assert(g100d_dispatch(&events, app, 28));
-    assert(app->tab_index == tab_before && app->row_index == 1u);
+    assert(app->tab_index == tab_before && app->home);
+    assert(g100d_post_keys(&events, G100D_KEY_CENTER, 0u));
+    assert(g100d_post_keys(&events, 0, 0u));
+    assert(g100d_dispatch(&events, app, 30));
+    assert(!app->home);
     for (unsigned i = 0; i < 10; ++i) {
         assert(g100d_post_keys(&events, G100D_KEY_DIAL_R, 0u));
         assert(g100d_post_keys(&events, 0, 0u));
@@ -333,7 +349,7 @@ static void test_events(prismanta_app_t *app) {
     assert(g100d_post_keys(&events, G100D_KEY_CENTER | G100D_KEY_DIAL_R, 0u));
     assert(g100d_post_keys(&events, 0, 0u));
     assert(g100d_dispatch(&events, app, 48));
-    assert(app->tab_index == PRISMANTA_TAB_LUTS && app->lut_index == 11u);
+    assert(app->tab_index == PRISMANTA_TAB_FILMS && app->lut_index == 11u && app->menu_open);
     assert(g100d_post_touch(&events, tap));
     assert(g100d_post_touch(&events, up));
     assert(g100d_dispatch(&events, app, 64));
@@ -387,9 +403,10 @@ static void test_jpeg(prismanta_app_t *app) {
     assert(g100d_still_level(app) == 3u);
     app->menu_open = 1u;
     assert(!g100d_still_level(app));
+    app->home = false;
     app->grain_unavailable = 1u;
     app->tab_index = PRISMANTA_TAB_TUNE;
-    app->row_index = 4u;
+    app->row_index = 3u;
     prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
     assert(app->row_index == 4u && app->tune_first == 1u);
     prismanta_app_on_touch(app, 230, 600, PRISMANTA_TOUCH_DOWN);

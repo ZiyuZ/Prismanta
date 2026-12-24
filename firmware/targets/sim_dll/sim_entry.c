@@ -285,7 +285,8 @@ PRISMANTA_EXPORT int prismanta_sim_init_pack(const uint8_t *data, size_t len) {
 PRISMANTA_EXPORT int prismanta_sim_select(int index, int tab, int strength, int warm,
                                           int tint, int contrast, int grain) {
     if (index == -1 && tab == 0) {
-        g_sim_app.dial_edit = 0u;
+        g_sim_app.home = false;
+        g_sim_app.previous = 0u;
         g_sim_app.tab_index = PRISMANTA_TAB_FILMS;
         g_sim_app.row_index = 1u;
         g_sim_app.lut_index = 0u;
@@ -300,7 +301,9 @@ PRISMANTA_EXPORT int prismanta_sim_select(int index, int tab, int strength, int 
         return -1;
     }
     const uint16_t id = (uint16_t)(index + 1);
-    g_sim_app.dial_edit = 0u;
+    g_sim_app.home = false;
+    g_sim_app.previous = id;
+    g_sim_app.original[4] = (uint8_t)tab;
     g_sim_app.lut_index = id;
     g_sim_app.last_lut_index = id;
     g_sim_app.film_cursor = tab == PRISMANTA_TAB_FILMS ? id : 0u;

@@ -157,6 +157,7 @@ impl SimulatorApp {
         if preview.lut_tab {
             engine.send_key(SimKey::FrontNext);
         }
+        engine.send_key(SimKey::Set);
         if !self.live_bg.as_ref().is_some_and(|(rgb, w, h)| {
             Arc::ptr_eq(rgb, &preview.photo) && (*w, *h) == (preview.width, preview.height)
         }) {
@@ -336,6 +337,7 @@ impl SimulatorApp {
             .engine
             .as_mut()
             .ok_or_else(|| Error::other("Missing simulator"))?;
+        engine.send_key(SimKey::Set);
         let mut frame = vec![0; SIM_RGBA_BYTES];
         for (lang, name) in [(SimLang::English, "en"), (SimLang::Chinese, "zh")] {
             engine.set_lang(lang);
@@ -352,6 +354,7 @@ impl SimulatorApp {
                 .encode_image(&rgb)
                 .map_err(Error::other)?;
         }
+        engine.send_key(SimKey::Back);
         engine.set_lang(self.lang);
         Ok(())
     }
@@ -637,7 +640,9 @@ impl SimulatorApp {
             "d" => self.send_key(SimKey::Disp, cx),
             "p" => self.send_key(SimKey::Play, cx),
             "f1" => self.send_key(SimKey::Fn1, cx),
-            "f2" => self.send_key(SimKey::Fn2, cx),
+            "f2" | "pageup" => self.send_key(SimKey::Fn2, cx),
+            "f3" | "pagedown" => self.send_key(SimKey::Fn3, cx),
+            "h" => self.send_key(SimKey::HalfPress, cx),
             "o" | "f4" => self.open_menu(cx),
             _ => {}
         }
@@ -866,7 +871,7 @@ impl SimulatorApp {
                 Dial::Front,
                 "front-dial",
                 "前拨轮",
-                "切换菜单 · Q / E · Shift + 滚轮",
+                "切换分类或参数 · Q / E · Shift + 滚轮",
             ),
             (Dial::Rear, "rear-dial", "后拨轮", "选择项目 · Z / C · 滚轮"),
         ];
@@ -983,7 +988,9 @@ impl SimulatorApp {
         let actions = [
             ("key-disp", "DISP", "取景 · D", SimKey::Disp),
             ("key-back", "BACK", "返回 · Esc", SimKey::Back),
+            ("key-tune", "Fn1", "微调 · F1", SimKey::Fn1),
             ("key-play", "PLAY", "重置微调 · P", SimKey::Play),
+            ("key-shutter", "半按快门", "半按快门 · H", SimKey::HalfPress),
         ];
         let keys = div()
             .w_full()

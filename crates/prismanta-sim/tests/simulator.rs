@@ -40,6 +40,7 @@ fn preview_and_reloads() {
     assert!(!engine.set_live_bg_rgb(&[0; 2], 1, 1));
     assert!(engine.set_live_bg_rgb(&[100, 20, 200], 1, 1));
     engine.set_lang(SimLang::Chinese);
+    engine.send_key(SimKey::Set);
     engine.render_rgba(0, &mut frame).unwrap();
     let mut bgra = vec![0; SIM_RGBA_BYTES];
     engine.render_bgra(33, &mut bgra).unwrap();
@@ -55,7 +56,7 @@ fn preview_and_reloads() {
     assert_eq!(engine.render_lcd_bgra(&mut startup, 120, 0).unwrap(), 2);
     assert_eq!(engine.render_lcd_bgra(&mut startup, 120, 16).unwrap(), 0);
     assert!(initial != startup);
-    engine.send_key(SimKey::FrontNext);
+    engine.send_key(SimKey::Fn1);
     assert_eq!(engine.render_lcd_bgra(&mut startup, 300, 0).unwrap(), 1);
     let previous = startup.clone();
     assert_eq!(engine.render_lcd_bgra(&mut startup, 300, 150).unwrap(), 1);
@@ -66,7 +67,7 @@ fn preview_and_reloads() {
     let final_frame = startup.clone();
     assert_eq!(engine.render_lcd_bgra(&mut startup, 0, 0).unwrap(), 0);
     assert!(final_frame == startup);
-    engine.send_key(SimKey::FrontPrev);
+    engine.send_key(SimKey::Back);
     engine.send_key(SimKey::RearPrev);
     for (rgba, b) in frame.chunks_exact(4).zip(bgra.chunks_exact(4)) {
         assert_eq!(b, [rgba[2], rgba[1], rgba[0], rgba[3]]);
@@ -78,17 +79,19 @@ fn preview_and_reloads() {
     assert!(!engine.is_lut_active());
     engine.send_key(SimKey::RearNext);
     assert!(engine.is_lut_active());
-    engine.send_key(SimKey::FrontNext);
+    engine.send_key(SimKey::Fn1);
     engine.render_rgba(0, &mut frame).unwrap();
     assert_ne!(frame, bgra);
-    engine.send_key(SimKey::FrontPrev);
+    engine.send_key(SimKey::Back);
     engine.render_rgba(0, &mut frame).unwrap();
     assert_eq!(frame, bgra, "dial round trip must restore the film screen");
+    engine.send_key(SimKey::Back);
     engine.send_key(SimKey::Back);
     assert!(!engine.is_menu_open());
     engine.send_touch(900, 610, TouchPhase::Down);
     engine.send_touch(900, 610, TouchPhase::Up);
     assert!(engine.is_menu_open());
+    engine.send_key(SimKey::Set);
 
     let dir = dll
         .parent()
@@ -174,6 +177,7 @@ fn preview_and_reloads() {
     engine.render_rgba(0, &mut frame).unwrap();
     drop(engine);
     let mut standalone = SimEngine::load_preview(&dll, None).unwrap();
+    standalone.send_key(SimKey::Set);
     standalone.render_rgba(0, &mut bgra).unwrap();
     assert_eq!(
         frame, bgra,
@@ -195,6 +199,7 @@ fn preview_and_reloads() {
     for _ in 0..4 {
         standalone.idle();
     }
+    standalone.send_key(Set);
     // All films are directly reachable. PLAY and the former star hit box
     // must not favorite a film, and long SET must not replace one.
     standalone.send_key(Play);
@@ -204,7 +209,7 @@ fn preview_and_reloads() {
     for _ in 1..library::SLOT_COUNT {
         standalone.send_key(RearNext);
     }
-    for key in [Set, Set, FrontNext, Set] {
+    for key in [Set, Set, Right, Back, Back] {
         standalone.send_key(key);
     }
     assert!(!standalone.is_menu_open());
@@ -212,25 +217,35 @@ fn preview_and_reloads() {
     assert_eq!(last.active as usize, library::SLOT_COUNT);
     assert_eq!(last.films, layout.films);
     standalone.mount_card(&dir).unwrap();
-    for key in [RearNext, Set] {
+    for key in [Set, RearNext, Set] {
         standalone.send_key(key);
     }
     assert!(!standalone.is_lut_active());
     standalone.open_menu();
-    for key in [FrontNext, Manage, Set] {
+    // Applying a library LUT does not pin it. Holding SET toggles Quick
+    // membership, and Back leaves the previously committed state intact.
+    for key in [Back, Right, Set, FrontNext, RearPrev, RearPrev, Set] {
+        standalone.send_key(key);
+    }
+    let selected = Layout::read(&dir).unwrap().unwrap();
+    assert_eq!(selected.quick_count(), layout.quick_count());
+    assert!(selected.quick[(selected.active - library::FIRST_QUICK) as usize].unlisted);
+    standalone.open_menu();
+    for key in [Manage, Back, Set, Manage, Set] {
         standalone.send_key(key);
     }
     let updated = Layout::read(&dir).unwrap().unwrap();
-    assert_eq!(updated.quick.len(), layout.quick.len() + 1);
-    for key in [Manage, RearPrev, Set] {
+    assert_eq!(updated.quick_count(), layout.quick_count() + 1);
+    standalone.open_menu();
+    for key in [Manage, Set] {
         standalone.send_key(key);
     }
     let updated = Layout::read(&dir).unwrap().unwrap();
-    assert_eq!(updated.quick.len(), layout.quick.len());
+    assert_eq!(updated.quick_count(), layout.quick_count());
     standalone
         .mount_preview(library::preview_card(&items, &layout).unwrap())
         .unwrap();
-    for key in [FrontNext, RearNext, Manage, RearPrev, Set] {
+    for key in [FrontNext, Set, RearNext, Manage, Set] {
         standalone.send_key(key);
     }
     assert_eq!(
@@ -240,6 +255,7 @@ fn preview_and_reloads() {
     let mut missing = library::preview_card(&items, &layout).unwrap();
     missing.remove(&format!("{:08X}.LUT", layout.films[1].id));
     standalone.mount_preview(missing).unwrap();
+    standalone.send_key(Set);
     standalone.send_key(RearNext);
     assert!(
         standalone.is_lut_active(),
@@ -253,13 +269,13 @@ fn preview_and_reloads() {
         .mount_preview(library::preview_card(&items, &empty).unwrap())
         .unwrap();
     assert!(!standalone.is_lut_active());
-    for key in [RearNext, Set] {
+    for key in [Set, RearNext, Set] {
         standalone.send_key(key);
     }
     assert!(standalone.is_lut_active());
     standalone.open_menu();
-    // An empty quick list goes straight to Add with a short SET.
-    for key in [Up, Right, Down, Set, Fn2, Fn1, Down, Up, Set] {
+    // An empty quick list opens All.
+    for key in [Back, Right, Set, Right] {
         standalone.send_key(key);
     }
     standalone.render_rgba(0, &mut frame).unwrap();
@@ -283,6 +299,7 @@ fn preview_and_reloads() {
     standalone.mount_card(&dir).unwrap();
     assert!(standalone.is_lut_active());
     standalone.send_key(Set);
+    standalone.send_key(Set);
     assert!(!standalone.is_menu_open());
     assert_eq!(
         Layout::read(&dir).unwrap().unwrap().active,
@@ -290,11 +307,13 @@ fn preview_and_reloads() {
         "confirming No film must not clear the active quick LUT"
     );
     standalone.open_menu();
+    standalone.send_key(Back);
     standalone.send_key(FrontNext);
+    standalone.send_key(Set);
     standalone.send_key(Play);
     let saved = Layout::read(&dir).unwrap().unwrap();
     assert_eq!(saved.active, last_quick);
-    assert!(!saved.quick[326].favorite);
+    assert!(!saved.quick[326].unlisted);
     assert_eq!(
         library::load_resources(&dir)
             .unwrap()
@@ -314,32 +333,36 @@ fn preview_and_reloads() {
     assert_eq!(Layout::read(&dir).unwrap().unwrap().active, 0);
     standalone.open_menu();
     // Only physical buttons: preview the first LUT, go to Tune, change strength.
-    for key in [Right, Up, Right, Down, Left] {
+    for key in [Right, Fn1, Left, Set] {
         standalone.send_key(key);
     }
     let adjusted = Layout::read(&dir).unwrap().unwrap();
-    assert_eq!(adjusted.active, library::FIRST_QUICK);
-    assert_eq!(adjusted.quick[0].params.strength, 95.);
-    for key in [Right, Up, Left, Down, Set] {
+    let first = adjusted.active;
+    let index = (first - library::FIRST_QUICK) as usize;
+    assert_eq!(adjusted.quick[index].params.strength, 95.);
+    standalone.open_menu();
+    for key in [Fn1, Right, Set] {
         standalone.send_key(key);
     }
     assert!(!standalone.is_menu_open());
     let confirmed = Layout::read(&dir).unwrap().unwrap();
-    assert_eq!(confirmed.active, library::FIRST_QUICK);
-    assert_eq!(confirmed.quick[0].params.strength, 100.);
+    assert_eq!(confirmed.active, first);
+    assert_eq!(confirmed.quick[index].params.strength, 100.);
     standalone.open_menu();
     // Adjust the quick LUT's still grain, then switch to a film and back.
     // Only the selected resource contributes, and each retains its own tuning.
-    for key in [
-        FrontNext, RearPrev, Right, Right, Right, Set, FrontPrev, FrontPrev,
-    ] {
+    for key in [Fn1, Up, Right, Right, Right, Set] {
         standalone.send_key(key);
     }
     let tuned = Layout::read(&dir).unwrap().unwrap();
-    assert_eq!(tuned.quick[0].params.grain, prismanta_lut::GrainLevel::High);
-    assert_eq!(tuned.active, library::FIRST_QUICK);
+    assert_eq!(
+        tuned.quick[index].params.grain,
+        prismanta_lut::GrainLevel::High
+    );
+    assert_eq!(tuned.active, first);
     assert_eq!(tuned.films[0].params.grain, confirmed.films[0].params.grain);
-    for key in [RearNext, Set] {
+    standalone.open_menu();
+    for key in [Back, Left, Set, RearNext, Set] {
         standalone.send_key(key);
     }
     let film_only = Layout::read(&dir).unwrap().unwrap();
@@ -349,23 +372,23 @@ fn preview_and_reloads() {
         confirmed.films[0].params.grain
     );
     standalone.open_menu();
-    for key in [FrontNext, RearNext, Set] {
+    for key in [Back, FrontNext, Set, RearNext, Set] {
         standalone.send_key(key);
     }
     let lut_only = Layout::read(&dir).unwrap().unwrap();
-    assert_eq!(lut_only.active, library::FIRST_QUICK);
+    assert_eq!(lut_only.active, first);
     assert_eq!(
-        lut_only.quick[0].params.grain,
+        lut_only.quick[index].params.grain,
         prismanta_lut::GrainLevel::High
     );
     standalone.open_menu();
     // From LUTs, select Fn3 + long press, remount and change only the press type.
-    for key in [FrontNext, FrontNext, Left, RearNext, Set] {
+    for key in [Back, FrontNext, Set, Left, Down, Right, Set] {
         standalone.send_key(key);
     }
     assert_eq!(Layout::read(&dir).unwrap().unwrap().trigger, 10);
     standalone.mount_card(&dir).unwrap();
-    for key in [FrontPrev, RearNext, Set] {
+    for key in [FrontPrev, Set, Down, Right, Set] {
         standalone.send_key(key);
     }
     assert_eq!(Layout::read(&dir).unwrap().unwrap().trigger, 6);

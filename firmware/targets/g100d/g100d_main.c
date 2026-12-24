@@ -895,6 +895,6 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
 
     /* 5. Mark healthy boot by clearing the "starting" sentinel in a:\PRISM.RUN. */
     g_state.boot_status = PRISM_BOOT_ACTIVE;
-    (void)sd_write_file(PRISM_RUN_PATH, "ok\n");
+    (void)sd_write_file(PRISM_RUN_PATH, "ok " PRISMANTA_FIRMWARE_VERSION "\n");
     return tid;
 }

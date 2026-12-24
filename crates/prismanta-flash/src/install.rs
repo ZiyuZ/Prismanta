@@ -48,6 +48,38 @@ pub enum CardFirmware {
     Unreadable,
 }
 
+/// The most recent boot record, independent of the loader currently on the card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LastBoot {
+    Loaded(Option<String>),
+    Safe,
+    Skipped,
+    Incomplete,
+    Failed,
+}
+
+impl LastBoot {
+    pub fn read(root: &Path) -> Option<Self> {
+        let mut text = String::new();
+        fs::File::open(root.join("PRISM.RUN"))
+            .ok()?
+            .take(64)
+            .read_to_string(&mut text)
+            .ok()?;
+        match text.trim() {
+            "safe" => Some(Self::Safe),
+            "skipped" => Some(Self::Skipped),
+            "starting" => Some(Self::Incomplete),
+            "verify_fail" | "ui_fail" => Some(Self::Failed),
+            "ok" => Some(Self::Loaded(None)),
+            line => line
+                .strip_prefix("ok ")
+                .filter(|v| valid_version(v))
+                .map(|v| Self::Loaded(Some(v.to_owned()))),
+        }
+    }
+}
+
 impl CardFirmware {
     /// Select a file update, never infer whether a RAM hook is still active.
     pub fn is_update(&self) -> bool {

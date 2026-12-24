@@ -6,7 +6,9 @@
 #define ARROWS (G100D_KEY_LEFT | G100D_KEY_RIGHT | G100D_KEY_UP | G100D_KEY_DOWN)
 
 void g100d_ui_close(g100d_input_t *input, prismanta_app_t *app) {
-    if (app->menu_open) prismanta_app_close_menu(app);
+    /* Display loss or queue overflow is not a confirmation. SET and S1
+     * have already committed and closed before reaching this cleanup. */
+    if (app->menu_open) prismanta_app_cancel_menu(app);
     input->pending_set = 0u;
     input->opening_key = 0u;
     input->touch_down = 0u;
@@ -63,8 +65,7 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
         return send(input, app, PRISMANTA_KEY_FN1);
     }
     if ((edges & G100D_KEY_S1) && app->half_shutter_exit) {
-        g100d_ui_close(input, app);
-        return true;
+        return send(input, app, PRISMANTA_KEY_HALF_PRESS);
     }
     edges &= ~G100D_KEY_S1;
     if (edges & G100D_KEY_DEL) {
@@ -84,7 +85,7 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
                     PRISMANTA_KEY_FRONT_PREV : PRISMANTA_KEY_FRONT_NEXT);
     }
     if (input->pending_set) {
-        const bool manage = app->row_index && !app->peek_mode && app->tab_index == PRISMANTA_TAB_LUTS;
+        const bool manage = !app->home && app->lut_cursor && !app->peek_mode && app->tab_index == PRISMANTA_TAB_LUTS;
         if (manage && now - input->since_ms >= MANAGE_MS) {
             input->pending_set = 0u;
             return send(input, app, PRISMANTA_KEY_MANAGE);

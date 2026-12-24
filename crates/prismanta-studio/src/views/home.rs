@@ -193,6 +193,14 @@ pub fn render_home_view(
                                                     .child(format!("Prismanta  ·  {versions}")),
                                             )
                                         })
+                                        .when_some(studio.last_boot.as_ref(), |el, boot| {
+                                            el.child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(p.muted)
+                                                    .child(super::firmware::boot_label(lang, boot)),
+                                            )
+                                        })
                                         .child(
                                             div()
                                                 .w_full()
