@@ -1,0 +1,47 @@
+name: Build and test
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Host tests with ASan and UBSan
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          cmake --preset test-asan -DPRISMANTA_BUILD_SIM_DLL=OFF -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+          cmake --build --preset test-asan
+          ctest --preset test-asan --output-on-failure
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./.github/scripts/tools.ps1 -Arm -Zig
+      - run: rustup update stable --no-self-update
+      - run: cargo +stable check --locked --workspace --all-targets --features prismanta-studio/snapshots
+      - run: cargo +stable test --locked --workspace --features prismanta-studio/snapshots
+      - run: cmake --preset g100d-arm-gcc
+      - run: cmake --build --preset g100d-arm-gcc
+      - run: cmake --preset sim-zig-cc
+      - run: cmake --build --preset sim-zig-cc
+      - name: Exercise simulator DLL
+        run: |
+          $dir = (Get-Content CMakePresets.json -Raw | ConvertFrom-Json).configurePresets | Where-Object name -eq 'sim-zig-cc'
+          $env:PRISMANTA_TEST_DLL = Join-Path ($dir.binaryDir.Replace('${sourceDir}', (Get-Location).Path)) 'prismanta_sim.dll'
+          cargo +stable test --locked -p prismanta-sim --test simulator -- --ignored

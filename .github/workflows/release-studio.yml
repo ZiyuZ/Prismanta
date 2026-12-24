@@ -1,0 +1,55 @@
+name: Studio for Windows ZIP
+on:
+  workflow_dispatch:
+  push:
+    tags: ['studio-v*']
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require tagged commit on main
+        if: github.event_name == 'push'
+        run: git merge-base --is-ancestor HEAD origin/main
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: ./.github/scripts/tools.ps1 -Zig -Arm:($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch')
+      - name: Build and validate package
+        id: package
+        run: ./.github/scripts/package.ps1 -Product studio -Release:($env:GITHUB_EVENT_NAME -eq 'push')
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-${{ github.event_name }}-${{ github.run_id }}
+          path: ${{ steps.package.outputs.packages }}/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  draft:
+    needs: build
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: studio-push-${{ github.run_id }}
+          path: package
+      - name: Create draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd package
+          sha256sum --check *.sha256
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --prerelease --title "Prismanta Studio ${GITHUB_REF_NAME#*-v}" \
+            --generate-notes *.zip *.sha256

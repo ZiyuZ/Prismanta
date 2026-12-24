@@ -48,6 +48,13 @@
       }
     }
   ],
+  "testPresets": [
+    {
+      "name": "test-asan",
+      "configurePreset": "test-asan",
+      "execution": { "noTestsAction": "error" }
+    }
+  ],
   "buildPresets": [
     {
       "name": "sim-zig-cc",
