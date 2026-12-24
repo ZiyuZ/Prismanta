@@ -202,6 +202,20 @@ impl LutEntry {
     pub fn visible(&self) -> bool {
         self.group == 11 || !library::is_diagnostic(&self.name)
     }
+
+    /// The camera may have tuned WB and contrast independently for this LUT.
+    pub(crate) fn camera_slot(&self, resource: &Resource, saved: &[Slot]) -> Slot {
+        let mut slot = saved
+            .iter()
+            .find(|s| s.id == resource.id)
+            .copied()
+            .unwrap_or_else(|| resource.slot());
+        slot.unlisted = !self.in_camera;
+        slot.params.strength = self.strength;
+        slot.params.grain = self.grain;
+        slot.modified |= self.strength != 100. || self.grain != GrainLevel::Off;
+        slot
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -934,6 +948,10 @@ impl StudioState {
         (records.len(), NlutPack::encode(&records))
     }
 
+    pub(crate) fn saved_lut_slots(&self) -> &[Slot] {
+        &self.card_layout.quick
+    }
+
     pub(crate) fn resource(entry: &LutEntry) -> Resource {
         let rec = match &entry.source {
             LutSource::Nlut(rec) => rec.clone(),
@@ -966,16 +984,7 @@ impl StudioState {
             // per-resource tuning, remapping active/last by ID below.
             let tuned = entry.strength != 100. || entry.grain != GrainLevel::Off;
             if (entry.in_camera || old.iter().any(|s| s.id == r.id) || tuned) && seen.insert(r.id) {
-                let mut slot = old
-                    .iter()
-                    .find(|s| s.id == r.id)
-                    .copied()
-                    .unwrap_or_else(|| r.slot());
-                slot.unlisted = !entry.in_camera;
-                slot.params.strength = entry.strength;
-                slot.params.grain = entry.grain;
-                slot.modified |= tuned;
-                layout.quick.push(slot);
+                layout.quick.push(entry.camera_slot(&r, &old));
             }
             if ids.insert(r.id) {
                 items.push(r);

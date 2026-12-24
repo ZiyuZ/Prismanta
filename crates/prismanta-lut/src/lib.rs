@@ -603,7 +603,7 @@ pub struct FilmColorProfile {
 /// Optional per-slot fine-tuning parameters matching LUMIX G100D hardware controls.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FilmTuneParams {
-    /// 0..=100 in 10% steps on camera.
+    /// 0..=100 in 5% steps on camera.
     pub strength: f32,
     /// Warm/Cool WB bias: -12..=+12.
     pub wb_warm: f32,
@@ -628,22 +628,34 @@ impl Default for FilmTuneParams {
 }
 
 impl NlutRecord {
-    /// Sample Studio's pointwise adjustments at the camera grid nodes. Grain
-    /// depends on pixel position and must never be baked into a color table.
-    pub fn with_tuning(&self, mut params: FilmTuneParams) -> Self {
-        if params.strength == 100.
-            && params.wb_warm == 0.
-            && params.wb_tint == 0.
-            && params.contrast == 0.
-        {
+    /// Mirror prismanta_output_table. The camera adjusts the 729 nodes before
+    /// interpolation. JPEG grain is spatial and never baked into this table.
+    pub fn with_tuning(&self, params: FilmTuneParams) -> Self {
+        let strength = params.strength.round().clamp(0., 100.) as i32;
+        let warm = params.wb_warm.round().clamp(-12., 12.) as i32;
+        let tint = params.wb_tint.round().clamp(-12., 12.) as i32;
+        let contrast = params.contrast.round().clamp(-20., 20.) as i32;
+        if strength == 100 && warm == 0 && tint == 0 && contrast == 0 {
             return self.clone();
         }
-        params.grain = GrainLevel::Off;
         Lut3D::sample_nlut_grid(&self.name, self.group, |rgb| {
-            let pixel = rgb.map(|v| (v * 255.).round() as u8);
-            let mut bgra = [0; 4];
-            apply_nlut_film_to_bgra(&pixel, 1, self, &params, None, &mut bgra);
-            [bgra[2], bgra[1], bgra[0]].map(|v| f32::from(v) / 255.)
+            if strength == 0 {
+                return rgb;
+            }
+            let input = rgb.map(|v| (v * 255.).round() as i32);
+            let [r, g, b] = input;
+            let balanced = [
+                (r * 2 + 3 * warm) / 2,
+                (g * 100 + 77 * tint) / 100,
+                (b * 40 - 51 * warm) / 40,
+            ]
+            .map(|v| v.clamp(0, 255) as u8);
+            let graded = self.sample_rgb(balanced);
+            std::array::from_fn(|i| {
+                let mixed = (input[i] - 128) * 100 + (graded[i] as i32 - input[i]) * strength;
+                let adjusted = (mixed * (50 + contrast) + 128 * 5000 + 2500) / 5000;
+                adjusted.clamp(0, 255) as f32 / 255.
+            })
         })
     }
 }
@@ -674,10 +686,12 @@ pub fn apply_nlut_film_to_bgra(
     let w = width.max(1) as usize;
     let pixel_count = (src_rgb.len() / 3).min(dst_bgra.len() / 4);
     let split_x = split_ratio.map(|r| (r.clamp(0.0, 1.0) * w as f32).round() as usize);
-    let k = (params.strength / 100.0).clamp(0.0, 1.0);
-    let contrast_k = (1.0 + params.contrast / 50.0).max(0.4);
-    let warm = params.wb_warm * 1.5;
-    let tint = params.wb_tint * 1.1;
+    // Strength zero bypasses the ISP stage, including contrast and white balance.
+    if params.strength.round() <= 0. {
+        rgb_to_bgra(src_rgb, dst_bgra);
+        return;
+    }
+    let tuned = record.with_tuning(*params);
 
     for i in 0..pixel_count {
         let s = i * 3;
@@ -692,29 +706,10 @@ pub fn apply_nlut_film_to_bgra(
                 continue;
             }
         }
-        let or = src_rgb[s] as f32;
-        let og = src_rgb[s + 1] as f32;
-        let ob = src_rgb[s + 2] as f32;
-
-        // Pre-LUT film white balance shift (matches camera pipeline: WB before 3D LUT)
-        let wb_r = (or + warm).clamp(0.0, 255.0) as u8;
-        let wb_g = (og + tint * 0.7).clamp(0.0, 255.0) as u8;
-        let wb_b = (ob - warm * 0.85).clamp(0.0, 255.0) as u8;
-
-        let graded = record.sample_rgb([wb_r, wb_g, wb_b]);
-        let mut r = or + (graded[0] - or) * k;
-        let mut g = og + (graded[1] - og) * k;
-        let mut b = ob + (graded[2] - ob) * k;
-
-        if (contrast_k - 1.0).abs() > 1e-3 {
-            r = (r - 128.0) * contrast_k + 128.0;
-            g = (g - 128.0) * contrast_k + 128.0;
-            b = (b - 128.0) * contrast_k + 128.0;
-        }
-
-        dst_bgra[d] = b.round().clamp(0.0, 255.0) as u8;
-        dst_bgra[d + 1] = g.round().clamp(0.0, 255.0) as u8;
-        dst_bgra[d + 2] = r.round().clamp(0.0, 255.0) as u8;
+        let [r, g, b] = tuned.sample_rgb([src_rgb[s], src_rgb[s + 1], src_rgb[s + 2]]);
+        dst_bgra[d] = b as u8;
+        dst_bgra[d + 1] = g as u8;
+        dst_bgra[d + 2] = r as u8;
         dst_bgra[d + 3] = 255;
     }
 }

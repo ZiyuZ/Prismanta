@@ -175,6 +175,8 @@ fn preview_and_reloads() {
         })
         .unwrap();
     engine.render_rgba(0, &mut frame).unwrap();
+    engine.send_key(SimKey::Set);
+    check_preview_tuning(&mut engine, film);
     drop(engine);
     let mut standalone = SimEngine::load_preview(&dll, None).unwrap();
     standalone.send_key(SimKey::Set);
@@ -407,4 +409,39 @@ fn preview_and_reloads() {
     assert_eq!(std::fs::read(&file).unwrap(), bytes);
     assert!(!invalid.join(library::DIRECTORY).join("USER0.DAT").exists());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn check_preview_tuning(engine: &mut SimEngine, selection: prismanta_sim::Selection) {
+    use prismanta_lut::{FilmTuneParams, NlutPack, apply_nlut_film_to_bgra};
+    let record = &NlutPack::builtin_films().records[selection.index];
+    let mut frame = vec![0; SIM_RGBA_BYTES];
+    let center = (320 * 960 + 480) * 4;
+    for (rgb, strength, warm, tint, contrast) in [
+        ([214, 142, 105], 63, -3, 2, 4),
+        ([25, 99, 232], 85, 6, -7, -8),
+        ([234, 242, 251], 100, 0, 0, 0),
+        ([81, 50, 119], 0, -12, 11, 20),
+    ] {
+        engine
+            .select(prismanta_sim::Selection {
+                strength,
+                warm,
+                tint,
+                contrast,
+                ..selection
+            })
+            .unwrap();
+        assert!(engine.set_live_bg_rgb(&rgb, 1, 1));
+        engine.render_bgra(0, &mut frame).unwrap();
+        let mut preview = [0; 4];
+        let params = FilmTuneParams {
+            strength: strength.into(),
+            wb_warm: warm.into(),
+            wb_tint: tint.into(),
+            contrast: contrast.into(),
+            ..Default::default()
+        };
+        apply_nlut_film_to_bgra(&rgb, 1, record, &params, None, &mut preview);
+        assert_eq!(preview, frame[center..center + 4], "{rgb:?}, {params:?}");
+    }
 }
