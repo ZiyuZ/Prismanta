@@ -4,13 +4,13 @@
 
 # Prismanta
 
-Third-party firmware for the Panasonic LUMIX G100D with 98 film simulations and custom LUT support.
+Third-party firmware for the Panasonic LUMIX G100D with film simulations and custom LUT support.
 
 <p>
   <img src="docs/assets/badges/status-alpha.svg" alt="Status: Alpha" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="Firmware · C11 + ARM Thumb-2" />
-  <img src="docs/assets/badges/studio-gpui.svg" alt="Studio · Rust + GPUI Kit 1.1" />
+  <img src="docs/assets/badges/studio-gpui.svg" alt="Studio · Rust + GPUI" />
   <img src="docs/assets/badges/license-mit.svg" alt="Prismanta code · MIT" />
 </p>
 
@@ -33,7 +33,7 @@ Third-party firmware for the Panasonic LUMIX G100D with 98 film simulations and 
 You'll need a Windows x64 PC and a USB data cable. Leave the SD card in the camera throughout setup.
 
 1. Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes the G100D firmware. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install Prismanta firmware**.
-2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version. On a new card, choose the films and LUTs to install. The defaults include 16 films and 6 LUTs. Click **Write firmware and library**. Wait for Studio to confirm safe ejection before unplugging USB.
+2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version. If you're using a new card, choose which films and LUTs to install. Click **Write firmware and library**. Wait for Studio to confirm safe ejection before unplugging USB.
 3. In shooting mode, press **Fn4**. If **AEL** appears at the bottom left of the screen, continue to the next step. Otherwise, hold Fn4 for about two seconds and select **AF/AE LOCK**. If the settings don’t open, go to **Custom → Operation → Fn Button Set → Setting in REC mode** and assign Fn4 there.
 4. Switch the camera off. Hold **Fn4 + WB + DISP** while switching it on. Release the buttons and reconnect USB. The normal shooting screen may still appear in service mode. Once Studio detects the camera, click **Finish installation**.
 5. When the wizard reports that installation is complete, unplug USB and switch the camera off and back on normally. Look for **Prismanta loaded**, then briefly press **Fn4** to open the menu.

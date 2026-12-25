@@ -4,13 +4,13 @@
 
 # Prismanta
 
-适用于 Panasonic LUMIX G100D 的第三方固件，内置 98 款胶片模拟，支持自定义 LUT。
+适用于 Panasonic LUMIX G100D 的第三方固件，支持胶片模拟和自定义 LUT。
 
 <p>
   <img src="docs/assets/badges/status-alpha.svg" alt="Alpha 测试版" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="固件 · C11 + ARM Thumb-2" />
-  <img src="docs/assets/badges/studio-gpui.svg" alt="Studio · Rust + GPUI Kit 1.1" />
+  <img src="docs/assets/badges/studio-gpui.svg" alt="Studio · Rust + GPUI" />
   <img src="docs/assets/badges/license-mit.svg" alt="Prismanta 自有代码采用 MIT 许可" />
 </p>
 
@@ -33,7 +33,7 @@
 安装需要一台 Windows x64 电脑和一根 USB 数据线。无需取出 SD 卡或使用读卡器。
 
 1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** 的 Windows x64 ZIP。安装包已包含 G100D 固件。完整解压到可写目录，运行 `prismanta-studio.exe`，选择「安装 Prismanta 固件」。
-2. 使用 USB 数据线连接相机和电脑，在相机上选择 **PC (Storage)**。确认机型和版本。新卡首次安装时可选择胶片和 LUT，默认包含 16 款胶片和 6 个 LUT。选择「写入固件和资源」。待 Studio 提示磁盘已安全弹出后，拔下 USB 线。
+2. 使用 USB 数据线连接相机和电脑，在相机上选择 **PC (Storage)**。确认机型和版本。使用新卡时，可选择要安装的胶片和 LUT。选择「写入固件和资源」。待 Studio 提示磁盘已安全弹出后，拔下 USB 线。
 3. 在拍摄界面按下 **Fn4**。若屏幕左下角显示 **AEL**，请选择「下一步」。若未显示 AEL，请长按 Fn4 约 2 秒，选择 **AF/AE LOCK**。若长按后未显示设置菜单，请进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」，将 Fn4 设为 **AF/AE LOCK**。
 4. 关闭相机，同时按住 **Fn4 + WB + DISP** 开机。开机后松开按键，重新连接 USB 线。工程模式下仍可能显示拍摄画面。待 Studio 检测到工程模式后，选择「完成安装」。
 5. 安装完成后，拔下 USB 线，**关机后再开机**。屏幕显示「Prismanta 已加载」后，短按 **Fn4** 打开菜单。
