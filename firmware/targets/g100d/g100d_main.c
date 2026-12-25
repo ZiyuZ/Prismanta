@@ -77,8 +77,6 @@ FW_THUMB_FN(void,     fw_irq_restore, 0x2FA68Cu, uint32_t state);
 
 #define PRISM_RUN_PATH         "a:\\PRISM\\BOOT.RUN"
 #define PRISM_STATE_MAGIC      0x4D535250u /* 'PRSM' */
-#define PRISM_INIT_PENDING     0x54494E49u /* 'INIT' (non-zero so it lives in .data) */
-#define PRISM_INIT_DONE        0x454E4F44u /* 'DONE' */
 
 #define PRISM_BOOT_UNINIT        0u
 #define PRISM_BOOT_ACTIVE        1u
@@ -143,11 +141,6 @@ typedef struct {
     int32_t  last_file_rc;
     uint32_t task_id;
 } prismanta_g100d_state_t;
-
-/* Kept in .data via non-zero sentinel so dirty RAM can never skip first-boot init
- * and Stage-1 re-entry never clears live state on subsequent calls.
- */
-static uint32_t g_init_sentinel = PRISM_INIT_PENDING;
 
 static prismanta_g100d_state_t g_state;
 static prismanta_app_t g_app;
@@ -364,6 +357,25 @@ static bool decode_t2_bl_target(uint16_t hw0, uint16_t hw1,
     return true;
 }
 
+/* A warm restart after an application update can leave the previous build's
+ * BL patch at a pinned hook site. Accept it only if it targets the RAM
+ * application window; the stock call targets stock program code outside it. */
+static bool hook_site_is_legacy_app_patch(const g100d_hook_desc_t *h) {
+    const uint32_t live = read_site_word_aligned(h->site_ram);
+    uint32_t target = 0u;
+    if (!decode_t2_bl_target((uint16_t)(live & 0xFFFFu),
+                             (uint16_t)(live >> 16u),
+                             h->site_ram, &target)) {
+        return false;
+    }
+    return target >= 0x05380000u && target < 0x053F0000u;
+}
+
+static bool hook_site_is_ours(const g100d_hook_desc_t *h) {
+    return hook_site_is_current_patch(h) ||
+           hook_site_is_legacy_app_patch(h);
+}
+
 static const g100d_hook_desc_t g_runtime_hooks[4] = {
     { G100D_LUT_HOOK_RAM,    G100D_LUT_ORIG_HW0,    G100D_LUT_ORIG_HW1,
       (uint32_t)(uintptr_t)&prismanta_lut_tramp,   PRISM_HOOK_LUT },
@@ -449,7 +461,7 @@ static void restore_jpeg_hooks(void) {
     atomic_store(&g_jpeg_level, 0u);
     for (unsigned i = 0; i < 2u; ++i) {
         const g100d_hook_desc_t *h = &g_jpeg_hooks[i];
-        if (hook_site_is_current_patch(h)) {
+        if (hook_site_is_ours(h)) {
             const uint16_t stock[] = {h->orig_hw0, h->orig_hw1};
             write_site_halfwords(h->site_ram, stock);
         }
@@ -468,7 +480,7 @@ static void rollback_hooks(const g100d_hook_desc_t *hooks, size_t count) {
 }
 
 static void restore_hook_if_ours(const g100d_hook_desc_t *h) {
-    if (!hook_site_is_current_patch(h)) return;
+    if (!hook_site_is_ours(h)) return;
     const uint16_t orig_hw[2] = { h->orig_hw0, h->orig_hw1 };
     write_site_halfwords(h->site_ram, orig_hw);
 }
@@ -485,11 +497,12 @@ static void restore_runtime_hooks(void) {
 }
 
 static bool install_verified_hooks(void) {
-    /* Phase 1: accept stock words or our own exact patch from an earlier
-     * warm-restart instance; refuse any foreign bytes before writing. */
+    /* Phase 1: accept stock words or our own patch (including a previous
+     * build's BL into the application window) from an earlier warm-restart
+     * instance; refuse any foreign bytes before writing. */
     for (size_t i = 0u; i < 4u; ++i) {
         if (!verify_hook_site(&g_runtime_hooks[i]) &&
-            !hook_site_is_current_patch(&g_runtime_hooks[i])) {
+            !hook_site_is_ours(&g_runtime_hooks[i])) {
             return false;
         }
     }
@@ -661,7 +674,7 @@ static bool ensure_aligned_hook(const g100d_hook_desc_t *hook) {
         return true;
     }
     if (g_state.hooks_mask & hook->mask_bit) return false;
-    if (!verify_hook_site(hook)) return false;
+    if (!verify_hook_site(hook) && !hook_site_is_ours(hook)) return false;
     const uint32_t irq = fw_irq_lock();
     const uint32_t previous = *site;
     if (previous != observed) {
@@ -687,7 +700,7 @@ static bool install_jpeg_hooks(void) {
         uint32_t target;
         if (!decode_t2_bl_target(h->orig_hw0, h->orig_hw1, h->site_ram, &target) ||
             target != ((uint32_t)(uintptr_t)fw_jpeg_select & ~1u) ||
-            (!verify_hook_site(h) && !hook_site_is_current_patch(h))) return false;
+            (!verify_hook_site(h) && !hook_site_is_ours(h))) return false;
     }
     return ensure_aligned_hook(&g_jpeg_hooks[0]) &&
            ensure_aligned_hook(&g_jpeg_hooks[1]);
@@ -826,18 +839,67 @@ static bool start_reload(g100d_lcd_t *lcd) {
     g100d_reload_switch(G100D_RELOAD_STACK_TOP, G100D_RELOAD_STUB_ADDR | 1u);
 }
 
+/* All SD I/O and hook installation happen here, on our task stack, after
+ * the stock LCD surfaces are available. The mount-hook entry stays RAM-only. */
+static bool boot_initialize(void) {
+    if (crash_guard_prev_failed()) {
+        restore_runtime_hooks();
+        g_state.boot_status = PRISM_BOOT_CRASH_SKIPPED;
+        (void)sd_write_file(PRISM_RUN_PATH, "skipped\n");
+        return false;
+    }
+    (void)sd_write_file(PRISM_RUN_PATH, "starting\n");
+
+    const int cfg_bytes = sd_read_file(G100D_CFG_PATH, g_cfg_buf, (uint32_t)sizeof(g_cfg_buf));
+    const size_t cfg_len = (cfg_bytes > 0) ? (size_t)cfg_bytes : 0u;
+    g_state.cfg_applied = g100d_parse_cfg((const char *)g_cfg_buf, cfg_len, &g_boot_cfg);
+
+    prismanta_app_init(&g_app, g100d_target_hal());
+    /* The desktop simulator starts open. On camera the stock view owns input until triggered. */
+    g_app.menu_open = 0u;
+    g_app.lang_id = g_boot_cfg.lang_id;
+    g_app.trigger_mode = g_boot_cfg.trigger_mode;
+    g_app.auto_apply = g_boot_cfg.auto_apply;
+    g_app.half_shutter_exit = g_boot_cfg.half_shutter_exit;
+    (void)prismanta_library_mount(&g_app, &g_library, profile_read, layout_write);
+
+    if (!install_verified_hooks()) {
+        restore_runtime_hooks();
+        g_state.boot_status = PRISM_BOOT_VERIFY_FAILED;
+        (void)sd_write_file(PRISM_RUN_PATH, "verify_fail\n");
+        return false;
+    }
+    if (!install_jpeg_hooks()) {
+        restore_jpeg_hooks();
+        g_app.grain_unavailable = 1u;
+    }
+    return true;
+}
+
 static void ui_task(uint32_t argument) {
     (void)argument;
-    stage_active_lut_if_changed();
     g100d_lcd_t lcd = {.words = G100D_LCD_WORDS, .current = lcd_current,
                        .prepare = lcd_prepare, .publish = fw_dcache_clean};
+
+    /* Wait for the stock LCD manager before any SD I/O or hook installation. */
+    for (;;) {
+        uint32_t *front;
+        const uint32_t *back;
+        if (lcd_pair(&front, &back, NULL)) break;
+        (void)ui_delay(25u);
+    }
+    if (!boot_initialize()) {
+        for (;;) (void)ui_delay(500u);
+    }
+    stage_active_lut_if_changed();
+
     const uint32_t *painted = NULL, *stock = NULL;
     uint32_t now = 0u, last_input = 0u;
     prismanta_film_strip_t previous;
     previous.count = 0;
     uint32_t ready_since = 0u, shown_at = 0u;
     bool pending = true, showing = false, warm_fonts = true;
-    bool ready = false, was_menu_open = false;
+    bool ready = false, was_menu_open = false, boot_ok = false;
     unsigned interrupted = 0u;
     for (;;) {
         if (!lcd_pair(&lcd.front, &lcd.back, NULL) || !ensure_aligned_hook(&g_display_hook)) {
@@ -857,6 +919,12 @@ static void ui_task(uint32_t argument) {
             g100d_events_enable(&g_events, true);
             ready_since = now;
             ready = true;
+            if (!boot_ok) {
+                boot_ok = true;
+                g_state.boot_status = PRISM_BOOT_ACTIVE;
+                (void)sd_write_file(PRISM_RUN_PATH, "ok " PRISMANTA_FIRMWARE_VERSION "\n");
+                acknowledge_update_marker();
+            }
         }
         bool changed = g100d_dispatch(&g_events, &g_app, now);
         if (g_app.menu_open && !was_menu_open) {
@@ -1001,67 +1069,26 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
         g_state.boot_calls = stage1_calls;
         return (int)g_state.task_id;
     }
-    if (!hot_reload && g_init_sentinel == PRISM_INIT_DONE) {
-        g_state.boot_calls = stage1_calls;
-        return (g_state.boot_status == PRISM_BOOT_ACTIVE) ? 1 : 0;
-    }
+
+    /* Put any patched stock call sites back before memory is cleared and
+     * before stock tasks can branch into stale code. The UI task installs
+     * fresh hooks after the camera is ready. */
+    restore_runtime_hooks();
 
     zero_u32_range(__bss_start, __bss_end);
     /* Keep the fixed UI stack and the reload region above it intact during
      * a self-reload; only .far data objects are cleared. */
     zero_u32_range(__far_start, __far_data_end);
-    g_init_sentinel = PRISM_INIT_DONE;
 
     g_state.magic = PRISM_STATE_MAGIC;
-    /* A warm restart can interrupt the short-lived font preload. */
-    restore_hook_if_ours(&g_font_hook);
     g_state.boot_calls = stage1_calls;
     g_state.serial = 1u;
     if (hot_reload) g_state.task_id = hot_task_id;
 
-    /* 1. Safe-start bypass: holding DISP or BACK (DEL) keeps the camera 100% stock. */
-    if (safe_start_requested()) {
-        restore_runtime_hooks();
+    if (!hot_reload && safe_start_requested()) {
         g_state.boot_status = PRISM_BOOT_SAFE_BYPASS;
         (void)sd_write_file(PRISM_RUN_PATH, "safe\n");
         return 0;
-    }
-
-    /* 2. Crash-loop breaker: skip booting if the previous attempt never cleared BOOT.RUN. */
-    if (crash_guard_prev_failed()) {
-        restore_runtime_hooks();
-        g_state.boot_status = PRISM_BOOT_CRASH_SKIPPED;
-        (void)sd_write_file(PRISM_RUN_PATH, "skipped\n");
-        return 0;
-    }
-    (void)sd_write_file(PRISM_RUN_PATH, "starting\n");
-
-    /* 3. Load Prismanta preferences and the optional menu color library. */
-    const int cfg_bytes = sd_read_file(G100D_CFG_PATH, g_cfg_buf, (uint32_t)sizeof(g_cfg_buf));
-    const size_t cfg_len = (cfg_bytes > 0) ? (size_t)cfg_bytes : 0u;
-    g_state.cfg_applied = g100d_parse_cfg((const char *)g_cfg_buf, cfg_len, &g_boot_cfg);
-
-    prismanta_app_init(&g_app, g100d_target_hal());
-    /* The desktop simulator starts open. On camera the stock view owns input until triggered. */
-    g_app.menu_open = 0u;
-    g_app.lang_id = g_boot_cfg.lang_id;
-    g_app.trigger_mode = g_boot_cfg.trigger_mode;
-    g_app.auto_apply = g_boot_cfg.auto_apply;
-    g_app.half_shutter_exit = g_boot_cfg.half_shutter_exit;
-    (void)prismanta_library_mount(&g_app, &g_library, profile_read, layout_write);
-
-    /* 4. Verify stock instruction words, or accept our own warm-restart patch,
-     * and install RAM hooks (roll back on any mismatch). */
-    if (!install_verified_hooks()) {
-        restore_runtime_hooks();
-        g_state.boot_status = PRISM_BOOT_VERIFY_FAILED;
-        (void)sd_write_file(PRISM_RUN_PATH, "verify_fail\n");
-        return 0;
-    }
-
-    if (!install_jpeg_hooks()) {
-        restore_jpeg_hooks();
-        g_app.grain_unavailable = 1u;
     }
 
     if (hot_reload) {
@@ -1072,10 +1099,6 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
         tcb[0xD8u / 4u] = (uint32_t)(uintptr_t)ui_task;
         g100d_dcache_clean_range((const void *)&tcb[0xD8u / 4u], 4u);
         reload_ctl->magic = 0u;
-        g_state.task_id = hot_task_id;
-        g_state.boot_status = PRISM_BOOT_ACTIVE;
-        (void)sd_write_file(PRISM_RUN_PATH, "ok " PRISMANTA_FIRMWARE_VERSION "\n");
-        acknowledge_update_marker();
         g100d_reload_switch(G100D_UI_STACK_TOP, ((uint32_t)(uintptr_t)ui_task) | 1u);
     }
 
@@ -1087,10 +1110,5 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
         return 0;
     }
     g_state.task_id = (uint32_t)tid;
-
-    /* 5. Mark healthy boot by clearing the "starting" sentinel in a:\PRISM\BOOT.RUN. */
-    g_state.boot_status = PRISM_BOOT_ACTIVE;
-    (void)sd_write_file(PRISM_RUN_PATH, "ok " PRISMANTA_FIRMWARE_VERSION "\n");
-    acknowledge_update_marker();
     return tid;
 }

@@ -93,6 +93,10 @@ pub fn encode_t2_blx(src: u32, dst_arm: u32) -> Result<[u8; 4], FlashError> {
 
 /// Builds the contiguous 88-byte (44-halfword) G100D V1.5 Stage-1 RAM loader.
 ///
+/// The prologue pushes four registers (r4, r5, r6, lr) so the stack stays
+/// 8-byte aligned at every stock AAPCS call; the original 3-register push
+/// left SP 4 mod 8 in `readfile`, D-cache and I-cache helpers.
+///
 /// Layout (relative to `CAVE_RAM = 0x0527_5914`):
 /// - `0x00..0x3E`: Thumb-2 code (62 bytes)
 /// - `0x3E..0x40`: alignment `nop`
@@ -107,8 +111,8 @@ pub fn build_compact_stage1() -> Result<[u8; STAGE1_LEN], FlashError> {
         off += bytes.len();
     };
 
-    // 0x00: push {r4, r5, lr}
-    push(&[0x30, 0xB5]);
+    // 0x00: push {r4, r5, r6, lr} (16 bytes keeps SP 8-byte aligned for stock calls)
+    push(&[0x70, 0xB5]);
     // 0x02: bl ORIG_TARGET_OFF (register SD volume)
     let bl_orig = encode_t2_branch(CAVE_OFF + 0x02, ORIG_TARGET_OFF, true)?;
     push(&bl_orig);
@@ -154,8 +158,8 @@ pub fn build_compact_stage1() -> Result<[u8; STAGE1_LEN], FlashError> {
     push(&[0x61, 0x1D]);
     // 0x3A: blx r1
     push(&[0x88, 0x47]);
-    // 0x3C: exit: pop {r4, r5, pc}
-    push(&[0x30, 0xBD]);
+    // 0x3C: exit: pop {r4, r5, r6, pc}
+    push(&[0x70, 0xBD]);
     // 0x3E: alignment nop
     push(&[0x00, 0xBF]);
     // 0x40: literal pool
@@ -256,4 +260,21 @@ pub fn bytes_at(block: &[u8], block_base: u32, addr: u32, len: usize) -> Result<
             block.len()
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_loader_keeps_aapcs_stack_alignment() {
+        let blob = build_compact_stage1().unwrap();
+        assert_eq!(blob.len(), 88);
+        // push {r4, r5, r6, lr}: 4 registers = 16 bytes, SP stays 8-byte aligned.
+        assert_eq!(u16::from_le_bytes([blob[0], blob[1]]), 0xB570);
+        // pop {r4, r5, r6, pc}
+        assert_eq!(u16::from_le_bytes([blob[0x3C], blob[0x3D]]), 0xBD70);
+        // Literal pool and path remain inside the verified 148-byte cave.
+        assert_eq!(CAVE_RAM + blob.len() as u32, 0x0527_596C);
+    }
 }
