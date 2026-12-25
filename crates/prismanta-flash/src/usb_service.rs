@@ -37,42 +37,14 @@ pub const HOOK_READBACK_COMMANDS: usize = 1;
 ///
 /// The observed failure log showed 37 answered commands before the next one
 /// timed out; external modern-Lumix research reports dispatch death around
-/// 40-46 commands per power session. A fresh 32-bit install uses 30 commands
-/// (4 preflight + 22 word writes + 1 cave read-back + 2 hook writes + 1 hook
-/// read-back), leaving a small margin below this budget.
+/// 40-46 commands per power session. Halfword `0x9C` writes are deliberately
+/// used instead of the faster 32-bit `0x4A` store: `0x4A` ACK timeouts were
+/// observed at low command counts. A fresh 44-halfword install takes two
+/// sessions: at most 27 writes (32 commands) first, then the remaining 17
+/// writes plus the 2-halfword hook (25 commands).
 pub const SESSION_COMMAND_BUDGET: usize = 32;
 
-/// Plan-assisted write operations for a contiguous halfword prefix.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PlannedWrite {
-    Halfword(u32, u16),
-    Word(u32, u32),
-}
-
-fn planned_writes(todo: &[(u32, u16)]) -> Vec<PlannedWrite> {
-    let mut ops = Vec::with_capacity(todo.len());
-    let mut i = 0;
-    while i < todo.len() {
-        let (addr, low) = todo[i];
-        if addr % 4 == 0 && i + 1 < todo.len() && todo[i + 1].0 == addr + 2 {
-            let value = u32::from(low) | (u32::from(todo[i + 1].1) << 16);
-            ops.push(PlannedWrite::Word(addr, value));
-            i += 2;
-        } else {
-            ops.push(PlannedWrite::Halfword(addr, low));
-            i += 1;
-        }
-    }
-    ops
-}
-
-/// Number of commands needed to write the first `halfwords` entries of `todo`,
-/// pairing aligned neighbouring halfwords into single 32-bit stores.
-pub fn stage1_write_commands(todo: &[(u32, u16)], halfwords: usize) -> usize {
-    planned_writes(&todo[..halfwords.min(todo.len())]).len()
-}
-
-/// Budget-aware planner using verified 32-bit writes for aligned halfword pairs.
+/// Budget-aware planner for reliable halfword `0x9C` writes.
 ///
 /// Completing Stage-1 without also fitting the hook writes would leave a
 /// `44/44 but not installed` state and force an extra restart for two
@@ -84,17 +56,10 @@ pub fn plan_stage1_writes(todo: &[(u32, u16)], hook_stock: bool, budget: usize) 
     let fixed = PREFLIGHT_COMMANDS + BATCH_READBACK_COMMANDS;
     let hook_cost = HOOK_WRITE_COMMANDS + HOOK_READBACK_COMMANDS;
     let full_len = todo.len();
-    let full_cost = fixed + stage1_write_commands(todo, full_len) + hook_cost;
-    if full_cost <= budget {
+    if fixed + full_len + hook_cost <= budget {
         return full_len;
     }
-    for candidate in (1..full_len).rev() {
-        let cost = fixed + stage1_write_commands(todo, candidate);
-        if cost <= budget {
-            return candidate;
-        }
-    }
-    0
+    budget.saturating_sub(fixed).min(full_len - 1)
 }
 
 fn class_len(cls: u8) -> usize {
@@ -490,55 +455,6 @@ impl UsbService {
         Ok(u16::from_le_bytes([reply[4], reply[5]]))
     }
 
-    /// G100D V1.5 addressed read through opcode `0x48` (16-bit or 32-bit).
-    ///
-    /// Request fields: `[write=0, width32, addr, value=0]`. A successful reply
-    /// uses opcode `0x49` and returns `[width, value]` at payload[4..].
-    pub fn read_addressed(&self, width32: bool, addr: u32) -> Result<u32, FlashError> {
-        let mut ops = [0u8; 10];
-        ops[0] = 0;
-        ops[1] = u8::from(width32);
-        ops[2..6].copy_from_slice(&addr.to_le_bytes());
-        let (rcls, reply) = self.cmd(0x08, 0x48, &ops)?;
-        if rcls != 0x08 || reply.len() < 16 || reply[3] != 0x49 {
-            return Err(FlashError::SafetyAbort(format!(
-                "0x48 未返回预期的 0x49 应答: rcls={rcls:#04x}, reply={reply:02x?}"
-            )));
-        }
-        if reply[4] != ops[1] {
-            return Err(FlashError::SafetyAbort(format!(
-                "0x48 应答宽度不符: {}，预期 {}",
-                reply[4], ops[1]
-            )));
-        }
-        Ok(u32::from_le_bytes([reply[5], reply[6], reply[7], reply[8]]))
-    }
-
-    /// G100D V1.5 addressed store through opcode `0x4A` (16-bit or 32-bit).
-    ///
-    /// Request fields: `[write=1, width32, addr, value]`. Expects the standard
-    /// `0x01` ACK with status byte `0x00`; a refusal is an error.
-    pub fn write_addressed(&self, width32: bool, addr: u32, value: u32) -> Result<(), FlashError> {
-        let mut ops = [0u8; 10];
-        ops[0] = 1;
-        ops[1] = u8::from(width32);
-        ops[2..6].copy_from_slice(&addr.to_le_bytes());
-        ops[6..10].copy_from_slice(&value.to_le_bytes());
-        let (rcls, reply) = self.cmd(0x08, 0x4A, &ops)?;
-        if rcls != 0x08 || reply.len() < 16 || reply[3] != 0x01 {
-            return Err(FlashError::SafetyAbort(format!(
-                "0x4A 未返回预期 ACK: rcls={rcls:#04x}, reply={reply:02x?}"
-            )));
-        }
-        if reply[4] != 0x00 {
-            return Err(FlashError::SafetyAbort(format!(
-                "0x4A 被拒绝: status={:#04x}",
-                reply[4]
-            )));
-        }
-        Ok(())
-    }
-
     /// Writes one little-endian halfword to `addr` using opcode `0x9C`.
     /// Callers must validate `addr` against `RamPlan::ensure_whitelisted`.
     fn write16_checked(&self, plan: &RamPlan, addr: u32, value: u16) -> Result<(), FlashError> {
@@ -548,18 +464,6 @@ impl UsbService {
         ops[4..6].copy_from_slice(&value.to_le_bytes());
         let _ = self.cmd(0x08, 0x9C, &ops)?;
         Ok(())
-    }
-
-    /// Writes one aligned 32-bit word covering two whitelisted halfwords via `0x4A`.
-    fn write32_checked(&self, plan: &RamPlan, addr: u32, value: u32) -> Result<(), FlashError> {
-        if addr % 4 != 0 {
-            return Err(FlashError::SafetyAbort(format!(
-                "32 位写入地址未按 4 字节对齐: {addr:#010x}"
-            )));
-        }
-        plan.ensure_whitelisted(addr)?;
-        plan.ensure_whitelisted(addr + 2)?;
-        self.write_addressed(true, addr, value)
     }
 
     fn verify_v1_5_anchors(&self) -> Result<(), FlashError> {
@@ -652,10 +556,9 @@ impl UsbService {
 
     /// Performs one budget-aware safe RAM activation session.
     ///
-    /// Uses verified 32-bit stores for aligned Stage-1 halfword pairs, so a
-    /// fresh 44-halfword install (30 commands) or a resumed 20/44 install
-    /// (20 commands) completes in a single service session without an
-    /// intermediate reboot.
+    /// Uses the reliable 16-bit `0x9C` halfword store. A fresh 44-halfword
+    /// install spans two service sessions (27 halfwords, then 17 plus hook);
+    /// a resumed install writes only the remaining verified prefix.
     pub fn activate_ram_session(&self) -> Result<RamStepResult, FlashError> {
         self.activate_ram_session_with_budget(SESSION_COMMAND_BUDGET, DEFAULT_WRITE_DELAY)
     }
@@ -724,20 +627,10 @@ impl UsbService {
     ) -> Result<RamStepResult, FlashError> {
         let total = status.total_halfwords;
         let mut written = 0usize;
-        for op in planned_writes(&status.todo[..batch_len]) {
-            // Aligned halfword pairs use one 32-bit store; an odd prefix or
-            // trailing halfword stays a single 16-bit store.
-            let result = match op {
-                PlannedWrite::Halfword(addr, want) => {
-                    self.write16_checked(plan, addr, want).map(|()| 1usize)
-                }
-                PlannedWrite::Word(addr, value) => {
-                    self.write32_checked(plan, addr, value).map(|()| 2usize)
-                }
-            };
-            match result {
-                Ok(count) => {
-                    written += count;
+        for &(addr, want) in &status.todo[..batch_len] {
+            match self.write16_checked(plan, addr, want) {
+                Ok(()) => {
+                    written += 1;
                     report(ActivationProgress::Writing {
                         done: status.done_halfwords + written,
                         total,
@@ -807,64 +700,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn word_writes_finish_fresh_install_in_one_session() {
+    fn halfword_writes_finish_fresh_install_in_two_sessions() {
         let todo = RamPlan::g100d_v1_5().unwrap().cave_halfwords;
         assert_eq!(todo.len(), 44);
         let writes = plan_stage1_writes(&todo, true, SESSION_COMMAND_BUDGET);
-        assert_eq!(writes, 44);
-        let commands = PREFLIGHT_COMMANDS
-            + stage1_write_commands(&todo, writes)
+        assert_eq!(writes, 27);
+        let first_commands = PREFLIGHT_COMMANDS + writes + BATCH_READBACK_COMMANDS;
+        assert_eq!(first_commands, 32);
+        assert!(first_commands <= SESSION_COMMAND_BUDGET);
+
+        let remaining = &todo[writes..];
+        assert_eq!(remaining.len(), 17);
+        let writes = plan_stage1_writes(remaining, true, SESSION_COMMAND_BUDGET);
+        assert_eq!(writes, 17);
+        let second_commands = PREFLIGHT_COMMANDS
+            + writes
             + BATCH_READBACK_COMMANDS
             + HOOK_WRITE_COMMANDS
             + HOOK_READBACK_COMMANDS;
-        assert_eq!(commands, 30);
-        assert!(commands <= SESSION_COMMAND_BUDGET);
+        assert_eq!(second_commands, 25);
+        assert!(second_commands <= SESSION_COMMAND_BUDGET);
     }
 
     #[test]
-    fn word_writes_finish_current_remainder_in_one_session() {
+    fn halfword_writes_finish_current_remainder_in_one_session() {
         let todo = RamPlan::g100d_v1_5().unwrap().cave_halfwords;
         let remaining = &todo[20..];
         assert_eq!(remaining.len(), 24);
         let writes = plan_stage1_writes(remaining, true, SESSION_COMMAND_BUDGET);
         assert_eq!(writes, 24);
         let commands = PREFLIGHT_COMMANDS
-            + stage1_write_commands(remaining, writes)
+            + writes
             + BATCH_READBACK_COMMANDS
             + HOOK_WRITE_COMMANDS
             + HOOK_READBACK_COMMANDS;
-        assert_eq!(commands, 20);
+        assert_eq!(commands, 32);
         assert!(commands <= SESSION_COMMAND_BUDGET);
     }
 
     #[test]
     fn planner_leaves_stage1_incomplete_when_hook_does_not_fit() {
         let todo = RamPlan::g100d_v1_5().unwrap().cave_halfwords;
-        // Full install needs 4+22+1+2+1 = 30 commands; a 29 budget cannot
+        // Full install needs 4+44+1+2+1 = 52 commands; a 51 budget cannot
         // finish Stage-1 and the hook in one session.
-        assert_eq!(plan_stage1_writes(&todo, true, 29), 43);
+        assert_eq!(plan_stage1_writes(&todo, true, 51), 43);
+        assert_eq!(plan_stage1_writes(&todo, true, 29), 24);
         assert_eq!(plan_stage1_writes(&todo, false, SESSION_COMMAND_BUDGET), 0);
         assert_eq!(plan_stage1_writes(&[], true, SESSION_COMMAND_BUDGET), 0);
-    }
-
-    #[test]
-    fn word_planner_handles_odd_prefix_without_misalignment() {
-        let todo = RamPlan::g100d_v1_5().unwrap().cave_halfwords;
-        let remaining = &todo[21..];
-        // First remaining halfword is 2 mod 4, so it stays a halfword store.
-        let plan = planned_writes(&remaining[..4]);
-        assert_eq!(
-            plan,
-            vec![
-                PlannedWrite::Halfword(remaining[0].0, remaining[0].1),
-                PlannedWrite::Word(
-                    remaining[1].0,
-                    u32::from(remaining[1].1) | (u32::from(remaining[2].1) << 16)
-                ),
-                PlannedWrite::Halfword(remaining[3].0, remaining[3].1),
-            ]
-        );
-        assert!(plan_stage1_writes(remaining, true, SESSION_COMMAND_BUDGET) > 0);
     }
 
     #[test]

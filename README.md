@@ -24,7 +24,7 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
 </p>
 
 > [!NOTE]
-> Prismanta is still in development and currently supports only temporary activation. If the camera has been off for a while, you may need to reactivate Prismanta in Studio.
+> Prismanta is still in development and currently supports only temporary activation. Its startup hook lives in volatile RAM: if Prismanta does not start after power-on, reactivate it in Studio.
 
 ## First installation
 

@@ -323,8 +323,8 @@ mod tests {
             std::env::current_exe()?.with_file_name(format!("marker-{}", std::process::id()));
         fs::create_dir_all(root.join(CARD_DIRECTORY))?;
         let image = LoaderImage {
-            bytes: b"G100testPrismanta v0.1.8\0PRISM:LIB3\0".to_vec(),
-            version: Some("0.1.8".into()),
+            bytes: b"G100testPrismanta v0.1.9\0PRISM:LIB3\0".to_vec(),
+            version: Some("0.1.9".into()),
         };
         let loader = root.join(CARD_LOADER_PATH);
         let marker = root.join(UPDATE_REQUEST);
@@ -360,7 +360,7 @@ mod tests {
             assert_eq!(
                 fs::read_to_string(&marker)?,
                 format!(
-                    "prism-update-v1\nversion=0.1.8\nsize={}\ncrc32={:08X}\n",
+                    "prism-update-v1\nversion=0.1.9\nsize={}\ncrc32={:08X}\n",
                     image.size(),
                     crc32fast::hash(&image.bytes)
                 )

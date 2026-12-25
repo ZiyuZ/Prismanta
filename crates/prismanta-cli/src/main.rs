@@ -20,7 +20,7 @@ fn main() {
         println!("  prismanta-cli ram-status");
         println!("  prismanta-cli ram-watch [--once]  (read only)");
         println!("  prismanta-cli usb-watch [--once]  (passive enumeration only)");
-        println!("  prismanta-cli ram-activate        (single-session install)");
+        println!("  prismanta-cli ram-activate        (resumable RAM install)");
         return;
     };
 
@@ -152,7 +152,7 @@ fn main() {
             match result {
                 Ok(RamStepResult::Installed { total }) => {
                     println!(
-                        "installed: {total}/{total} halfwords + mount hook verified. Unplug USB and power-cycle the camera."
+                        "installed: {total}/{total} halfwords + mount hook verified. Unplug USB and power-switch the camera back ON."
                     );
                 }
                 Ok(RamStepResult::NeedReboot {
@@ -169,7 +169,7 @@ fn main() {
                         std::process::exit(1);
                     } else {
                         println!(
-                            "paused: {done}/{total} halfwords verified ({remaining} remaining). Normal installs finish in one session; if paused, power-cycle back into service mode (Fn4+WB+DISP) and run again."
+                            "paused: {done}/{total} halfwords verified ({remaining} remaining). RAM installs use two service sessions; power-cycle back into service mode (Fn4+WB+DISP) and run again."
                         );
                     }
                 }

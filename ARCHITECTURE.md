@@ -44,9 +44,10 @@ The camera UI and colour core compile into `prismanta_sim.dll`. The host loads t
 
 ## 4. RAM Installation Flow (G100D V1.5)
 
-- The user enters the engineering service interface (`04DA:2370`) once with **Fn4 (AF/AE LOCK) + WB + DISP** at power-on and keeps the battery installed.
+- The user enters the engineering service interface (`04DA:2370`) with **Fn4 (AF/AE LOCK) + WB + DISP** at power-on and keeps the battery installed.
 - Read-only preflight verifies the two V1.5 version anchors, the stock mount call, and the all-`FF` Stage-1 cave (4 service commands).
-- Aligned Stage-1 halfword pairs are written with the verified 32-bit store opcode `0x4A` (16-bit `0x9C` only for an unpaired halfword). A fresh 44-halfword install uses 22 word writes; the 2-halfword mount hook is written only after the full cave read-back passes.
-- A complete fresh install uses 30 commands (4 preflight + 22 word writes + 1 cave read-back + 2 hook writes + 1 hook read-back), finishing in one service session with no intermediate reboot; a resumed install writes only the remaining verified prefix.
-- After activation, the user unplugs USB and performs a normal OFF→ON power cycle without a key combination. The startup hook lives in volatile RAM. It can survive a short power cycle, but keeping the battery installed does not guarantee retention. Full power removal clears the hook. Activation does not write to Flash.
+- Stage-1 is written with the reliable 16-bit `0x9C` halfword store (44 writes). The 2-halfword mount hook is written only after the full cave read-back passes.
+- A fresh install spans two service sessions: the first writes 27 halfwords (4 preflight + 27 writes + 1 cave read-back = 32 commands), and the second writes the remaining 17 halfwords plus the hook (4 preflight + 17 writes + 1 cave read-back + 2 hook writes + 1 hook read-back = 25 commands). A resumed install writes only the remaining verified prefix.
+- The mount-hook entry is RAM-only: it checks the live UI task, restores any runtime hooks from the previous session, clears `.bss`/`.far` and creates or reuses the UI task. The UI task waits for the stock LCD surfaces before reading configuration or the library, installing hooks under original-byte checks, and updating `BOOT.RUN`. Stage-1 keeps the stack 8-byte aligned for its stock calls.
+- After activation, the user unplugs USB and performs a normal OFF→ON power cycle without a key combination. The startup hook lives in volatile RAM and is cleared by full power removal or a program-image reload; activation does not write to Flash.
 
