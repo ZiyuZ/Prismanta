@@ -458,15 +458,7 @@ pub fn render_luts_view(
                                                 .label(t(lang, "重置", "Reset"))
                                                 .on_click(cx.listener(
                                                     move |this, _, window, cx| {
-                                                        if let Some(l) =
-                                                            this.state.selected_lut_mut()
-                                                        {
-                                                            l.strength = 100.;
-                                                            l.grain =
-                                                                prismanta_lut::GrainLevel::Off;
-                                                            l.input_base = LutInputBase::Standard;
-                                                            this.state.luts_dirty = true;
-                                                        }
+                                                        this.state.reset_selected_lut_params();
                                                         this.select_lut(selected_idx, window, cx);
                                                     },
                                                 )),

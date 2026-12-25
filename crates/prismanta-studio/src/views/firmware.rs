@@ -1,4 +1,10 @@
-use gpui_kit::component::{ActiveTheme, Sizable, h_flex, switch::Switch, v_flex};
+use gpui_kit::component::{
+    ActiveTheme, Disableable, Sizable,
+    button::{Button, ButtonVariants},
+    h_flex,
+    switch::Switch,
+    v_flex,
+};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -8,7 +14,7 @@ mod wizard;
 pub(crate) use wizard::storage::{StoragePhase, render as render_install, sync_panel};
 
 use crate::palette::StudioPalette;
-use crate::state::{FnShortcut, OsdLanguage, TriggerKey};
+use crate::state::{FnShortcut, OsdLanguage, ResetOptions, TriggerKey};
 use prismanta_flash::install::{CardFirmware, LastBoot};
 
 pub(crate) fn boot_label(lang: crate::i18n::UiLang, boot: &LastBoot) -> String {
@@ -225,10 +231,6 @@ fn update_panel(
     p: StudioPalette,
     cx: &mut Context<PrismantaStudio>,
 ) -> Div {
-    use gpui_kit::component::{
-        Disableable,
-        button::{Button, ButtonVariants},
-    };
     let lang = studio.state.lang;
     let updates = &studio.updates;
     let mut version = format!("Studio {}", crate::updates::VERSION);
@@ -533,14 +535,143 @@ fn camera_preferences(
             "pref-backup",
             t(lang, "写入 SD 卡前自动备份", "Back up before writing to SD"),
             prefs.backup_before_sync,
-            false,
+            true,
             p,
             cx.listener(|this, checked, _, cx| {
                 this.state.prefs.backup_before_sync = *checked;
                 cx.notify();
             }),
         ))
+        .child(
+            row(p)
+                .border_b_0()
+                .child(label(
+                    t(lang, "胶片模拟与 LUT", "Film simulations and LUTs"),
+                    p,
+                ))
+                .child(
+                    Button::new("open-reset")
+                        .small()
+                        .outline()
+                        .label(t(lang, "恢复默认设置…", "Restore defaults…"))
+                        .disabled(studio.reset_busy())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.reset_options = Some(ResetOptions::default());
+                            cx.notify();
+                        })),
+                ),
+        )
 }
+
+impl PrismantaStudio {
+    fn reset_busy(&self) -> bool {
+        self.syncing_card
+            || self.storage.active()
+            || self.sd_scan.is_some()
+            || self.updates.installing
+    }
+
+    fn stage_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reset_busy() {
+            return;
+        }
+        let Some(options) = self.reset_options.take() else {
+            return;
+        };
+        self.state.reset_camera(options);
+        self.state.clear_sync_feedback();
+        self.save_prefs(cx);
+        self.lut_search_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.slot_scroll.scroll_to_item(0);
+        self.enabled_scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.lut_scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.card_loaded(cx);
+        cx.notify();
+    }
+}
+
+pub(crate) fn reset_panel(
+    studio: &PrismantaStudio,
+    options: ResetOptions,
+    cx: &mut Context<PrismantaStudio>,
+) -> Div {
+    let lang = studio.state.lang;
+    let p = StudioPalette::for_mode(cx.theme().mode.is_dark());
+    panel(p)
+        .p_5()
+        .gap_4()
+        .child(section(t(lang, "恢复默认设置", "Restore defaults"), p))
+        .child(div().text_sm().text_color(p.muted).child(t(
+            lang,
+            "重置胶片顺序、快捷 LUT 和微调参数，保留已导入的 LUT。",
+            "Reset film order, quick LUTs and adjustments. Keep imported LUTs.",
+        )))
+        .child(wizard::storage::library_options(
+            lang,
+            options.selection,
+            |this, selection| {
+                if let Some(reset) = &mut this.reset_options {
+                    reset.selection = selection;
+                }
+            },
+            cx,
+        ))
+        .child(
+            h_flex()
+                .items_center()
+                .justify_between()
+                .child(label(
+                    t(lang, "同时重置机身偏好", "Also reset camera preferences"),
+                    p,
+                ))
+                .child(
+                    Switch::new("reset-prefs")
+                        .small()
+                        .checked(options.preferences)
+                        .on_click(cx.listener(|this, checked, _, cx| {
+                            if let Some(reset) = &mut this.reset_options {
+                                reset.preferences = *checked;
+                            }
+                            cx.notify();
+                        })),
+                ),
+        )
+        .when(options.preferences, |el| {
+            el.child(div().text_sm().text_color(p.muted).child(t(
+                lang,
+                "菜单语言将与 Studio 一致，快捷键恢复为短按 Fn4。",
+                "The menu will use Studio’s language. A short press of Fn4 will open it.",
+            )))
+        })
+        .child(div().text_sm().text_color(p.muted).child(t(
+            lang,
+            "选择「应用到相机」后才会写入机身。",
+            "Changes are written only when you select Apply to camera.",
+        )))
+        .child(
+            h_flex()
+                .justify_end()
+                .gap_2()
+                .child(
+                    Button::new("cancel-reset")
+                        .outline()
+                        .label(t(lang, "取消", "Cancel"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.reset_options = None;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("confirm-reset")
+                        .primary()
+                        .disabled(studio.reset_busy())
+                        .label(t(lang, "重置", "Reset"))
+                        .on_click(cx.listener(|this, _, window, cx| this.stage_reset(window, cx))),
+                ),
+        )
+}
+
 fn seg_btn(
     id: &'static str,
     label: &'static str,

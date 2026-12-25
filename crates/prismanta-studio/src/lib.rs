@@ -238,6 +238,7 @@ pub struct PrismantaStudio {
     usb_progress: Option<Progress>,
     activation_progress: Option<prismanta_flash::usb_service::ActivationProgress>,
     wizard_return: StudioScreen,
+    reset_options: Option<state::ResetOptions>,
     sd_scan: Option<Task<()>>,
     auto_volume: Option<prismanta_flash::camera_volume::CameraVolume>,
     refresh_card_sliders: bool,
@@ -387,6 +388,7 @@ impl PrismantaStudio {
             usb_progress: None,
             activation_progress: None,
             wizard_return: StudioScreen::Firmware,
+            reset_options: None,
             sd_scan: None,
             auto_volume: None,
             refresh_card_sliders: false,
@@ -433,6 +435,7 @@ impl PrismantaStudio {
                 self.activation_progress = None;
                 self.watch_storage(cx);
             }
+            self.reset_options = None;
             self.state.screen = screen;
             if matches!(screen, StudioScreen::Welcome | StudioScreen::Install) {
                 self.firmware_watch = None;
@@ -1338,12 +1341,19 @@ impl Render for PrismantaStudio {
         };
 
         let font_family = cx.theme().font_family.clone();
-        let apply = (self.storage.active()
+        let dialog = if let Some(options) = self.reset_options {
+            Some(views::firmware::reset_panel(self, options, cx))
+        } else if self.storage.active()
             && matches!(
                 self.state.screen,
                 StudioScreen::Films | StudioScreen::Luts | StudioScreen::Firmware
-            ))
-        .then(|| {
+            )
+        {
+            Some(views::firmware::sync_panel(self, cx))
+        } else {
+            None
+        };
+        let overlay = dialog.map(|panel| {
             div()
                 .absolute()
                 .size_full()
@@ -1352,12 +1362,7 @@ impl Render for PrismantaStudio {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(
-                    div()
-                        .w(px(520.))
-                        .max_w_full()
-                        .child(views::firmware::sync_panel(self, cx)),
-                )
+                .child(div().w(px(520.)).max_w_full().child(panel))
         });
 
         v_flex()
@@ -1382,7 +1387,7 @@ impl Render for PrismantaStudio {
                 200,
                 6.0,
             ))
-            .children(apply)
+            .children(overlay)
     }
 }
 

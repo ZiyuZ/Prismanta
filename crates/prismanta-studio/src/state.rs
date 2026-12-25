@@ -218,6 +218,12 @@ pub struct CameraPrefs {
     pub backup_before_sync: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct ResetOptions {
+    pub selection: library::InstallSelection,
+    pub preferences: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct StudioState {
     pub lang: UiLang,
@@ -840,6 +846,27 @@ impl StudioState {
         self.luts.get_mut(self.selected_lut_idx)
     }
 
+    pub(crate) fn reset_selected_lut_params(&mut self) {
+        let Some(entry) = self.selected_lut_mut() else {
+            return;
+        };
+        entry.input_base = LutInputBase::Standard;
+        entry.strength = 100.;
+        entry.grain = GrainLevel::Off;
+        // The camera also stores adjustments that the Studio sliders don't expose.
+        let resource = Self::resource(entry);
+        if let Some(saved) = self
+            .card_layout
+            .quick
+            .iter_mut()
+            .find(|s| s.id == resource.id)
+        {
+            saved.params = resource.slot().params;
+            saved.modified = false;
+        }
+        self.luts_dirty = true;
+    }
+
     pub fn remove_selected_custom_lut(&mut self) -> bool {
         let idx = self.selected_lut_idx;
         let Some(entry) = self.luts.get(idx) else {
@@ -1059,6 +1086,30 @@ impl StudioState {
         (items, layout)
     }
 
+    /// Stage the first-install preset as a local edit. Keep the original CardVersion
+    /// and revision so a concurrent change on the camera still causes a conflict.
+    pub(crate) fn reset_camera(&mut self, options: ResetOptions) {
+        let mut layout = self.card_layout.clone();
+        let items = options.selection.resources(&mut layout);
+        self.apply_install_selection(&layout, &items);
+        self.card_layout = layout;
+        self.selected_lut_idx = 0;
+        self.film_category = FilmCategory::All;
+        self.lut_group_filter = LutGroupFilter::All;
+        self.lut_search_query.clear();
+        self.lut_import_error = None;
+        if options.preferences {
+            self.set_trigger(FnShortcut::default());
+            self.set_camera_language(self.lang.into());
+            self.set_update_mode(library::UpdateMode::default());
+            self.prefs.auto_apply_last = true;
+            self.prefs.half_shutter_exit = true;
+            self.card_layout.accent = 0;
+        }
+        self.slots_dirty = true;
+        self.luts_dirty = true;
+    }
+
     pub(crate) fn apply_install_selection(&mut self, layout: &Layout, items: &[Resource]) {
         let ids: HashMap<_, _> = library::builtin_resources()
             .iter()
@@ -1092,13 +1143,24 @@ impl StudioState {
             })
             .collect();
         self.selected_slot_idx = 0;
-        self.card_luts = Some(items.iter().filter(|r| !r.film).map(|r| r.id).collect());
+        let mut installed: HashSet<_> = items.iter().filter(|r| !r.film).map(|r| r.id).collect();
+        let pack = library::embedded_luts();
+        let mut order = HashMap::new();
         for entry in &mut self.luts {
             let id = Self::resource(entry).id;
+            if let Some(index) = catalog::LUTS.iter().position(|&i| pack[i].id == id) {
+                order.insert(entry.id.clone(), index);
+            } else {
+                // Imported NLUTs can use a group other than 'Custom'.
+                installed.insert(id);
+            }
             entry.in_camera = layout.quick.iter().any(|s| s.id == id && !s.unlisted);
             entry.strength = 100.;
             entry.grain = GrainLevel::Off;
         }
+        self.luts
+            .sort_by_key(|entry| order.get(&entry.id).copied().unwrap_or(usize::MAX));
+        self.card_luts = Some(installed);
     }
 
     pub fn accept_sync(&mut self, root: &Path, layout: Layout, version: CardVersion) {
@@ -1571,6 +1633,109 @@ mod tests {
         );
         std::fs::remove_dir_all(root)?;
         Ok(())
+    }
+
+    #[test]
+    fn reset_stages_install_defaults_and_preserves_card_imports() -> io::Result<()> {
+        let root =
+            std::env::current_exe()?.with_file_name(format!("studio-reset-{}", std::process::id()));
+        std::fs::create_dir(&root)?;
+        let mut items = library::builtin_resources();
+        let mut layout = Layout::initial(&items);
+        for group in [11, 7] {
+            let mut record = items[0].record.clone();
+            record.group = group;
+            record.name = format!("Import {group}");
+            let custom = Resource::lut(record);
+            layout.quick.push(custom.slot());
+            items.push(custom);
+        }
+        layout.films[1].variant = 2;
+        layout.films[1].params.strength = 55.;
+        layout.films.reverse();
+        layout.quick[0].params.wb_warm = 8.;
+        layout.quick[0].params.contrast = 10.;
+        layout.quick[0].modified = true;
+        layout.quick.reverse();
+        layout.active = layout.first_quick();
+        layout.last = layout.active;
+        layout.trigger = 4;
+        layout.language = 1;
+        layout.update_mode = library::UpdateMode::Auto;
+        layout.half_exit = false;
+        layout.auto_apply = false;
+        layout.revision = library::save(&root, &items, &layout)?;
+
+        let mut state = StudioState::new();
+        assert!(state.read_card(&root)?);
+        state.reset_camera(ResetOptions::default());
+        assert!(state.has_edits());
+        assert_eq!(Layout::read(&root)?, Some(layout.clone()));
+        let plan = state.prepare_usb(&root, None)?.ok().unwrap();
+        let mut expected = layout.clone();
+        let featured = library::InstallSelection::default().resources(&mut expected);
+        assert_eq!(plan.layout, expected);
+        assert_eq!(plan.items.len(), featured.len() + 2);
+        for import in items.iter().rev().take(2) {
+            assert!(plan.items.iter().any(|r| r.id == import.id));
+            assert!(!plan.layout.quick.iter().any(|s| s.id == import.id));
+        }
+        state.save_card(&root)?;
+        let mut reopened = StudioState::new();
+        assert!(reopened.read_card(&root)?);
+        assert_eq!(reopened.card_contents().1.quick, expected.quick);
+        assert_eq!(reopened.card_contents().0.len(), featured.len() + 2);
+
+        // A camera edit after staging must still block both preview and commit.
+        reopened.reset_camera(ResetOptions::default());
+        let pending = reopened.prepare_usb(&root, None)?.ok().unwrap();
+        let mut changed = pending.layout.clone();
+        changed.active = 2;
+        library::save(&root, &pending.items, &changed)?;
+        assert!(reopened.prepare_usb(&root, None)?.is_err());
+        assert!(pending.commit(&root, None, || Ok(())).is_err());
+        assert_eq!(Layout::read(&root)?.unwrap().active, 2);
+        std::fs::remove_dir_all(root)
+    }
+
+    #[test]
+    fn reset_can_replace_preferences_and_reuse_any_install_selection() {
+        for all_films in [false, true] {
+            use library::LutSelection::{All, Featured, None};
+            for luts in [Featured, All, None] {
+                let mut state = StudioState::with_language(UiLang::En);
+                state.set_trigger(FnShortcut {
+                    key: TriggerKey::Fn2,
+                    hold: true,
+                });
+                state.set_camera_language(OsdLanguage::Chinese);
+                state.set_update_mode(library::UpdateMode::Off);
+                state.prefs.half_shutter_exit = false;
+                state.prefs.auto_apply_last = false;
+                state.prefs.backup_before_sync = false;
+                state.move_slot(0, 3);
+                state.move_quick_lut(0, 2);
+                let selection = library::InstallSelection { all_films, luts };
+                state.reset_camera(ResetOptions {
+                    selection,
+                    preferences: true,
+                });
+                let (items, layout) = state.card_contents();
+                let mut defaults = Layout {
+                    language: OsdLanguage::English as u8,
+                    ..Default::default()
+                };
+                let expected = selection.resources(&mut defaults);
+                assert_eq!(layout, defaults);
+                assert_eq!(
+                    items.iter().map(|r| r.id).collect::<HashSet<_>>(),
+                    expected.iter().map(|r| r.id).collect::<HashSet<_>>()
+                );
+                assert!(!state.prefs.backup_before_sync);
+                assert_eq!(state.selected_slot_idx, 0);
+                assert_eq!(state.selected_lut_idx, 0);
+            }
+        }
     }
 
     #[test]
@@ -2064,6 +2229,23 @@ mod tests {
         assert_eq!([a, b, c, d, e].map(|i| state.luts[i].id.clone()), ids);
         assert!(state.move_quick_lut(c, a));
         assert_eq!(state.selected_lut().unwrap().id, ids[2]);
+        assert!(state.luts_dirty);
+    }
+
+    #[test]
+    fn single_lut_reset_clears_camera_tuning_without_changing_quick_slots() {
+        let mut state = StudioState::new();
+        state.card_layout = state.card_contents().1;
+        let defaults = state.card_layout.quick.clone();
+        let index = state.selected_lut_idx;
+        let slot = &mut state.card_layout.quick[index];
+        slot.params.wb_tint = 7.;
+        slot.params.contrast = 8.;
+        slot.modified = true;
+        state.luts[index].strength = 65.;
+        state.luts[index].grain = GrainLevel::High;
+        state.reset_selected_lut_params();
+        assert_eq!(state.card_contents().1.quick, defaults);
         assert!(state.luts_dirty);
     }
 

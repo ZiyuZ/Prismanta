@@ -17,7 +17,7 @@ use prismanta_flash::{
     install::{CardFirmware, LoaderImage},
     usb_watch::{ProgressState, UsbLog},
 };
-use prismanta_lut::library::{CardVersion, LibraryProgress};
+use prismanta_lut::library::{CardVersion, InstallSelection, LibraryProgress};
 use std::{io, sync::Arc, time::Duration};
 
 fn battery() -> Div {
@@ -849,13 +849,16 @@ mod tests {
     }
 }
 
-fn install_options(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div {
+pub(crate) fn library_options(
+    lang: UiLang,
+    current: InstallSelection,
+    set: impl Fn(&mut PrismantaStudio, InstallSelection) + Copy + 'static,
+    cx: &mut Context<PrismantaStudio>,
+) -> Div {
     use prismanta_lut::{
         catalog,
         library::{LutSelection, SLOT_COUNT},
     };
-    let lang = studio.state.lang;
-    let current = studio.state.install_selection;
     let mut films = h_flex()
         .items_center()
         .gap_2()
@@ -878,7 +881,13 @@ fn install_options(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) 
                 .when(current.all_films == all, |b| b.primary())
                 .label(format!("{label}  {count}"))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.state.install_selection.all_films = all;
+                    set(
+                        this,
+                        InstallSelection {
+                            all_films: all,
+                            ..current
+                        },
+                    );
                     cx.notify();
                 })),
         );
@@ -886,7 +895,7 @@ fn install_options(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) 
     let mut luts = h_flex()
         .items_center()
         .gap_2()
-        .child(div().w(px(86.)).child("LUT"));
+        .child(div().w(px(86.)).child(t(lang, "内置 LUT", "Built-in LUTs")));
     for (index, choice) in [
         LutSelection::Featured,
         LutSelection::All,
@@ -911,7 +920,13 @@ fn install_options(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) 
                 .when(current.luts == choice, |b| b.primary())
                 .label(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.state.install_selection.luts = choice;
+                    set(
+                        this,
+                        InstallSelection {
+                            luts: choice,
+                            ..current
+                        },
+                    );
                     cx.notify();
                 })),
         );
@@ -1062,7 +1077,9 @@ fn summary(
                 )
             }
         })
-        .when(choose,|el|el.child(install_options(studio,cx)))
+        .when(choose, |el| el.child(library_options(
+            lang, state.install_selection, |this, selection| this.state.install_selection = selection, cx
+        )))
         .when(!choose && !text.is_empty(), |el| {
             el.child(div().text_sm().text_color(p.muted).child(text))
         })

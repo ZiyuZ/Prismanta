@@ -14,6 +14,7 @@ const PAGES: &[(&str, StudioScreen)] = &[
     ("films", StudioScreen::Films),
     ("luts", StudioScreen::Luts),
     ("firmware", StudioScreen::Firmware),
+    ("reset", StudioScreen::Firmware),
     ("wizard-connect", StudioScreen::Install),
 ];
 
@@ -144,7 +145,7 @@ fn options() -> Option<Options> {
 pub fn run() {
     let Some(options) = options() else {
         eprintln!(
-            "Usage: just snap [all|welcome|home|films|film-remove|gr|luts|lut-drag|grain|apply|firmware|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
+            "Usage: just snap [all|welcome|home|films|film-remove|gr|luts|lut-drag|grain|apply|firmware|reset|wizard-connect|firmware-progress|wizard|usb-setup|fn4|linked|slots] [light|dark] [zh|en] [WIDTHxHEIGHT]"
         );
         std::process::exit(2);
     };
@@ -244,6 +245,7 @@ pub fn run() {
                         studio.state.ram_activating = false;
                         studio.usb_watch_stop = None;
                         studio.navigate_to(screen, cx);
+                        studio.reset_options = (name == "reset").then(Default::default);
                         studio.state.split_compare = !matches!(name, "film-remove" | "lut-drag");
                         if name == "films-tune" {
                             studio.state.selected_slot_idx = 1;

@@ -188,7 +188,7 @@ pub fn builtin_resources() -> Vec<Resource> {
     items
 }
 
-/// Fresh installations only. Never use this to rebuild a user's existing layout.
+/// Shared presets for first install and explicit resets. Never apply during normal sync.
 #[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LutSelection {
     #[default]
