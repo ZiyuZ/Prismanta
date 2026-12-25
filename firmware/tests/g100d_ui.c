@@ -437,7 +437,13 @@ static void test_jpeg(prismanta_app_t *app) {
     memset(fx, 0, sizeof(fx));
     memset(expected, 0, sizeof(expected));
     assert(!g100d_request_grain(NULL, 3u, &events, false));
-    assert(!g100d_request_grain(fx, 3u, &events, true));
+    for (unsigned mask = 0u; mask < 16u; ++mask) {
+        const bool busy = g100d_movie_busy((mask & 1u) ? 0x10000u : 0u,
+                                           (uint8_t)(mask & 2u), (uint8_t)(mask & 4u),
+                                           (uint8_t)(mask & 8u));
+        assert(busy == (mask != 0u));
+        if (busy) assert(!g100d_request_grain(fx, 3u, &events, busy));
+    }
     atomic_store(&events.capture, 1u);
     assert(!g100d_request_grain(fx, 3u, &events, false));
     atomic_store(&events.capture, 0u);

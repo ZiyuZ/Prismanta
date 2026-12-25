@@ -430,7 +430,12 @@ FW_THUMB_FN(int, fw_jpeg_select, 0x2FFFD6u, uint32_t *, uint32_t *);
 static atomic_uint g_jpeg_level;
 
 static bool movie_recording(void) {
-    return *(const volatile uint32_t *)0x06AF63F0u != 0u;
+    /* Read-only MC3231 status locations from nova-on-g100d V0.913
+     * (developer/s9_bridge/task_port.py, p_recording). */
+    return g100d_movie_busy(*(const volatile uint32_t *)0x06AF63F0u,
+                            *(const volatile uint8_t *)0x06D09E6Du,
+                            *(const volatile uint8_t *)0x06D0A3E1u,
+                            *(const volatile uint8_t *)0x06D0A3E2u);
 }
 
 int prismanta_jpeg_select(uint32_t *effects, uint32_t *out) {
@@ -798,7 +803,8 @@ static bool start_reload(g100d_lcd_t *lcd) {
     g100d_hold_display(&g_events, false);
 
     uint32_t len = 0u;
-    if (!stage_update_image(&len)) {
+    /* Recording may have started while reading the candidate from the SD card. */
+    if (!stage_update_image(&len) || movie_recording()) {
         g100d_events_enable(&g_events, true);
         return false;
     }
