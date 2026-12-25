@@ -48,5 +48,5 @@ The camera UI and colour core compile into `prismanta_sim.dll`. The host loads t
 - Read-only preflight verifies the two V1.5 version anchors, the stock mount call, and the all-`FF` Stage-1 cave (4 service commands).
 - Aligned Stage-1 halfword pairs are written with the verified 32-bit store opcode `0x4A` (16-bit `0x9C` only for an unpaired halfword). A fresh 44-halfword install uses 22 word writes; the 2-halfword mount hook is written only after the full cave read-back passes.
 - A complete fresh install uses 30 commands (4 preflight + 22 word writes + 1 cave read-back + 2 hook writes + 1 hook read-back), finishing in one service session with no intermediate reboot; a resumed install writes only the remaining verified prefix.
-- After activation, the user unplugs USB and performs a normal OFF→ON power cycle without a key combination. The RAM hook persists across ordinary power switches while the battery remains installed and is cleared by full power removal; no Flash is written.
+- After activation, the user unplugs USB and performs a normal OFF→ON power cycle without a key combination. The startup hook lives in volatile RAM. It can survive a short power cycle, but keeping the battery installed does not guarantee retention. Full power removal clears the hook. Activation does not write to Flash.
 

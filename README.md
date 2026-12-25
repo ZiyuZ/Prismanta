@@ -23,6 +23,9 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
   <em>Simulator preview. The camera display and final image may differ.</em>
 </p>
 
+> [!NOTE]
+> Prismanta is still in development and currently supports only temporary activation. If the camera has been off for a while, you may need to reactivate Prismanta in Studio.
+
 ## First installation
 
 > [!WARNING]
