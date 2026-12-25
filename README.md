@@ -32,7 +32,7 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
 
 You'll need a Windows x64 PC and a USB data cable. Leave the SD card in the camera throughout setup.
 
-1. Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes the G100D firmware. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install Prismanta firmware**.
+1. Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes the Prismanta firmware. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install Prismanta firmware**.
 2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version. If you're using a new card, choose which films and LUTs to install. Click **Write firmware and library**. Wait for Studio to confirm safe ejection before unplugging USB.
 3. In shooting mode, press **Fn4**. If **AEL** appears at the bottom left of the screen, continue to the next step. Otherwise, hold Fn4 for about two seconds and select **AF/AE LOCK**. If the settings don’t open, go to **Custom → Operation → Fn Button Set → Setting in REC mode** and assign Fn4 there.
 4. Switch the camera off. Hold **Fn4 + WB + DISP** while switching it on. Release the buttons and reconnect USB. The normal shooting screen may still appear in service mode. Once Studio detects the camera, click **Finish installation**.
@@ -53,18 +53,15 @@ Connect the camera via USB and select **PC (Storage)**. In Studio, you can reord
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-en-dark.png" />
-    <img src="docs/assets/studio-en-light.png" alt="Prismanta Studio showing the G100D firmware version, film order, Quick LUT previews and camera preferences" width="900" />
+    <img src="docs/assets/studio-en-light.png" alt="Prismanta Studio showing the Prismanta firmware version, film order, Quick LUT previews and camera preferences" width="900" />
   </picture>
 </p>
 
 ## Updates
 
-> [!IMPORTANT]
-> **Upgrading from G100D firmware 0.1.7 or earlier** requires a one-time reinstall. Download the [Studio Alpha 3 ZIP](https://github.com/ZiyuZ/Prismanta/releases/tag/studio-v0.1.0-alpha.3) manually and follow the full installation wizard. The camera now loads `PRISM/FW.BIN`. Replacing the old file at the root of the card will not activate this version. Keep the existing `PRISM` folder to preserve your library and settings.
+Studio checks for updates to both Prismanta firmware and Studio at startup. You can also check manually in **Preferences**.
 
-Studio checks for firmware and app updates separately at launch. You can also check in **Preferences**.
-
-- **Camera firmware** — Connect the camera, select **PC (Storage)**, click **Update firmware** and confirm the write. After safe ejection, unplug USB and open the Prismanta menu. Starting with 0.1.8, you can try **Settings → Reload firmware** without restarting the camera. If the version shown in **Settings** hasn’t changed, switch the camera off and back on with the battery in place.
+- **Prismanta firmware** — Connect the camera in **PC (Storage)** mode, select **Update firmware** and follow the prompts in Studio.
 - **Studio** — Apply pending changes to the camera, then choose **Update and restart**.
 
 ## Uninstall

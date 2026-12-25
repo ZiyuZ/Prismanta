@@ -32,7 +32,7 @@
 
 安装需要一台 Windows x64 电脑和一根 USB 数据线。无需取出 SD 卡或使用读卡器。
 
-1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** 的 Windows x64 ZIP。安装包已包含 G100D 固件。完整解压到可写目录，运行 `prismanta-studio.exe`，选择「安装 Prismanta 固件」。
+1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** 的 Windows x64 ZIP。安装包已包含 Prismanta 固件。完整解压到可写目录，运行 `prismanta-studio.exe`，选择「安装 Prismanta 固件」。
 2. 使用 USB 数据线连接相机和电脑，在相机上选择 **PC (Storage)**。确认机型和版本。使用新卡时，可选择要安装的胶片和 LUT。选择「写入固件和资源」。待 Studio 提示磁盘已安全弹出后，拔下 USB 线。
 3. 在拍摄界面按下 **Fn4**。若屏幕左下角显示 **AEL**，请选择「下一步」。若未显示 AEL，请长按 Fn4 约 2 秒，选择 **AF/AE LOCK**。若长按后未显示设置菜单，请进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」，将 Fn4 设为 **AF/AE LOCK**。
 4. 关闭相机，同时按住 **Fn4 + WB + DISP** 开机。开机后松开按键，重新连接 USB 线。工程模式下仍可能显示拍摄画面。待 Studio 检测到工程模式后，选择「完成安装」。
@@ -53,18 +53,15 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-zh-dark.png" />
-    <img src="docs/assets/studio-zh-light.png" alt="Prismanta Studio 设备主页，显示 G100D 固件版本、胶片顺序、快捷 LUT 预览和机身偏好" width="900" />
+    <img src="docs/assets/studio-zh-light.png" alt="Prismanta Studio 设备主页，显示 Prismanta 固件版本、胶片顺序、快捷 LUT 预览和机身偏好" width="900" />
   </picture>
 </p>
 
 ## 更新
 
-> [!IMPORTANT]
-> **从 G100D 固件 0.1.7 或更早版本升级时，需要重新安装一次。** 请手动下载 [Studio Alpha 3 压缩包](https://github.com/ZiyuZ/Prismanta/releases/tag/studio-v0.1.0-alpha.3)，按向导完成全部安装步骤。相机改为从 `PRISM/FW.BIN` 加载固件，仅替换卡根目录的旧文件无法激活新版。请保留原有的 `PRISM` 文件夹，以保留资源库和机身设置。
+Studio 启动时会分别检查 Prismanta 固件和 Studio 的更新，也可以在「偏好」中手动检查。
 
-Studio 启动时会分别检查固件和应用更新，也可以在「偏好」中手动检查。
-
-- **相机固件**　连接相机并选择 **PC (Storage)**，选择「更新固件」并确认写入。待磁盘安全弹出后，拔下 USB 线并打开 Prismanta 菜单。从 0.1.8 起，可尝试通过「设置 → 重新加载固件」免重启更新。若「设置」顶部的版本号未变化，请保留电池，关机后再开机。
+- **Prismanta 固件**　连接相机并选择 **PC (Storage)**，在 Studio 中选择「更新固件」，按提示操作。
 - **Studio**　请先将修改应用到相机，再选择「更新并重启」。
 
 ## 卸载
