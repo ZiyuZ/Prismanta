@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-const Studio = "0.1.0-alpha.4"
+const Studio = "0.2.0-beta.1"
 const File = "G100DLDR.BIN"
 const Cache = ".prismanta-firmware"
 

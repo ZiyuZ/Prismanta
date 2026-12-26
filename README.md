@@ -7,7 +7,7 @@
 Third-party firmware for the Panasonic LUMIX G100D with film simulations and custom LUT support.
 
 <p>
-  <img src="docs/assets/badges/status-alpha.svg" alt="Status: Alpha" />
+  <img src="docs/assets/badges/status-beta.svg" alt="Status: Beta" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="Firmware · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
