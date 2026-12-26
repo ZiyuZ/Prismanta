@@ -29,9 +29,9 @@ func Preview(s film.Shelf, stock string, lut int) (map[string][]byte, int, error
 		l.active = l.rows[chosen].id()
 		l.last = l.active
 	}
-	files := map[string][]byte{"INDEX.PMI": c.index, "SWATCH.PMI": c.swatches, "USER1.DAT": l.encode()}
-	for id, b := range c.resources {
-		files[lutName(id)] = b
+	files := make(map[string][]byte, len(c.resources)+3)
+	for _, f := range c.initialFiles(l.encode()) {
+		files[f.name] = f.data
 	}
 	return files, chosen, nil
 }

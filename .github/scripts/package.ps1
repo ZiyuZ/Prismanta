@@ -28,7 +28,6 @@ if ($Product -eq 'firmware' -or !$Release) {
     cmake --build --preset g100d-arm-gcc
     $bin = Join-Path $inputDir 'G100DLDR.BIN'
     Copy-Item -LiteralPath (Join-Path (Get-PrismantaBuildDirectory g100d-arm-gcc) 'G100DLDR.BIN') -Destination $bin
-    Set-Content -LiteralPath "$bin.version" -Value "$firmware $((Get-FileHash -LiteralPath $bin).Hash)" -Encoding ascii
 }
 if ($Product -eq 'studio') {
     cmake --preset sim-zig-cc
@@ -46,5 +45,5 @@ foreach ($doc in 'README.md','README.zh-CN.md') {
     $text = (Get-Content -LiteralPath $doc -Raw) -replace '(src|srcset)="docs/assets/', '$1="https://raw.githubusercontent.com/ZiyuZ/Prismanta/main/docs/assets/'
     Set-Content -LiteralPath (Join-Path $inputDir $doc) -Value $text -Encoding utf8
 }
-go run ./studio/cmd/package $mode $tag $inputDir $out
+go run ./studio/cmd/package $mode $tag $inputDir $out $firmware
 if ($env:GITHUB_OUTPUT) { "packages=$out" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8 }

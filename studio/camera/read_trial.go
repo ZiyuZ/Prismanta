@@ -5,10 +5,7 @@ import (
 	"time"
 )
 
-// Stop at the number of commands a fresh installation would need in
-// one session. This is a read-only sample, not a measured write limit.
-const readTrialSize = 4 + stageWords + 1 + 2 + 1
-
+// The read-only sample follows a fresh installation, not a measured device limit.
 type ReadTrial struct {
 	Completed, Target, Controls int
 	EndpointOut, EndpointIn     byte
@@ -23,15 +20,11 @@ type ReadTrialOptions struct {
 	Log           func(string)
 }
 
-func runReadTrial(device transport, pause func(time.Duration)) (ReadTrial, error) {
-	return runReadTrialWithOptions(device, pause, ReadTrialOptions{
-		Delay:         writeDelay,
-		StageDelay:    stageDelay,
-		PacePreflight: true,
-	})
+func DefaultReadTrialOptions() ReadTrialOptions {
+	return ReadTrialOptions{Delay: writeDelay, StageDelay: stageDelay, PacePreflight: true}
 }
 
-func runReadTrialWithOptions(device transport, pause func(time.Duration), opts ReadTrialOptions) (ReadTrial, error) {
+func runReadTrial(device transport, pause func(time.Duration), opts ReadTrialOptions) (ReadTrial, error) {
 	s := session{
 		transport:  device,
 		readTrial:  true,
@@ -53,13 +46,11 @@ func runReadTrialWithOptions(device transport, pause func(time.Duration), opts R
 	}
 	result := ReadTrial{
 		Completed:  completed,
-		Target:     readTrialSize,
+		Target:     commandLimit,
 		Controls:   s.controls,
 		PacketSize: device.packetSize(),
 	}
-	if ep, ok := device.(interface{ endpoints() (byte, byte, int) }); ok {
-		result.EndpointOut, result.EndpointIn, result.PacketSize = ep.endpoints()
-	}
+
 	return result, err
 }
 
@@ -71,22 +62,9 @@ func (s *session) readSequence(pause func(time.Duration), delay time.Duration, p
 			pause(delay)
 		}
 	}
-	if _, err := s.block(stageBase); err != nil {
+	if _, _, err := s.preflight(stepPause); err != nil {
 		return err
 	}
-	stepPause()
-	if _, err := s.block(mountBase); err != nil {
-		return err
-	}
-	stepPause()
-	if err := s.checkAnchor(0x04b181e2); err != nil {
-		return err
-	}
-	stepPause()
-	if err := s.checkAnchor(0x04b60000); err != nil {
-		return err
-	}
-	stepPause()
 	for _, batch := range []struct {
 		count int
 		base  uint32

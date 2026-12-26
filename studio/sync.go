@@ -192,36 +192,28 @@ func (a *studio) applyPlan(p *camera.Plan, write, exit bool) {
 		return
 	}
 	c := ui.Current()
-	a.writing = true
-	progress := &dialog{title: t("正在同步", "Syncing"), detail: t("请保持 USB 连接。", "Keep the USB cable connected."), busy: true}
-	a.dialog.Set(progress)
 	op := p.Read
 	if write {
 		op = p.Commit
 	}
-	go func() {
+	a.busy(t("正在同步", "Syncing"), t("请保持 USB 连接。", "Keep the USB cable connected."), func() func() {
 		result, err := op()
-		if err == nil && a.path != "" {
-			err = film.Save(a.path, result)
-		}
-		c.Post(func() {
-			a.writing = false
-			a.dialog.Set(nil)
-			if err != nil {
-				if result.CameraStamp != "" {
-					title := t("无法保存本机配置", "Could not save local settings")
-					if write {
-						title = t("相机已更新，本机保存失败", "Camera updated, local save failed")
-					}
-					a.notice(title, err.Error())
-				} else {
-					if errors.Is(err, camera.ErrMissing) {
-						err = camera.ErrTarget
-					}
-					a.syncError(err, exit)
-				}
-				return
+		if err != nil {
+			if errors.Is(err, camera.ErrMissing) {
+				err = camera.ErrTarget
 			}
+			return func() { a.syncError(err, exit) }
+		}
+		if err := a.saveLocal(result); err != nil {
+			return func() {
+				title := t("无法保存本机配置", "Could not save local settings")
+				if write {
+					title = t("相机已更新，本机保存失败", "Camera updated, local save failed")
+				}
+				a.notice(title, err.Error())
+			}
+		}
+		return func() {
 			if !write {
 				a.useCamera(result)
 			}
@@ -235,8 +227,16 @@ func (a *studio) applyPlan(p *camera.Plan, write, exit bool) {
 			} else {
 				c.Toast(t("已采用相机设置", "Camera settings applied"))
 			}
-		})
-	}()
+		}
+	})
+}
+
+// Temporary sessions keep the synchronized shelf in memory only.
+func (a *studio) saveLocal(s film.Shelf) error {
+	if a.path == "" {
+		return nil
+	}
+	return film.Save(a.path, s)
 }
 
 func (a *studio) useCamera(s film.Shelf) {
@@ -244,16 +244,7 @@ func (a *studio) useCamera(s film.Shelf) {
 	for _, e := range s.Films {
 		f := a.slots[e.Name]
 		f.included.Set(!e.Excluded)
-		f.version.Set(f.scans[e.Version])
-		f.grain.Set(e.Grain)
-		f.diffusion.Set(e.Tune.Diffusion)
-		f.halation.Set(e.Tune.Halation)
-		f.strength.Set(float64(e.Tune.Strength))
-		f.contrast.Set(float64(e.Tune.Contrast))
-		f.warm.Set(float64(e.Tune.Warm))
-		f.tint.Set(float64(e.Tune.Tint))
-		f.shadows.Set(float64(e.Tune.Shadows))
-		f.highlights.Set(float64(e.Tune.Highlights))
+		f.apply(e)
 		names = append(names, e.Name)
 	}
 	a.order.Set(names)

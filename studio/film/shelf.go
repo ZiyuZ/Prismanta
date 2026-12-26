@@ -5,8 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
+
+	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
 )
 
 // A shelf is local to this Studio build. It never opens a camera layout.
@@ -21,8 +22,12 @@ type Entry struct {
 func (f Film) Initial() Entry { return Entry{Name: f.Name, Tune: f.Default, Excluded: !f.Featured} }
 
 func (f Film) Valid(e Entry) bool {
-	t := e.Tune
-	return t.Diffusion >= 0 && t.Diffusion <= 4 && t.Halation >= 0 && t.Halation <= 4 && e.Grain >= 0 && e.Grain <= 4 && !t.VLog && e.Name == f.Name && e.Version >= 0 && e.Version < len(f.Versions) &&
+	return e.Name == f.Name && e.Version >= 0 && e.Version < len(f.Versions) && !e.Tune.VLog && e.Tune.Valid(e.Grain)
+}
+
+// The editor, local shelf and camera layout use the same adjustment ranges.
+func (t Tune) Valid(grain int) bool {
+	return grain >= 0 && grain <= 4 && t.Diffusion >= 0 && t.Diffusion <= 4 && t.Halation >= 0 && t.Halation <= 4 &&
 		t.Strength >= 0 && t.Strength <= 100 && t.Warm >= -12 && t.Warm <= 12 &&
 		t.Tint >= -12 && t.Tint <= 12 && t.Contrast >= -20 && t.Contrast <= 20 &&
 		t.Shadows >= -3 && t.Shadows <= 3 && t.Highlights >= -3 && t.Highlights <= 3
@@ -42,6 +47,10 @@ const (
 	Auto
 )
 
+func (p Preferences) Valid() bool {
+	return slices.Contains(Keys, p.Key) && p.UpdateMode >= Prompt && p.UpdateMode <= Auto
+}
+
 func DefaultPreferences(english bool) Preferences {
 	return Preferences{English: english, Key: "Fn4", RestoreLast: true, HalfExit: true}
 }
@@ -59,6 +68,14 @@ func (s Shelf) Equal(other Shelf) bool {
 	return s.Preferences == other.Preferences && slices.Equal(s.Films, other.Films) && slices.Equal(s.LUTs, other.LUTs)
 }
 
+func Defaults(english bool) (Shelf, error) {
+	films, err := Library()
+	if err != nil {
+		return Shelf{}, err
+	}
+	return Load("", films, english)
+}
+
 func Load(path string, films []Film, english bool) (Shelf, error) {
 	shelf := Shelf{Preferences: DefaultPreferences(english)}
 	if path != "" {
@@ -71,16 +88,14 @@ func Load(path string, films []Film, english bool) (Shelf, error) {
 			return Shelf{}, err
 		}
 	}
-	p := shelf.Preferences
-	if !slices.Contains(Keys, p.Key) || p.UpdateMode < Prompt || p.UpdateMode > Auto {
+	if !shelf.Preferences.Valid() {
 		return Shelf{}, errors.New("invalid camera preferences")
 	}
-	entries := shelf.Films
 	byName := make(map[string]Film, len(films))
 	for _, f := range films {
 		byName[f.Name] = f
 	}
-	for _, e := range entries {
+	for _, e := range shelf.Films {
 		if f, ok := byName[e.Name]; !ok || !f.Valid(e) {
 			return Shelf{}, fmt.Errorf("invalid shelf entry %q", e.Name)
 		}
@@ -88,15 +103,14 @@ func Load(path string, films []Film, english bool) (Shelf, error) {
 	}
 	for _, f := range films {
 		if _, ok := byName[f.Name]; ok {
-			entries = append(entries, f.Initial())
+			shelf.Films = append(shelf.Films, f.Initial())
 		}
 	}
-	shelf.Films = entries
-	if !slices.ContainsFunc(entries, func(e Entry) bool { return !e.Excluded }) {
+	if !slices.ContainsFunc(shelf.Films, func(e Entry) bool { return !e.Excluded }) {
 		return Shelf{}, errors.New("empty film selection")
 	}
-	luts, err := loadLUTs(shelf.LUTs)
-	shelf.LUTs = luts
+	var err error
+	shelf.LUTs, err = loadLUTs(shelf.LUTs)
 	return shelf, err
 }
 
@@ -105,26 +119,5 @@ func Save(path string, shelf Shelf) error {
 	if err != nil {
 		return err
 	}
-	return WriteFile(path, data)
-}
-
-func WriteFile(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(dir, "shelf-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	_, err = file.Write(data)
-	closeErr := file.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(file.Name(), path)
+	return fileio.WriteFile(path, data)
 }

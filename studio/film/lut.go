@@ -52,7 +52,7 @@ func (l LUT) Category() LUTCategory {
 }
 
 func loadLUTs(saved []LUT) ([]LUT, error) {
-	defaults, err := lutDefaults()
+	defaults, err := defaultLooks()
 	if err != nil {
 		return nil, err
 	}
@@ -60,10 +60,10 @@ func loadLUTs(saved []LUT) ([]LUT, error) {
 	for _, v := range defaults {
 		remaining[v.Name] = v
 	}
-	seen := map[[32]byte]bool{}
+	seen := map[string]bool{}
 	for i := range saved {
 		v := &saved[i]
-		if strings.TrimSpace(v.Name) == "" || v.Strength < 0 || v.Strength > 100 || v.Grain < 0 || v.Grain > 4 || !v.ValidPhoto() {
+		if strings.TrimSpace(v.Name) == "" || !v.Tune().Valid(v.Grain) {
 			return nil, errors.New("invalid LUT settings")
 		}
 		if v.Custom == nil {
@@ -94,11 +94,12 @@ func loadLUTs(saved []LUT) ([]LUT, error) {
 	return saved, nil
 }
 
-func (l LUT) key() [32]byte { return sha256.Sum256(l.Record().table) }
+// Compare the fixed 9³ color tables directly, ignoring display names and tuning.
+func (l LUT) key() string { return string(l.Record().table) }
 
 // Merge against the latest list, including edits made while the chooser was open.
 func NewLUTs(existing, batch []LUT) ([]LUT, error) {
-	seen := map[[32]byte]bool{}
+	seen := map[string]bool{}
 	for _, v := range existing {
 		seen[v.key()] = true
 	}
@@ -194,13 +195,13 @@ func CameraLUT(data []byte) (LUT, error) {
 	if err != nil || len(list) != 1 {
 		return LUT{}, ErrInvalid
 	}
-	r := list[0]
+	return list[0].asLUT(), nil
+}
+
+func (r Record) asLUT() LUT {
 	v := custom(r.Name, r.table, r.group == 0x8b)
 	if !v.VLog {
 		v.Custom.Group = r.group
 	}
-	return v, nil
-}
-func (v LUT) ValidPhoto() bool {
-	return v.Shadows >= -3 && v.Shadows <= 3 && v.Highlights >= -3 && v.Highlights <= 3 && v.Diffusion >= 0 && v.Diffusion <= 4 && v.Halation >= 0 && v.Halation <= 4
+	return v
 }

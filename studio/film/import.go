@@ -2,7 +2,6 @@ package film
 
 import (
 	"archive/zip"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -21,15 +20,15 @@ var (
 )
 
 // Source packs include alternate film scans and calibration charts.
-var embeddedTables = sync.OnceValues(func() (map[[32]byte]bool, error) {
-	hashes := map[[32]byte]bool{}
+var embeddedTables = sync.OnceValues(func() (map[string]bool, error) {
+	tables := map[string]bool{}
 	for _, load := range []func() ([]Record, error){lutPack, filmPack} {
 		records, err := load()
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range records {
-			hashes[sha256.Sum256(r.table)] = true
+			tables[string(r.table)] = true
 		}
 	}
 	builtins, err := defaultLooks()
@@ -37,9 +36,9 @@ var embeddedTables = sync.OnceValues(func() (map[[32]byte]bool, error) {
 		return nil, err
 	}
 	for _, v := range builtins {
-		hashes[v.key()] = true
+		tables[v.key()] = true
 	}
-	return hashes, nil
+	return tables, nil
 })
 
 // One import is atomic. Never extract archive paths to disk.
@@ -132,12 +131,8 @@ func readPath(path string, budget *int64, limit int) ([]LUT, error) {
 		}
 		var items []LUT
 		for _, v := range records {
-			if !embedded[sha256.Sum256(v.table)] {
-				item := custom(v.Name, v.table, v.group == 0x8b)
-				if !item.VLog {
-					item.Custom.Group = v.group
-				}
-				items = append(items, item)
+			if !embedded[string(v.table)] {
+				items = append(items, v.asLUT())
 			}
 		}
 		return items, nil

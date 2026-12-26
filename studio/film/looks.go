@@ -3,7 +3,6 @@ package film
 import (
 	"fmt"
 	"math"
-	"slices"
 	"sync"
 )
 
@@ -75,11 +74,6 @@ var defaultLooks = sync.OnceValues(func() ([]LUT, error) {
 	}
 	return list, nil
 })
-
-func lutDefaults() ([]LUT, error) {
-	list, err := defaultLooks()
-	return slices.Clone(list), err
-}
 
 // Five RGB control points map the neutral axis from black through mid-grey
 // to white. Saturation is a percentage of the original chroma. Zero gives

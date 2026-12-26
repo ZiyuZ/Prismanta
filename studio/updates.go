@@ -53,7 +53,7 @@ func (a *studio) installUpdate(u release.Update, app bool) {
 		a.notice(t("暂时无法重启", "Cannot restart yet"), t("请关闭模拟器，完成导入并保存或同步更改。", "Close the simulator, finish importing and save or sync changes first."))
 		return
 	}
-	a.busy(t("正在下载并安装更新", "Downloading and installing update"), func() func() {
+	a.busy(t("正在下载并安装更新", "Downloading and installing update"), "", func() func() {
 		exe, err := os.Executable()
 		if err == nil {
 			err = u.Install(exe)

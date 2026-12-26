@@ -75,10 +75,10 @@ func Library() ([]Film, error) {
 			order = append(order, i)
 		}
 	}
-	for _, i := range order {
+	for pos, i := range order {
 		s := catalog[i]
 		f := Film{Name: s.Name, Brand: s.Brand, ISO: s.ISO, Category: s.Category, Default: Tune{Strength: 100, Warm: s.Warm, Tint: s.Tint}}
-		f.Featured = slices.Contains(featured[:], i)
+		f.Featured = pos < len(featured)
 		f.Family = byte(i + 1)
 		grain := [...]byte{1, 1, 1, 0, 0, 1, 2, 1, 2, 1, 0, 0, 1, 1, 2, 0, 1, 1, 1, 3, 2, 0, 0, 0}
 		if i < len(grain) {

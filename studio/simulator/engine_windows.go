@@ -4,8 +4,11 @@ package simulator
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
+	"image/png"
+	"os"
 	"path/filepath"
 	"runtime"
 	"unsafe"
@@ -44,17 +47,16 @@ var write = windows.NewCallback(func(name *byte, ptr *byte, n uintptr) uintptr {
 	return n
 })
 
-func Load(dir string) (*Engine, error) { return LoadDLL(filepath.Join(dir, "prismanta_sim.dll")) }
-func LoadDLL(dir string) (*Engine, error) {
-	if !filepath.IsAbs(dir) {
-		return nil, fmt.Errorf("simulator requires an absolute directory")
+func LoadDLL(path string) (*Engine, error) {
+	if !filepath.IsAbs(path) {
+		return nil, fmt.Errorf("simulator requires an absolute DLL path")
 	}
-	dll, err := windows.LoadDLL(dir)
+	dll, err := windows.LoadDLL(path)
 	if err != nil {
 		return nil, err
 	}
 	e := &Engine{dll: dll, proc: map[string]*windows.Proc{}}
-	for _, key := range []string{"init_pack", "lut_active", "card", "open", "key", "is_open", "touch", "idle", "set_bg_rgb", "set_lang", "lcd", "ready", "render", "set_hud_demo"} {
+	for _, key := range []string{"init_pack", "lut_active", "card", "open", "key", "is_open", "touch", "idle", "set_bg_rgb", "set_lang", "lcd", "ready", "render"} {
 		p, err := dll.FindProc("prismanta_sim_" + key)
 		if err != nil {
 			dll.Release()
@@ -116,9 +118,6 @@ func (e *Engine) Touch(x, y, phase int) {
 	}
 }
 func (e *Engine) Language(lang int) { e.call("set_lang", uintptr(lang)) }
-func (e *Engine) HUD(guides, dim, safe int) {
-	e.call("set_hud_demo", uintptr(guides), uintptr(dim), uintptr(safe))
-}
 func (e *Engine) Frame(budget, elapsed int, notice bool) (*image.RGBA, bool) {
 	dst := image.NewRGBA(image.Rect(0, 0, Width, Height))
 	b := dst.Pix
@@ -136,4 +135,15 @@ func (e *Engine) Frame(budget, elapsed int, notice bool) (*image.RGBA, bool) {
 	}
 	runtime.KeepAlive(dst)
 	return dst, more
+}
+
+func SavePNG(path string, img image.Image) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	return errors.Join(png.Encode(f, img), f.Close())
 }

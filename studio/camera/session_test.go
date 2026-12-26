@@ -40,7 +40,7 @@ func TestDriverScope(t *testing.T) {
 		t.Fatalf("driver scope %q", ids)
 	}
 	for _, path := range []string{"", "X", "X:\\DCIM", "0:\\", "\\\\server\\share"} {
-		if _, err := readerRoot(path); err == nil {
+		if _, err := Reader(path)(); err == nil {
 			t.Fatal("invalid reader", path)
 		}
 	}
@@ -325,7 +325,7 @@ func TestReadTrialPacingAndTrace(t *testing.T) {
 	f := &packetFixture{newFixture(), 512, true, false}
 	var stagePauses, cmdPauses int
 	var lines []string
-	result, err := runReadTrialWithOptions(f, func(d time.Duration) {
+	result, err := runReadTrial(f, func(d time.Duration) {
 		switch d {
 		case stageDelay:
 			stagePauses++
@@ -385,7 +385,7 @@ func (f *missingReply) receive(dst []byte, ms int) (int, error) {
 func TestReadTrial(t *testing.T) {
 	for _, stop := range []int{1, 38, 52, 0} {
 		f := &missingReply{newFixture(), stop}
-		result, err := runReadTrial(f, func(time.Duration) {})
+		result, err := runReadTrial(f, func(time.Duration) {}, DefaultReadTrialOptions())
 		if f.writes != 0 || result.Target != 52 || result.Controls != f.commands+f.reads {
 			t.Fatal(result, f.writes)
 		}

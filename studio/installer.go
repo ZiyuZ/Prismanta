@@ -65,16 +65,38 @@ func (a *studio) openInstaller() {
 	a.setup = newInstallation()
 	a.flow.Set(connect)
 }
+
+// Each connection attempt resolves the chosen image once, even while polling.
+func (a *studio) prepareInstallation() func(camera.Detector) (*camera.Deployment, error) {
+	image, folder := a.setup.image, a.folder
+	return func(detect camera.Detector) (*camera.Deployment, error) {
+		if image == nil {
+			var err error
+			image, err = release.Preferred(folder)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return camera.Prepare(detect, image)
+	}
+}
+
+// Invalidate pending polls and file dialogs when the user changes steps.
+func (a *studio) installationStep() func() bool {
+	w, st := a.setup, a.flow.Peek()
+	w.generation++
+	token := w.generation
+	return func() bool { return !a.closing && a.setup == w && w.generation == token && a.flow.Peek() == st }
+}
+
 func (a *studio) monitor(st step) {
 	w := a.setup
 	if a.detect == nil || w == nil || a.writing {
 		return
 	}
-	w.generation++
-	token := w.generation
+	current := a.installationStep()
 	c := ui.Current()
-	selected := w.image
-	current := func() bool { return !a.closing && a.setup == w && w.generation == token && a.flow.Peek() == st }
+	prepare := a.prepareInstallation()
 	deadline := time.Now().Add(60 * time.Second)
 	var poll func()
 	poll = func() {
@@ -94,14 +116,7 @@ func (a *studio) monitor(st step) {
 			var err error
 			var state camera.ServiceState
 			if st == connect {
-				image := selected
-				if image == nil {
-					image, err = release.Preferred(a.folder)
-					selected = image
-				}
-				if err == nil {
-					plan, err = camera.Prepare(a.detect, image)
-				}
+				plan, err = prepare(a.detect)
 			} else {
 				state, err = a.device.DetectService()
 			}
@@ -118,26 +133,8 @@ func (a *studio) monitor(st step) {
 					a.installError(err)
 					return
 				}
-				if st == service {
-					// After an interruption, wait for a new USB session before resuming.
-					if state == camera.Absent {
-						w.waitRemoval = false
-					}
-					if w.waitRemoval {
-						w.status.Set("remove")
-					} else {
-						w.status.Set(string(state))
-					}
-					if !w.waitRemoval && a.dialog.Peek() == nil {
-						switch state {
-						case camera.NeedsDriver:
-							a.flow.Set(driver)
-							return
-						case camera.WinUSB:
-							a.activate()
-							return
-						}
-					}
+				if st == service && a.handleService(state) {
+					return
 				}
 				delay := 500 * time.Millisecond
 				if w.waitRemoval {
@@ -149,6 +146,33 @@ func (a *studio) monitor(st step) {
 	}
 	poll()
 }
+
+// Return true when another step takes over polling.
+func (a *studio) handleService(state camera.ServiceState) bool {
+	w := a.setup
+	// A dropped reply requires a new USB session before resuming.
+	if state == camera.Absent {
+		w.waitRemoval = false
+	}
+	if w.waitRemoval {
+		w.status.Set("remove")
+		return false
+	}
+	w.status.Set(string(state))
+	if a.dialog.Peek() != nil {
+		return false
+	}
+	switch state {
+	case camera.NeedsDriver:
+		a.flow.Set(driver)
+	case camera.WinUSB:
+		a.activate()
+	default:
+		return false
+	}
+	return true
+}
+
 func (a *studio) installError(err error) {
 	t := lang(a.english.Peek()).t
 	msg := err.Error()
@@ -176,51 +200,74 @@ func (a *studio) installError(err error) {
 	}
 	a.notice(t("安装暂停", "Installation paused"), msg)
 }
-func (a *studio) chooseReader() {
+func (a *studio) chooseReader() { a.chooseSource(mygo.OpenDialogOptions{Directory: true}) }
+func (a *studio) pickFirmware() {
+	a.chooseSource(mygo.OpenDialogOptions{Title: release.File, Filters: []mygo.FileFilter{{Name: "Prismanta", Extensions: []string{"bin"}}}})
+}
+
+func (a *studio) chooseSource(opts mygo.OpenDialogOptions) {
 	w, c := a.setup, ui.Current()
-	selected := w.image
-	w.generation++
-	token := w.generation
+	current, prepare := a.installationStep(), a.prepareInstallation()
+	opts.Parent = a.window
 	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.window, Directory: true})
+		paths, err := mygo.Dialog.Open(opts)
 		var plan *camera.Deployment
+		var image []byte
 		if err == nil && len(paths) > 0 {
-			image := selected
-			if image == nil {
-				image, err = release.Preferred(a.folder)
-			}
-			if err == nil {
-				plan, err = camera.Prepare(camera.Reader(paths[0]), image)
-			}
-			if err == nil && !plan.Update {
-				err = camera.ErrInstall
+			if opts.Directory {
+				plan, err = prepare(camera.Reader(paths[0]))
+				if err == nil && !plan.Update {
+					err = camera.ErrInstall
+				}
+			} else {
+				image, err = release.ReadFirmware(paths[0])
 			}
 		}
 		c.Post(func() {
-			if a.setup != w || w.generation != token || a.flow.Peek() != connect {
+			if !current() {
 				return
 			}
-			if err != nil {
-				w.status.Set("error")
+			switch {
+			case err != nil:
 				a.installError(err)
+				if opts.Directory {
+					w.status.Set("error")
+					return
+				}
+			case plan != nil:
+				a.showReview(plan, true)
 				return
+			case image != nil:
+				w.image = image
+				if a.flow.Peek() == review {
+					w.plan, w.reader = nil, false
+					a.flow.Set(connect)
+					return
+				}
 			}
-			if plan == nil {
+			if a.flow.Peek() == connect {
+				w.status.Set("")
 				a.monitor(connect)
-				return
 			}
-			a.showReview(plan, true)
 		})
 	}()
 }
-func (a *studio) busy(label string, work func() func()) {
+
+func (a *studio) busy(label, detail string, work func() func()) {
 	if a.writing {
 		return
 	}
 	a.writing = true
-	a.dialog.Set(&dialog{title: label, busy: true})
+	a.dialog.Set(&dialog{title: label, detail: detail, busy: true})
 	c := ui.Current()
-	go func() { done := work(); c.Post(func() { a.writing = false; a.dialog.Set(nil); done() }) }()
+	go func() {
+		done := work()
+		c.Post(func() {
+			a.writing = false
+			a.dialog.Set(nil)
+			done()
+		})
+	}()
 }
 
 // Each operation owns the panel until its worker has returned. The UI thread
@@ -304,35 +351,23 @@ func (a *studio) deploy() {
 	s := a.installShelf()
 	backup := w.backup.Peek()
 	a.installTask(deploying, func(report func(camera.Progress)) func() {
-		saved, err := w.plan.CommitWithProgress(s, backup, report)
-		var saveErr error
-		if err == nil && saved.CameraStamp != "" && a.path != "" {
-			saveErr = film.Save(a.path, saved)
+		saved, err := w.plan.Commit(s, backup, report)
+		if err != nil || saved.CameraStamp == "" {
+			return func() { a.finishCardTask(err) }
 		}
+		saveErr := a.saveLocal(saved)
 		return func() {
-			if err != nil {
-				a.openInstaller()
-				a.installError(err)
-				return
-			}
-			if saved.CameraStamp != "" {
-				a.useCamera(saved)
-				if saveErr == nil {
-					a.saved.Set(saved)
+			a.useCamera(saved)
+			if saveErr == nil {
+				a.saved.Set(saved)
+			} else {
+				a.notice(t("无法保存本机配置", "Could not save local settings"), saveErr.Error())
+				if !w.reader {
+					a.flow.Set(eject)
+					return
 				}
 			}
-			if saveErr != nil {
-				a.notice(t("无法保存本机配置", "Could not save local settings"), saveErr.Error())
-			}
-			if w.reader {
-				a.flow.Set(complete)
-				return
-			}
-			if saveErr == nil {
-				a.ejectCamera()
-			} else {
-				a.flow.Set(eject)
-			}
+			a.finishCardTask(nil)
 		}
 	})
 }
@@ -347,20 +382,23 @@ func (a *studio) confirmRemoval() {
 			a.installTask(removing, func(_ func(camera.Progress)) func() {
 				archive, err := d.RemoveFirmware()
 				return func() {
-					if err != nil {
-						a.openInstaller()
-						a.installError(err)
-						return
-					}
 					w.archive = archive
-					if w.reader {
-						a.flow.Set(complete)
-					} else {
-						a.ejectCamera()
-					}
+					a.finishCardTask(err)
 				}
 			})
 		}})
+}
+
+func (a *studio) finishCardTask(err error) {
+	switch {
+	case err != nil:
+		a.openInstaller()
+		a.installError(err)
+	case a.setup.reader:
+		a.flow.Set(complete)
+	default:
+		a.ejectCamera()
+	}
 }
 
 func (a *studio) ejectCamera() {
@@ -432,37 +470,4 @@ func (a *studio) activate() {
 			a.flow.Set(complete)
 		}
 	})
-}
-func (a *studio) pickFirmware() {
-	c, w := ui.Current(), a.setup
-	w.generation++
-	token := w.generation
-	go func() {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.window, Title: "G100DLDR.BIN", Filters: []mygo.FileFilter{{Name: "Prismanta", Extensions: []string{"bin"}}}})
-		var b []byte
-		if err == nil && len(paths) > 0 {
-			b, err = release.ReadFirmware(paths[0])
-		}
-		c.Post(func() {
-			if a.setup != w || w.generation != token {
-				return
-			}
-			if err != nil {
-				a.installError(err)
-			}
-			if b != nil {
-				w.image = b
-				if a.flow.Peek() == review {
-					w.plan = nil
-					w.reader = false
-					a.flow.Set(connect)
-					return
-				}
-			}
-			if a.flow.Peek() == connect {
-				w.status.Set("")
-				a.reload.Set(a.reload.Peek() + 1)
-			}
-		})
-	}()
 }

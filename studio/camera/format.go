@@ -47,6 +47,14 @@ type row [12]byte
 
 func (r row) id() uint32 { return le.Uint32(r[:]) }
 
+func (r row) tune() film.Tune {
+	return film.Tune{
+		Strength: int(r[4]), Warm: int(int8(r[5])), Tint: int(int8(r[6])), Contrast: int(int8(r[7])),
+		Shadows: signed3(r[10]), Highlights: signed3(r[10] >> 3),
+		Diffusion: override(r[10] >> 6), Halation: override(r[11]),
+	}
+}
+
 type layout struct {
 	revision     uint32
 	active, last uint32 // Stable resource IDs, never positions after reordering.
@@ -80,7 +88,7 @@ func (l layout) encode() []byte {
 
 func decodeLayout(b []byte, file int) (layout, error) {
 	var l layout
-	if len(b) < 36 || len(b) > 24+12*limit || (len(b)-24)%12 != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > 2 || b[23] != 0 {
+	if len(b) < 36 || len(b) > 24+12*limit || (len(b)-24)%12 != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > film.Auto || b[23] != 0 {
 		return l, ErrInvalid
 	}
 	l.revision = le.Uint32(b[4:])
@@ -101,7 +109,7 @@ func decodeLayout(b []byte, file int) (layout, error) {
 	seen := map[uint32]bool{}
 	for p := 24; p < len(b); p += 12 {
 		r := row(b[p : p+12])
-		if r.id() == 0 || seen[r.id()] || r[4] > 100 || int8(r[5]) < -12 || int8(r[5]) > 12 || int8(r[6]) < -12 || int8(r[6]) > 12 || int8(r[7]) < -20 || int8(r[7]) > 20 || r[8] > 3 || r[11] > 3 || r[10]&7 == 4 || r[10]>>3&7 == 4 || len(l.rows) < l.films && r[9]&4 != 0 {
+		if r.id() == 0 || seen[r.id()] || !r.tune().Valid(int(r[8])+1) || len(l.rows) < l.films && r[9]&4 != 0 {
 			return layout{}, ErrInvalid
 		}
 		seen[r.id()] = true
@@ -168,4 +176,19 @@ func (c *catalog) finish() {
 	copy(c.swatches, "PMW1")
 	copy(c.swatches[4:], c.index[8:12])
 	le.PutUint32(c.swatches[8:], checksum(c.swatches[12:]))
+}
+
+type cardFile struct {
+	name string
+	data []byte
+}
+
+// Both the simulator and a fresh installation use the first layout slot.
+// Publish the resources before the index, and the layout last.
+func (c catalog) initialFiles(settings []byte) []cardFile {
+	files := make([]cardFile, 0, len(c.resources)+3)
+	for id, data := range c.resources {
+		files = append(files, cardFile{lutName(id), data})
+	}
+	return append(files, cardFile{"SWATCH.PMI", c.swatches}, cardFile{"INDEX.PMI", c.index}, cardFile{"USER1.DAT", settings})
 }

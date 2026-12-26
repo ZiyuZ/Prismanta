@@ -19,7 +19,7 @@ func TestDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	var last Progress
-	saved, err := p.CommitWithProgress(s, true, func(p Progress) {
+	saved, err := p.Commit(s, true, func(p Progress) {
 		if p.Done != last.Done+1 || p.Total <= 0 || last.Total != 0 && p.Total != last.Total {
 			t.Fatal("invalid write progress", last, p)
 		}
@@ -49,7 +49,7 @@ func TestDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = older.Commit(s, true); !errors.Is(err, ErrDowngrade) {
+	if _, err = older.Commit(s, true, nil); !errors.Is(err, ErrDowngrade) {
 		t.Fatal("allowed a downgrade", err)
 	}
 	p, err = Prepare(detect, image)
@@ -59,7 +59,7 @@ func TestDeployment(t *testing.T) {
 	if err = os.WriteFile(path("UPD.REQ"), []byte("done\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.Commit(s, true); !errors.Is(err, ErrChanged) {
+	if _, err = p.Commit(s, true, nil); !errors.Is(err, ErrChanged) {
 		t.Fatal(err)
 	}
 	p, err = Prepare(detect, image)
@@ -67,7 +67,7 @@ func TestDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Preferences.English = true
-	if _, err = p.Commit(s, true); err != nil {
+	if _, err = p.Commit(s, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	plan, err := Inspect(detect, saved)
@@ -75,8 +75,32 @@ func TestDeployment(t *testing.T) {
 		t.Fatal("update replaced layout", err)
 	}
 	v.Serial++
-	if _, err = p.Commit(s, true); !errors.Is(err, ErrTarget) {
+	if _, err = p.Commit(s, true, nil); !errors.Is(err, ErrTarget) {
 		t.Fatal(err)
+	}
+}
+
+func TestPublishStopsAtFirstFailure(t *testing.T) {
+	dir, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	// A directory at the destination makes the second rename fail.
+	if err := dir.Mkdir("FW.BIN", 0700); err != nil {
+		t.Fatal(err)
+	}
+	var got Progress
+	w := cardWriter{dir: dir, progress: Progress{Total: 3}, report: func(p Progress) { got = p }}
+	err = w.publish(cardFile{"INDEX.PMI", []byte("index")}, cardFile{"FW.BIN", []byte("image")}, cardFile{"UPD.REQ", []byte("request")})
+	if err == nil || got.Done != 1 {
+		t.Fatal("unexpected write result", got, err)
+	}
+	if _, err := dir.Stat("UPD.REQ"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("request published after failure", err)
+	}
+	if tmp, err := filepath.Glob(filepath.Join(dir.Name(), "*.tmp")); err != nil || len(tmp) != 0 {
+		t.Fatal("temporary files after failure", tmp, err)
 	}
 }
 
@@ -149,7 +173,7 @@ func TestInterruptedDeployment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = p.Commit(s, false); !errors.Is(err, ErrMissing) {
+	if _, err = p.Commit(s, false, nil); !errors.Is(err, ErrMissing) {
 		t.Fatal(err)
 	}
 	if _, err = os.Stat(filepath.Join(v.Root, "PRISM", "UPD.REQ")); !errors.Is(err, os.ErrNotExist) {
@@ -165,7 +189,7 @@ func TestNoRequestForDamagedImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(v.Root, "PRISM")
-	_, err = p.CommitWithProgress(shelf, false, func(progress Progress) {
+	_, err = p.Commit(shelf, false, func(progress Progress) {
 		if progress.Done == progress.Total-1 {
 			if err := os.WriteFile(filepath.Join(dir, "FW.BIN"), []byte("damaged"), 0600); err != nil {
 				t.Fatal(err)

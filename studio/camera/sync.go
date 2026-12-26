@@ -2,13 +2,12 @@ package camera
 
 import (
 	"bytes"
-	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
+	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
 )
 
 type Volume struct {
@@ -49,19 +48,7 @@ func (p *Plan) CameraLUTCount() int {
 }
 
 func read(dir *os.Root, name string, max int) ([]byte, error) {
-	f, err := dir.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > max {
-		return nil, ErrInvalid
-	}
-	return data, nil
+	return fileio.ReadAt(dir, name, max, ErrInvalid)
 }
 
 func openLibrary(v Volume) (*os.Root, error) {
@@ -145,12 +132,12 @@ func Inspect(detect Detector, local film.Shelf) (*Plan, error) {
 	return &Plan{Target: v, Camera: incoming, Local: local, detect: detect, before: s, Conflict: local.CameraStamp != incoming.CameraStamp}, nil
 }
 
-func (p *Plan) unchanged(dir *os.Root) error {
+func checkSnapshot(dir *os.Root, index, settings []byte) error {
 	s, err := current(dir)
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(s.index, p.before.index) || !bytes.Equal(s.settings, p.before.settings) {
+	if !bytes.Equal(s.index, index) || !bytes.Equal(s.settings, settings) {
 		return ErrChanged
 	}
 	return nil
@@ -166,35 +153,30 @@ func (p *Plan) Read() (film.Shelf, error) {
 		return film.Shelf{}, err
 	}
 	defer dir.Close()
-	if err := p.unchanged(dir); err != nil {
+	if err := checkSnapshot(dir, p.before.index, p.before.settings); err != nil {
 		return film.Shelf{}, err
 	}
 	return p.Camera, nil
 }
 
-// Publish through an exclusive temporary file in the already opened
-// directory. Never follow an arbitrary drive letter or an existing temp file.
-func replace(dir *os.Root, name string, data []byte) error {
-	tmp := "PM-" + rand.Text() + ".tmp"
-	f, err := dir.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
+type cardWriter struct {
+	dir      *os.Root
+	progress Progress
+	report   func(Progress)
+}
+
+// Stop on the first error. Only published files count towards progress.
+func (w *cardWriter) publish(files ...cardFile) error {
+	for _, file := range files {
+		if err := fileio.Publish(w.dir, file.name, file.data); err != nil {
+			return err
+		}
+		if w.report != nil {
+			w.progress.Done++
+			w.report(w.progress)
+		}
 	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = dir.Rename(tmp, name)
-	}
-	if err != nil {
-		_ = dir.Remove(tmp)
-	}
-	return err
+	return nil
 }
 
 func verifyFile(dir *os.Root, name string, data []byte) error {
@@ -249,7 +231,7 @@ func (p *Plan) Commit() (film.Shelf, error) {
 		return empty, err
 	}
 	defer dir.Close()
-	if err = p.unchanged(dir); err != nil {
+	if err = checkSnapshot(dir, p.before.index, p.before.settings); err != nil {
 		return empty, err
 	}
 	changed := false
@@ -262,39 +244,33 @@ func (p *Plan) Commit() (film.Shelf, error) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, ErrInvalid) {
 			return empty, err
 		}
-		if err = replace(dir, name, data); err != nil {
+		if err = fileio.Publish(dir, name, data); err != nil {
 			return empty, err
 		}
 		changed = true
 	}
 	// A long resource upload can span a camera-side settings change.
 	if changed {
-		if err = p.unchanged(dir); err != nil {
+		if err = checkSnapshot(dir, p.before.index, p.before.settings); err != nil {
 			return empty, err
 		}
 	}
+	// Keep both revisions mountable until the new layout is in place.
+	var files []cardFile
 	if !bytes.Equal(bridge, p.before.index) {
-		if err = replace(dir, "INDEX.PMI", bridge); err != nil {
-			return empty, err
-		}
+		files = append(files, cardFile{"INDEX.PMI", bridge})
 	}
-	if err = replace(dir, fmt.Sprintf("USER%d.DAT", l.revision%2), settings); err != nil {
-		return empty, err
-	}
+	files = append(files, cardFile{fmt.Sprintf("USER%d.DAT", l.revision%2), settings})
 	if !bytes.Equal(bridge, next.index) {
-		if err = replace(dir, "INDEX.PMI", next.index); err != nil {
-			return empty, err
-		}
+		files = append(files, cardFile{"INDEX.PMI", next.index})
 	}
-	if err = replace(dir, "SWATCH.PMI", next.swatches); err != nil {
+	files = append(files, cardFile{"SWATCH.PMI", next.swatches})
+	writer := cardWriter{dir: dir}
+	if err = writer.publish(files...); err != nil {
 		return empty, err
 	}
-	final, err := current(dir)
-	if err != nil {
+	if err = checkSnapshot(dir, next.index, settings); err != nil {
 		return empty, err
-	}
-	if !bytes.Equal(final.index, next.index) || !bytes.Equal(final.settings, settings) {
-		return empty, ErrChanged
 	}
 	if err = p.detect.check(p.Target); err != nil {
 		return empty, err

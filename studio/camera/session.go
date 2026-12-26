@@ -103,12 +103,31 @@ func (s *session) waitStage() {
 	}
 }
 
+type readStats struct{ timeouts, zeros int }
+
+// A timed-out transfer can still carry valid bytes. Keep those bytes and
+// count the timeout separately from a successful zero-length transfer.
+func (r *readStats) receive(t transport, dst []byte, ms int) (int, error) {
+	n, err := t.receive(dst, ms)
+	if errors.Is(err, ErrTimeout) {
+		r.timeouts++
+		return n, nil
+	}
+	if err == nil && n == 0 {
+		r.zeros++
+	}
+	return n, err
+}
+
+func (r readStats) incomplete() error {
+	if r.timeouts != 0 {
+		return ErrTimeout
+	}
+	return io.ErrUnexpectedEOF
+}
+
 func (s *session) exchange(frame []byte) (response []byte, err error) {
-	if s.readTrial {
-		if s.count >= readTrialSize || (frame[3] != 0x5c && frame[3] != 0x9b) {
-			return nil, ErrActivation
-		}
-	} else if s.count >= commandLimit {
+	if s.count >= commandLimit || (s.readTrial && frame[3] != 0x5c && frame[3] != 0x9b) {
 		return nil, ErrActivation
 	}
 	packet := s.packetSize()
@@ -145,39 +164,23 @@ func (s *session) exchange(frame []byte) (response []byte, err error) {
 		hdrSize = 1
 	}
 	n := 0
-	headerTimeouts, headerZeros := 0, 0
+	var header, body readStats
 	for until := time.Now().Add(6 * time.Second); n == 0 && time.Now().Before(until); {
 		if err = s.setup(1); err != nil {
 			return nil, err
 		}
-		got, e := s.receive(rx[:hdrSize], 800)
-		if got > 0 {
-			n = copy(buf, rx[:got])
-			if e != nil && !errors.Is(e, ErrTimeout) {
-				return nil, e
-			}
-			break
+		n, err = header.receive(s.transport, rx[:hdrSize], 800)
+		if err != nil {
+			return nil, err
 		}
-		if errors.Is(e, ErrTimeout) {
-			headerTimeouts++
-			continue
-		}
-		if e != nil {
-			return nil, e
-		}
-		headerZeros++
 	}
 	if n == 0 {
-		cause := io.ErrUnexpectedEOF
-		if headerTimeouts > 0 {
-			cause = ErrTimeout
-		}
-		return nil, fmt.Errorf("0/1 bytes (timeouts=%d, zero_reads=%d): %w", headerTimeouts, headerZeros, cause)
+		return nil, fmt.Errorf("0/1 bytes (timeouts=%d, zero_reads=%d): %w", header.timeouts, header.zeros, header.incomplete())
 	}
+	copy(buf, rx[:n])
 	cls := buf[0]
 	headerBytes := n
 	end := 1 + replySize(cls)
-	bodyTimeouts, bodyZeros := 0, 0
 	if n < end {
 		phase = "response body"
 		// The G100D protocol sends a separate 1-byte class packet and waits for a
@@ -195,33 +198,24 @@ func (s *session) exchange(frame []byte) (response []byte, err error) {
 			if !s.exactRead {
 				size = (size + packet - 1) / packet * packet
 			}
-			got, e := s.receive(rx[:size], 3000)
+			got, e := body.receive(s.transport, rx[:size], 3000)
 			if got > 0 {
 				n += copy(buf[n:], rx[:got])
 				empty = 0
-			}
-			if errors.Is(e, ErrTimeout) {
-				bodyTimeouts++
-				if got == 0 {
-					empty++
-				}
-				continue
+			} else {
+				empty++
 			}
 			if e != nil {
-				return nil, fmt.Errorf("class=%02x %d/%d bytes (header=%d, timeouts=%d, zero_reads=%d): %w", cls, n-1, end-1, headerBytes, bodyTimeouts, bodyZeros, e)
-			}
-			if got == 0 {
-				bodyZeros++
-				empty++
+				err = e
+				break
 			}
 		}
 	}
-	if n < end {
-		cause := io.ErrUnexpectedEOF
-		if bodyTimeouts > 0 {
-			cause = ErrTimeout
-		}
-		return nil, fmt.Errorf("class=%02x %d/%d bytes (header=%d, timeouts=%d, zero_reads=%d): %w", cls, n-1, end-1, headerBytes, bodyTimeouts, bodyZeros, cause)
+	if err == nil && n < end {
+		err = body.incomplete()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("class=%02x %d/%d bytes (header=%d, timeouts=%d, zero_reads=%d): %w", cls, n-1, end-1, headerBytes, body.timeouts, body.zeros, err)
 	}
 	if s.trace != nil {
 		s.trace(commandTrace{
@@ -232,8 +226,8 @@ func (s *session) exchange(frame []byte) (response []byte, err error) {
 			BodyBytes:   n - 1,
 			Expected:    end - 1,
 			Controls:    s.controls,
-			Timeouts:    headerTimeouts + bodyTimeouts,
-			ZeroReads:   headerZeros + bodyZeros,
+			Timeouts:    header.timeouts + body.timeouts,
+			ZeroReads:   header.zeros + body.zeros,
 			Elapsed:     time.Since(started),
 		})
 	}
@@ -325,23 +319,32 @@ type Activation struct {
 	Progress Progress
 }
 
-func runSession(device transport, expected Progress, inspect bool, pause func(time.Duration), report func(Progress)) (Activation, error) {
-	s := session{transport: device, stageDelay: stageDelay, pause: pause}
+// Both diagnostics and activation start with the same four reads in the same order.
+func (s *session) preflight(afterRead func()) ([]byte, []byte, error) {
 	stage, err := s.block(stageBase)
 	if err != nil {
-		return Activation{}, err
+		return nil, nil, err
 	}
-	pause(writeDelay)
+	afterRead()
 	mount, err := s.block(mountBase)
 	if err != nil {
-		return Activation{}, err
+		return nil, nil, err
 	}
-	pause(writeDelay)
+	afterRead()
 	for _, anchor := range []uint32{0x04b181e2, 0x04b60000} {
 		if err = s.checkAnchor(anchor); err != nil {
-			return Activation{}, err
+			return nil, nil, err
 		}
-		pause(writeDelay)
+		afterRead()
+	}
+	return stage, mount, nil
+}
+
+func runSession(device transport, expected Progress, inspect bool, pause func(time.Duration), report func(Progress)) (Activation, error) {
+	s := session{transport: device, stageDelay: stageDelay, pause: pause}
+	stage, mount, err := s.preflight(func() { pause(writeDelay) })
+	if err != nil {
+		return Activation{}, err
 	}
 	todo, installed, err := remaining(stage, mount)
 	if err != nil {

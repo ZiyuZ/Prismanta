@@ -18,7 +18,7 @@ if ($Mode -eq 'run' -and ($StudioArgs -cmatch '^(-h|--help|-V|--version)$')) {
 }
 $exe = Join-Path $out 'prismanta-studio.exe'
 if (!$Package) {
-    foreach ($name in 'G100DLDR.BIN','G100DLDR.BIN.version','prismanta_sim.dll') {
+    foreach ($name in 'G100DLDR.BIN','prismanta_sim.dll') {
         $src = Join-Path $root "debug/$name"
         $dst = Join-Path $out $name
         if ((Test-Path -LiteralPath $src) -and (!(Test-Path -LiteralPath $dst) -or (Get-Item -LiteralPath $src).LastWriteTimeUtc -gt (Get-Item -LiteralPath $dst).LastWriteTimeUtc)) {

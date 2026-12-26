@@ -73,16 +73,41 @@ func Detect() (Volume, error) {
 		if found.Root != "" {
 			return Volume{}, ErrMultiple
 		}
-		found.Drive = drive
-		found.Root = root
-		var flags uint32
-		if err := windows.GetVolumeInformation(&guid[0], nil, 0, &found.Serial, nil, &flags, nil, 0); err != nil {
+		found, err = volumeInfo(drive, root, &guid[0])
+		if err != nil {
 			return Volume{}, err
 		}
-		found.ReadOnly = flags&windows.FILE_READ_ONLY_VOLUME != 0
 	}
 	if found.Root == "" {
 		return Volume{}, ErrMissing
 	}
 	return found, nil
+}
+
+func volumeInfo(drive, root string, guid *uint16) (Volume, error) {
+	v := Volume{Drive: drive, Root: root}
+	var flags uint32
+	err := windows.GetVolumeInformation(guid, nil, 0, &v.Serial, nil, &flags, nil, 0)
+	v.ReadOnly = flags&windows.FILE_READ_ONLY_VOLUME != 0
+	return v, err
+}
+
+func Reader(path string) Detector {
+	return func() (Volume, error) {
+		drive := strings.ToUpper(strings.TrimPrefix(path, `\\?\`))
+		if len(drive) != 3 || drive[0] < 'A' || drive[0] > 'Z' || drive[1:] != ":\\" {
+			return Volume{}, ErrTarget
+		}
+		p, _ := windows.UTF16PtrFromString(drive)
+		var guid [64]uint16
+		if windows.GetVolumeNameForVolumeMountPoint(p, &guid[0], uint32(len(guid))) != nil ||
+			windows.GetDriveType(&guid[0]) != windows.DRIVE_REMOVABLE {
+			return Volume{}, ErrTarget
+		}
+		root := windows.UTF16ToString(guid[:])
+		if isCamera(root) {
+			return Volume{}, ErrTarget
+		}
+		return volumeInfo(path, root, &guid[0])
+	}
 }

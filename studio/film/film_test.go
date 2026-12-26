@@ -2,7 +2,6 @@ package film
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"image"
 	"image/color"
@@ -36,20 +35,20 @@ func TestDefaultMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	var all, featured [8]int
-	used := map[[32]byte]string{}
+	used := map[string]string{}
 	for _, f := range films {
 		all[f.Category]++
 		if f.Featured {
 			featured[f.Category]++
 		}
 		for _, r := range f.Versions {
-			used[sha256.Sum256(r.table)] = f.Name
+			used[string(r.table)] = f.Name
 		}
 	}
 	if all != [8]int{0, 28, 18, 9, 22, 13, 0, 8} || featured != [8]int{0, 12, 7, 6, 10, 6, 0, 5} || films[0].Category != 1 {
 		t.Fatalf("film groups: all %v, featured %v, Classic Neg %d", all, featured, films[0].Category)
 	}
-	list, err := lutDefaults()
+	list, err := defaultLooks()
 	if err != nil {
 		t.Fatal(err)
 	}

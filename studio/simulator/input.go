@@ -1,14 +1,18 @@
 package simulator
 
 import (
+	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"os"
 	"regexp"
 	"runtime"
 	"unsafe"
+
+	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
 )
 
+var errCardSize = errors.New("invalid virtual card size")
 var leaf = regexp.MustCompile(`^(USER[01]\.DAT|INDEX\.PMI|SWATCH\.PMI|[0-9A-F]{8}\.LUT)$`)
 
 // Mount a private in-memory snapshot. Simulator writes never reach a real card.
@@ -19,17 +23,18 @@ func (e *Engine) Open(path string) error {
 	}
 	if !st.IsDir() {
 		const maxPack = 4 << 20
+		errSize := errors.New("invalid NLUT size")
 		f, err := os.Open(path)
 		if err != nil {
 			return err
 		}
 		defer f.Close()
-		b, err := io.ReadAll(io.LimitReader(f, maxPack+1))
+		b, err := fileio.ReadLimit(f, maxPack, errSize)
 		if err != nil {
 			return err
 		}
-		if len(b) < 8 || len(b) > maxPack {
-			return fmt.Errorf("invalid NLUT size")
+		if len(b) < 8 {
+			return errSize
 		}
 		n := e.call("init_pack", uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
 		runtime.KeepAlive(b)
@@ -48,12 +53,7 @@ func (e *Engine) Open(path string) error {
 		dir = sub
 		defer dir.Close()
 	}
-	names, err := dir.Open(".")
-	if err != nil {
-		return err
-	}
-	defer names.Close()
-	entries, err := names.ReadDir(-1)
+	entries, err := fs.ReadDir(dir.FS(), ".")
 	if err != nil {
 		return err
 	}
@@ -64,19 +64,11 @@ func (e *Engine) Open(path string) error {
 		if !leaf.MatchString(key) || !entry.Type().IsRegular() {
 			continue
 		}
-		f, err := dir.Open(key)
-		if err != nil {
-			return err
-		}
-		b, err := io.ReadAll(io.LimitReader(f, 128*1024+1))
-		f.Close()
+		b, err := fileio.ReadAt(dir, key, min(128<<10, budget), errCardSize)
 		if err != nil {
 			return err
 		}
 		budget -= len(b)
-		if len(b) > 128*1024 || budget < 0 {
-			return fmt.Errorf("invalid virtual card size")
-		}
 		card[key] = b
 	}
 	return e.Mount(card, -1, 0)

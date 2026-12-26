@@ -8,20 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/ZiyuZ/Prismanta/studio/film"
+	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
 )
 
 const repo = "ZiyuZ/Prismanta"
 const app = "prismanta-studio.exe"
-
-var files = []string{"prismanta-sim.exe", "prismanta_sim.dll", app, File, File + ".version", "NOVA-LICENSE.txt", "Barlow-OFL.txt", "NotoSansSC-OFL.txt", "README.md", "README.zh-CN.md", "manifest.json"}
 
 type Asset struct {
 	Name, State, Digest string
@@ -57,10 +54,7 @@ func (u *Updates) consider(item Listing, fw string) {
 	if !Newer(v, installed) || !Newer(v, dest.Version) || strings.Contains(v, "-") && !strings.Contains(Studio, "-") {
 		return
 	}
-	name := "Prismanta-G100D-" + v + ".zip"
-	if isApp {
-		name = "Prismanta-Studio-" + v + "-windows-x64.zip"
-	}
+	name := archiveName(v, isApp)
 	for _, a := range item.Assets {
 		digest, ok := strings.CutPrefix(a.Digest, "sha256:")
 		b, err := hex.DecodeString(digest)
@@ -90,11 +84,7 @@ func get(url string, limit int64, timeout time.Duration) ([]byte, error) {
 	if resp.StatusCode != 200 {
 		return nil, errors.New(resp.Status)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if int64(len(data)) > limit {
-		return nil, invalid
-	}
-	return data, err
+	return fileio.ReadLimit(resp.Body, limit, invalid)
 }
 func Check(fw string) (Updates, error) {
 	var u Updates
@@ -133,7 +123,7 @@ func (u Update) Install(exe string) error {
 	}
 	dir := filepath.Dir(exe)
 	if strings.HasPrefix(u.tag, "firmware-") {
-		return film.WriteFile(filepath.Join(dir, Cache, File), data[File])
+		return fileio.WriteFile(filepath.Join(dir, Cache, File), data[File])
 	}
 	return restart(exe, data)
 }
@@ -146,7 +136,7 @@ func (u Update) unpack(b []byte) (map[string][]byte, error) {
 	fw := strings.HasPrefix(u.tag, "firmware-")
 	budget := int64(384 << 20)
 	if fw {
-		allowed = files[3:]
+		allowed = firmwareFiles
 		budget = 4 << 20
 	}
 	if len(z.File) != len(allowed) {
@@ -161,20 +151,23 @@ func (u Update) unpack(b []byte) (map[string][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		body, err := io.ReadAll(io.LimitReader(r, budget+1))
+		body, err := fileio.ReadLimit(r, budget, invalid)
 		r.Close()
-		if err != nil || len(body) == 0 || int64(len(body)) > budget {
+		if err != nil || len(body) == 0 {
 			return nil, invalid
 		}
 		data[f.Name] = body
 		budget -= int64(len(body))
 	}
-	var m struct{ Tag, Camera, Stock, Layout, Firmware string }
 	v := Firmware(data[File])
-	if json.Unmarshal(data["manifest.json"], &m) != nil || m.Tag != u.tag || m.Camera != "DC-G100D" || m.Stock != "1.5/MC3231" || m.Layout != "PMS2" || v == "" || m.Firmware != v || fw && v != u.Version {
+	if v == "" || fw && v != u.Version {
 		return nil, invalid
 	}
-	if !strings.EqualFold(strings.TrimSpace(string(data[File+".version"])), fmt.Sprintf("%s %x", v, sha256.Sum256(data[File]))) {
+	var m manifest
+	if json.Unmarshal(data["manifest.json"], &m) != nil || m != packageManifest(u.tag, v) {
+		return nil, invalid
+	}
+	if !strings.EqualFold(strings.TrimSpace(string(data[File+".version"])), firmwareStamp(v, data[File])) {
 		return nil, invalid
 	}
 	return data, nil

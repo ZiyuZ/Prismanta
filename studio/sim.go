@@ -4,8 +4,6 @@ import (
 	_ "embed"
 	"fmt"
 	"image"
-	"image/png"
-	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -122,7 +120,7 @@ func (a *studio) checkSim() error {
 	tt := ui.NewTester(func() { a.simView(v, lang(a.english.Peek())) }, 1190, 680)
 	tt.Advance(time.Second)
 	if a.options.capture {
-		return savePNG(filepath.Join(a.folder, "screenshots", "simulator.png"), tt.Image())
+		return simulator.SavePNG(filepath.Join(a.folder, "screenshots", "simulator.png"), tt.Image())
 	}
 	return nil
 }
@@ -248,7 +246,7 @@ func (a *studio) simView(v *simWindow, l lang) {
 			ui.Button(t("启动提示", "Startup notice")).OnClick(func() { v.paint(false, true) })
 			ui.Button(t("保存截图", "Save screenshot")).OnClick(func() {
 				path := filepath.Join(a.folder, "screenshots", fmt.Sprintf("camera-%d.png", time.Now().UnixMilli()))
-				if err := savePNG(path, v.image); err != nil {
+				if err := simulator.SavePNG(path, v.image); err != nil {
 					ui.Current().Toast(err.Error())
 				} else {
 					ui.Current().Toast(path)
@@ -258,19 +256,4 @@ func (a *studio) simView(v *simWindow, l lang) {
 			ui.Text(t("前拨轮 Q / E  ·  后拨轮 A / S", "Front Q / E  ·  Rear A / S")).Style(muted, s.FontSize(12))
 		})
 	})
-}
-func savePNG(path string, img image.Image) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	err = png.Encode(f, img)
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	return closeErr
 }

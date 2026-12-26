@@ -31,7 +31,7 @@ Read this file before modifying any code in Prismanta.
 ## 4. Verification Before Reporting Done
 
 - For `firmware/core/` changes: compile simulator DLL (`sim-zig-cc` or host CC) and run host tests with ASan/UBSan enabled; when ARM GCC is available, also verify `g100d-arm-gcc` builds cleanly within memory limits.
-- For Studio changes run `just check` and `just studio-go build`. Use `just snap` for UI changes.
+- For Studio changes run `just check` and `just build`. Use `just snap` for UI changes.
 - Never claim hardware/camera execution succeeded unless actually tested on physical hardware by the user.
 
 ## 5. Others

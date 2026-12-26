@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
-	"slices"
+	"sync"
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
 )
@@ -19,7 +19,31 @@ func stamp(v Volume, idx, settings []byte) string {
 	return fmt.Sprintf("%08x-%x", v.Serial, h.Sum(nil))
 }
 
-func applyPhoto(r *row, p film.Tune) {
+// Previews only need the name lookup. Build the reverse index on the
+// first actual card read, once the resource IDs are needed.
+var stocksByName = sync.OnceValues(func() (map[string]film.Film, error) {
+	films, err := film.Library()
+	idx := make(map[string]film.Film, len(films))
+	for _, f := range films {
+		idx[f.Name] = f
+	}
+	return idx, err
+})
+
+var stocksByID = sync.OnceValues(func() (map[uint32]film.Film, error) {
+	films, err := stocksByName()
+	idx := make(map[uint32]film.Film, len(films))
+	for _, f := range films {
+		idx[resourceID(f.Versions[0].Pack(), true)] = f
+	}
+	return idx, err
+})
+
+func (r *row) applyPhoto(p film.Tune, grain int) {
+	r[4] = byte(p.Strength)
+	if grain > 0 {
+		r[8] = byte(grain - 1)
+	}
 	r[10] = r[10]&0xc0 | byte(p.Shadows)&7 | (byte(p.Highlights)&7)<<3
 	if p.Diffusion > 0 {
 		r[10] = r[10]&63 | byte(p.Diffusion-1)<<6
@@ -37,16 +61,12 @@ func override(n byte) int {
 func build(s film.Shelf, old layout) (catalog, layout, error) {
 	c := catalog{make([]byte, 12), make([]byte, 12), map[uint32][]byte{}}
 	l := layout{revision: old.revision + 1, prefs: s.Preferences, accent: old.accent, active: old.active, last: old.last}
-	if l.revision == 0 || !slices.Contains(film.Keys, l.prefs.Key) || l.prefs.UpdateMode < 0 || l.prefs.UpdateMode > 2 {
+	if l.revision == 0 || !l.prefs.Valid() {
 		return c, l, ErrInvalid
 	}
-	library, err := film.Library()
+	stocks, err := stocksByName()
 	if err != nil {
 		return c, l, err
-	}
-	stocks := map[string]film.Film{}
-	for _, f := range library {
-		stocks[f.Name] = f
 	}
 	previous := map[uint32]row{}
 	for _, r := range old.rows {
@@ -76,13 +96,10 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 			r[8] = f.Grain
 		}
 		le.PutUint32(r[:], id)
-		if e.Grain > 0 {
-			r[8] = byte(e.Grain - 1)
-		}
 		p := e.Tune
-		r[4], r[5], r[6], r[7] = byte(p.Strength), byte(p.Warm), byte(p.Tint), byte(p.Contrast)
+		r.applyPhoto(p, e.Grain)
+		r[5], r[6], r[7] = byte(p.Warm), byte(p.Tint), byte(p.Contrast)
 		r[9] = byte(e.Version<<3) | flag(e.Version != 0 || p != f.Default || r[8] != f.Grain || r[10]&0xc0 != 0 || r[11] != 0)<<1
-		applyPhoto(&r, p)
 		l.rows = append(l.rows, r)
 	}
 	l.films = len(l.rows)
@@ -90,6 +107,9 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 		return c, l, ErrInvalid
 	}
 	for _, v := range s.LUTs {
+		if !v.Tune().Valid(v.Grain) {
+			return c, l, ErrInvalid
+		}
 		rec, group := v.CameraRecord()
 		id, err := c.add(rec, group, 0, 0)
 		if err != nil {
@@ -98,8 +118,9 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 		r := previous[id]
 		// A change of input changes the NLUT ID, but keeps the selection.
 		if r.id() == 0 {
-			v.VLog = !v.VLog
-			other, _ := v.CameraRecord()
+			otherInput := v
+			otherInput.VLog = !v.VLog
+			other, _ := otherInput.CameraRecord()
 			before := resourceID(other.Pack(), false)
 			r = previous[before]
 			if l.active == before {
@@ -110,14 +131,7 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 			}
 		}
 		le.PutUint32(r[:], id)
-		if !v.ValidPhoto() || v.Grain < 0 || v.Grain > 4 {
-			return c, l, ErrInvalid
-		}
-		if v.Grain > 0 {
-			r[8] = byte(v.Grain - 1)
-		}
-		applyPhoto(&r, v.Tune())
-		r[4] = byte(v.Strength)
+		r.applyPhoto(v.Tune(), v.Grain)
 		r[9] = r[9]&2 | flag(!v.Quick)<<2 | flag(v.Strength != 100 || r[8] != 0 || r[10] != 0 || r[11] != 0)<<1
 		l.rows = append(l.rows, r)
 	}
@@ -131,20 +145,20 @@ func signed3(b byte) int { return (int(b&7) ^ 4) - 4 }
 // available, unselected films and LUTs in the editor.
 func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]byte, error)) (film.Shelf, error) {
 	s := film.Shelf{Preferences: l.prefs}
-	films, err := film.Library()
+	stocks, err := stocksByID()
 	if err != nil {
 		return s, err
 	}
-	stocks := map[uint32]film.Film{}
-	for _, f := range films {
-		stocks[resourceID(f.Versions[0].Pack(), true)] = f
+	type lutInput struct {
+		pos int
+		log bool
 	}
-	known := map[uint32]int{}
+	known := map[uint32]lutInput{}
 	for i, v := range local.LUTs {
 		for _, log := range []bool{false, true} {
 			v.VLog = log
 			r, _ := v.CameraRecord()
-			known[resourceID(r.Pack(), false)] = i
+			known[resourceID(r.Pack(), false)] = lutInput{i, log}
 		}
 	}
 	meta := map[uint32]indexRow{}
@@ -154,22 +168,19 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 	used := map[int]bool{}
 	listed := map[uint32]bool{}
 	selected := map[string]bool{}
-	add := func(id uint32, quick bool, strength, grain int, photo row) error {
+	add := func(id uint32, photo row) error {
 		if listed[id] {
 			return ErrInvalid
 		}
 		listed[id] = true
 		var v film.LUT
-		if i, ok := known[id]; ok {
-			if used[i] {
+		if input, ok := known[id]; ok {
+			if used[input.pos] {
 				return ErrInvalid
 			}
-			used[i] = true
-			v = local.LUTs[i]
-			rec, _ := v.CameraRecord()
-			if resourceID(rec.Pack(), false) != id {
-				v.VLog = !v.VLog
-			}
+			used[input.pos] = true
+			v = local.LUTs[input.pos]
+			v.VLog = input.log
 		} else {
 			data, err := read(id)
 			if err != nil {
@@ -188,11 +199,12 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 				}
 			}
 		}
-		v.Quick, v.Strength = quick, strength
-		v.Shadows, v.Highlights = signed3(photo[10]), signed3(photo[10]>>3)
-		v.Diffusion, v.Halation = override(photo[10]>>6), override(photo[11])
-		if v.Grain != 0 || grain != 0 {
-			v.Grain = grain + 1
+		p := photo.tune()
+		v.Quick, v.Strength = photo[9]&4 == 0, p.Strength
+		v.Shadows, v.Highlights = p.Shadows, p.Highlights
+		v.Diffusion, v.Halation = p.Diffusion, p.Halation
+		if v.Grain != 0 || photo[8] != 0 {
+			v.Grain = int(photo[8]) + 1
 		}
 		s.LUTs = append(s.LUTs, v)
 		return nil
@@ -203,7 +215,7 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 			return s, ErrInvalid
 		}
 		if i >= l.films {
-			if err := add(r.id(), r[9]&4 == 0, int(r[4]), int(r[8]), r); err != nil {
+			if err := add(r.id(), r); err != nil {
 				return s, err
 			}
 			continue
@@ -218,7 +230,7 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 			e.Grain = int(r[8]) + 1
 		}
 		e.Version = int(r[9] >> 3)
-		e.Tune = film.Tune{Diffusion: override(r[10] >> 6), Halation: override(r[11]), Strength: int(r[4]), Warm: int(int8(r[5])), Tint: int(int8(r[6])), Contrast: int(int8(r[7])), Shadows: signed3(r[10]), Highlights: signed3(r[10] >> 3)}
+		e.Tune = r.tune()
 		if !f.Valid(e) {
 			return s, ErrInvalid
 		}
@@ -229,10 +241,10 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 		if m[4] == 0 && !listed[m.id()] {
 			// An interrupted input change can leave both IDs in the
 			// transition index. Prefer the one in the current layout.
-			if i, ok := known[m.id()]; ok && used[i] {
+			if input, ok := known[m.id()]; ok && used[input.pos] {
 				continue
 			}
-			if err := add(m.id(), false, 100, 0, row{}); err != nil {
+			if err := add(m.id(), row{4: 100, 9: 4}); err != nil {
 				return s, err
 			}
 		}

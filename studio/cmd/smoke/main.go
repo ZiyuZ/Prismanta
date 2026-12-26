@@ -3,9 +3,7 @@ package main
 
 import (
 	"flag"
-	"image/png"
 	"log"
-	"os"
 	"path/filepath"
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
@@ -31,13 +29,11 @@ func main() {
 	}
 	defer e.Close()
 	if *pack != "" {
-		err = e.Open(*pack)
-	} else {
-		fs, err := film.Library()
-		if err != nil {
+		if err := e.Open(*pack); err != nil {
 			log.Fatal(err)
 		}
-		shelf, err := film.Load("", fs, false)
+	} else {
+		shelf, err := film.Defaults(false)
 		if err != nil {
 			log.Fatal(err)
 		}
@@ -45,15 +41,9 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		if err = e.Mount(card, -1, 0); err != nil {
+		if err := e.Mount(card, -1, 0); err != nil {
 			log.Fatal(err)
 		}
-	}
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err = os.MkdirAll(*out, 0700); err != nil {
-		log.Fatal(err)
 	}
 	e.Language(0)
 	for i, name := range []string{"01_home_zh.png", "02_enter_zh.png", "03_enter_en.png"} {
@@ -64,15 +54,7 @@ func main() {
 			e.Language(1)
 		}
 		image, _ := e.Frame(0, 0, false)
-		f, err := os.Create(filepath.Join(*out, name))
-		if err != nil {
-			log.Fatal(err)
-		}
-		err = png.Encode(f, image)
-		if closeErr := f.Close(); closeErr != nil {
-			log.Fatal(closeErr)
-		}
-		if err != nil {
+		if err := simulator.SavePNG(filepath.Join(*out, name), image); err != nil {
 			log.Fatal(err)
 		}
 	}

@@ -63,17 +63,20 @@ func (f *slot) entry() film.Entry {
 	}
 }
 
-func (f *slot) reset() {
-	f.grain.Set(0)
-	f.diffusion.Set(0)
-	f.halation.Set(0)
-	f.version.Set(f.scans[0])
-	f.strength.Set(float64(f.Default.Strength))
-	f.warm.Set(float64(f.Default.Warm))
-	f.tint.Set(float64(f.Default.Tint))
-	f.contrast.Set(0)
-	f.shadows.Set(0)
-	f.highlights.Set(0)
+func (f *slot) reset() { f.apply(f.Initial()) }
+
+// Selection in the library is independent of the film's tuning.
+func (f *slot) apply(e film.Entry) {
+	f.version.Set(f.scans[e.Version])
+	f.grain.Set(e.Grain)
+	f.diffusion.Set(e.Tune.Diffusion)
+	f.halation.Set(e.Tune.Halation)
+	f.strength.Set(float64(e.Tune.Strength))
+	f.contrast.Set(float64(e.Tune.Contrast))
+	f.warm.Set(float64(e.Tune.Warm))
+	f.tint.Set(float64(e.Tune.Tint))
+	f.shadows.Set(float64(e.Tune.Shadows))
+	f.highlights.Set(float64(e.Tune.Highlights))
 }
 
 type studio struct {

@@ -11,7 +11,13 @@ import (
 )
 
 func main() {
-	args := os.Args[1:]
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
 	if len(args) == 0 {
 		os.Exit(2)
 	}
@@ -20,10 +26,11 @@ func main() {
 	case "usb-read-test":
 		fs := flag.NewFlagSet("usb-read-test", flag.ExitOnError)
 		settle := fs.Int("settle", 0, "seconds to wait before opening WinUSB")
-		delayMs := fs.Int("delay", 75, "milliseconds between reads")
-		stageMs := fs.Int("stage-delay", 30, "milliseconds before header/body setup(1)")
-		pacePreflight := fs.Bool("pace-all", true, "also apply delay between initial 4 preflight reads")
-		exactRead := fs.Bool("exact", false, "request exact header/body byte lengths instead of max-packet multiples")
+		opts := camera.DefaultReadTrialOptions()
+		delayMs := fs.Int("delay", int(opts.Delay.Milliseconds()), "milliseconds between reads")
+		stageMs := fs.Int("stage-delay", int(opts.StageDelay.Milliseconds()), "milliseconds before header/body setup(1)")
+		fs.BoolVar(&opts.PacePreflight, "pace-all", opts.PacePreflight, "also apply delay between initial 4 preflight reads")
+		fs.BoolVar(&opts.ExactRead, "exact", opts.ExactRead, "request exact header/body byte lengths instead of max-packet multiples")
 		trace := fs.Bool("trace", true, "print per-command USB read trace")
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || *settle < 0 || *delayMs < 0 || *stageMs < 0 {
 			os.Exit(2)
@@ -35,40 +42,30 @@ func main() {
 			time.Sleep(time.Duration(step) * time.Second)
 			rem -= step
 		}
-		opts := camera.ReadTrialOptions{
-			Delay:         time.Duration(*delayMs) * time.Millisecond,
-			StageDelay:    time.Duration(*stageMs) * time.Millisecond,
-			PacePreflight: *pacePreflight,
-			ExactRead:     *exactRead,
-		}
+		opts.Delay = time.Duration(*delayMs) * time.Millisecond
+		opts.StageDelay = time.Duration(*stageMs) * time.Millisecond
 		if *trace {
 			opts.Log = func(line string) { fmt.Println(" ", line) }
 		}
-		result, err := device.MeasureReadsWithOptions(opts)
+		result, err := device.MeasureReads(opts)
 		if result.Target > 0 {
 			fmt.Printf("Verified %d/%d reads, %d USB control requests (ep_out=0x%02x ep_in=0x%02x mps=%d).\n",
 				result.Completed, result.Target, result.Controls, result.EndpointOut, result.EndpointIn, result.PacketSize)
 		}
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			return err
 		}
 		fmt.Println("Target reached. This does not establish the write limit.")
-	case "ram-status", "activate":
+	case "ram-status", "ram-activate":
 		if len(args) != 1 {
 			os.Exit(2)
 		}
 		if args[0] == "ram-status" {
-			if err := printStatus(device); err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-			return
+			return printStatus(device)
 		}
 		result, err := device.Activate(camera.Progress{}, nil)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			return err
 		}
 		fmt.Println(result.State)
 	case "usb-watch", "ram-watch":
@@ -97,13 +94,14 @@ func main() {
 				}
 			}
 			if len(args) == 2 {
-				return
+				return nil
 			}
 			time.Sleep(500 * time.Millisecond)
 		}
 	default:
 		os.Exit(2)
 	}
+	return nil
 }
 func printStatus(device *camera.USB) error {
 	result, err := device.Status()

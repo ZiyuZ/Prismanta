@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
+	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -71,7 +72,7 @@ func (a *studio) exportLUTs(l lang) {
 			if path == "" {
 				return
 			}
-			err = film.WriteFile(path, film.QuickPack(list))
+			err = fileio.WriteFile(path, film.QuickPack(list))
 		}
 		c.Post(func() {
 			if err != nil {

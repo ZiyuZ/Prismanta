@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
+	"github.com/ZiyuZ/Prismanta/studio/simulator"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,7 +27,7 @@ func TestTemporaryTitleBar(t *testing.T) {
 			t.Fatalf("temporary title bar: badge %v, installer %v, close %v", badge, install, closeButton)
 		}
 		if dir := os.Getenv("PRISMANTA_SNAP_DIR"); dir != "" {
-			if err := savePNG(filepath.Join(dir, l.t("temporary-zh.png", "temporary-en.png")), tt.Image()); err != nil {
+			if err := simulator.SavePNG(filepath.Join(dir, l.t("temporary-zh.png", "temporary-en.png")), tt.Image()); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -47,21 +47,13 @@ func TestStudio(t *testing.T) {
 		if dir == "" {
 			return
 		}
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			t.Fatal(err)
-		}
 		// Drain background preview completions on the tester's UI thread.
 		for range 25 {
 			time.Sleep(10 * time.Millisecond)
 			tt.Frame()
 		}
 		tt.Advance(time.Second)
-		f, err := os.Create(filepath.Join(dir, file+".png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		if err := png.Encode(f, tt.Image()); err != nil {
+		if err := simulator.SavePNG(filepath.Join(dir, file+".png"), tt.Image()); err != nil {
 			t.Fatal(err)
 		}
 	}

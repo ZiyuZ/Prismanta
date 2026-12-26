@@ -31,11 +31,7 @@ func TestDescriptor(t *testing.T) {
 
 func setup(t *testing.T) (Volume, film.Shelf, layout) {
 	t.Helper()
-	films, err := film.Library()
-	if err != nil {
-		t.Fatal(err)
-	}
-	shelf, err := film.Load("", films, false)
+	shelf, err := film.Defaults(false)
 	if err != nil {
 		t.Fatal(err)
 	}

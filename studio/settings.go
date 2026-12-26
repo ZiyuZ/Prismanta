@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
+	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,7 +30,7 @@ func (a *studio) storeSettings() {
 		return
 	}
 	b, _ := json.Marshal(a.settings)
-	if err := film.WriteFile(a.path+".ui", b); err != nil {
+	if err := fileio.WriteFile(a.path+".ui", b); err != nil {
 		a.notice(lang(a.english.Peek()).t("保存偏好失败", "Could not save preferences"), err.Error())
 	}
 }
@@ -67,12 +68,7 @@ func (a *studio) enterStudio() {
 func (a *studio) resetShelf() {
 	t := lang(a.english.Peek()).t
 	a.ask(t("恢复默认资源与偏好？", "Restore library and preferences?"), t("恢复精选组合和初始顺序。自定义 LUT 将保留，机身设置在同步后生效。", "Restore the featured selection and original order. Imported LUTs are kept. Sync to apply to your camera."), a.cancel(), action{t("恢复默认", "Restore defaults"), func() {
-		fs, err := film.Library()
-		if err != nil {
-			a.notice("Prismanta", err.Error())
-			return
-		}
-		s, err := film.Load("", fs, a.english.Peek())
+		s, err := film.Defaults(a.english.Peek())
 		if err != nil {
 			a.notice("Prismanta", err.Error())
 			return

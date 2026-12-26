@@ -86,37 +86,28 @@ func (d *USB) Status() (Activation, error) {
 }
 
 // MeasureReads is only called by the explicit usb-read-test CLI command.
-func (d *USB) MeasureReads() (result ReadTrial, err error) {
-	return d.MeasureReadsWithOptions(ReadTrialOptions{
-		Delay:         writeDelay,
-		StageDelay:    stageDelay,
-		PacePreflight: true,
-	})
-}
-
-func (d *USB) MeasureReadsWithOptions(opts ReadTrialOptions) (result ReadTrial, err error) {
-	err = d.withUSB(func(device transport) error {
+func (d *USB) MeasureReads(opts ReadTrialOptions) (result ReadTrial, err error) {
+	err = d.withUSB(func(device *wire) error {
+		out, in, pkt := device.endpoints()
 		if opts.Log != nil {
-			if ep, ok := device.(interface{ endpoints() (byte, byte, int) }); ok {
-				out, in, pkt := ep.endpoints()
-				opts.Log(fmt.Sprintf("opened WinUSB interface: ep_out=0x%02x ep_in=0x%02x max_packet=%d", out, in, pkt))
-			}
+			opts.Log(fmt.Sprintf("opened WinUSB interface: ep_out=0x%02x ep_in=0x%02x max_packet=%d", out, in, pkt))
 		}
-		result, err = runReadTrialWithOptions(device, time.Sleep, opts)
+		result, err = runReadTrial(device, time.Sleep, opts)
+		result.EndpointOut, result.EndpointIn = out, in
 		return err
 	})
 	return result, err
 }
 
 func (d *USB) session(expected Progress, inspect bool, report func(Progress)) (result Activation, err error) {
-	err = d.withUSB(func(device transport) error {
+	err = d.withUSB(func(device *wire) error {
 		result, err = runSession(device, expected, inspect, time.Sleep, report)
 		return err
 	})
 	return result, err
 }
 
-func (d *USB) withUSB(run func(transport) error) error {
+func (d *USB) withUSB(run func(*wire) error) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	usb := C.pm_open()
@@ -243,24 +234,6 @@ func (d *USB) installDriver() (DriverResult, error) {
 	return "", windows.ERROR_NOT_READY
 }
 
-func readerRoot(path string) (string, error) {
-	drive := strings.ToUpper(strings.TrimPrefix(path, `\\?\`))
-	if len(drive) != 3 || drive[0] < 'A' || drive[0] > 'Z' || drive[1:] != ":\\" {
-		return "", ErrTarget
-	}
-	p, _ := windows.UTF16PtrFromString(drive)
-	var guid [64]uint16
-	if windows.GetVolumeNameForVolumeMountPoint(p, &guid[0], uint32(len(guid))) != nil ||
-		windows.GetDriveType(&guid[0]) != windows.DRIVE_REMOVABLE {
-		return "", ErrTarget
-	}
-	root := windows.UTF16ToString(guid[:])
-	if isCamera(root) {
-		return "", ErrTarget
-	}
-	return root, nil
-}
-
 // pm_eject checks the G100D storage parent and physical disk on every
 // attempt, and pins both identities across a temporary Windows veto.
 func (d *USB) Eject(root string) error {
@@ -291,56 +264,30 @@ func (w *wire) endpoints() (out, in byte, packet int) {
 	return byte(C.pm_ep_out(w.usb)), byte(C.pm_ep_in(w.usb)), int(C.pm_packet(w.usb))
 }
 
-func (w *wire) setup(index uint16) error {
-	if e := windows.Errno(C.pm_setup(w.usb, C.USHORT(index))); e != 0 {
-		if e == windows.ERROR_TIMEOUT {
-			return fmt.Errorf("%w: %w", ErrTimeout, e)
-		}
+func transferError(code C.DWORD) error {
+	switch e := windows.Errno(code); e {
+	case 0:
+		return nil
+	case windows.ERROR_TIMEOUT:
+		return fmt.Errorf("%w: %w", ErrTimeout, e)
+	default:
 		return e
 	}
-	return nil
+}
+func (w *wire) setup(index uint16) error {
+	return transferError(C.pm_setup(w.usb, C.USHORT(index)))
 }
 func (w *wire) send(b []byte) error {
 	if len(b) == 0 {
 		return ErrInvalid
 	}
-	if e := windows.Errno(C.pm_write(w.usb, (*C.BYTE)(&b[0]), C.ULONG(len(b)))); e != 0 {
-		if e == windows.ERROR_TIMEOUT {
-			return fmt.Errorf("%w: %w", ErrTimeout, e)
-		}
-		return e
-	}
-	return nil
+	return transferError(C.pm_write(w.usb, (*C.BYTE)(&b[0]), C.ULONG(len(b))))
 }
 func (w *wire) receive(b []byte, ms int) (int, error) {
 	if len(b) == 0 {
 		return 0, ErrInvalid
 	}
 	var n C.ULONG
-	e := windows.Errno(C.pm_read(w.usb, (*C.BYTE)(&b[0]), C.ULONG(len(b)), C.ULONG(ms), &n))
-	if e == windows.ERROR_TIMEOUT {
-		return int(n), ErrTimeout
-	}
-	if e != 0 {
-		return int(n), e
-	}
-	return int(n), nil
-}
-
-func Reader(path string) Detector {
-	return func() (Volume, error) {
-		root, err := readerRoot(path)
-		if err != nil {
-			return Volume{}, err
-		}
-		v := Volume{Drive: path, Root: root}
-		p, err := windows.UTF16PtrFromString(root)
-		if err != nil {
-			return Volume{}, err
-		}
-		var flags uint32
-		err = windows.GetVolumeInformation(p, nil, 0, &v.Serial, nil, &flags, nil, 0)
-		v.ReadOnly = flags&windows.FILE_READ_ONLY_VOLUME != 0
-		return v, err
-	}
+	code := C.pm_read(w.usb, (*C.BYTE)(&b[0]), C.ULONG(len(b)), C.ULONG(ms), &n)
+	return int(n), transferError(code)
 }

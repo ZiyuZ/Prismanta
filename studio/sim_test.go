@@ -15,7 +15,7 @@ func TestSimulator(t *testing.T) {
 	if path == "" {
 		t.Skip("set PRISMANTA_TEST_DLL to exercise the camera runtime")
 	}
-	e, err := simulator.Load(filepath.Dir(path))
+	e, err := simulator.LoadDLL(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestSimulator(t *testing.T) {
 			t.Fatal("empty simulator viewport")
 		}
 		if dir := os.Getenv("PRISMANTA_SNAP_DIR"); dir != "" {
-			if err := savePNG(filepath.Join(dir, []string{"", "sim-films.png", "sim-luts.png"}[page]), tt.Image()); err != nil {
+			if err := simulator.SavePNG(filepath.Join(dir, []string{"", "sim-films.png", "sim-luts.png"}[page]), tt.Image()); err != nil {
 				t.Fatal(err)
 			}
 		}

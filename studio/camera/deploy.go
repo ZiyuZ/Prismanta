@@ -136,7 +136,7 @@ func (d *Deployment) openUnchanged() (*os.Root, error) {
 // RemoveFirmware retires the active directory in one rename. Preserve the
 // library, user settings, backups and any other files without a recursive delete.
 func (d *Deployment) RemoveFirmware() (string, error) {
-	if d.Installed == "" || d.before["FW.BIN"] == nil {
+	if d.Installed == "" {
 		return "", ErrInstall
 	}
 	root, err := d.openUnchanged()
@@ -169,12 +169,8 @@ func (d *Deployment) RemoveFirmware() (string, error) {
 
 // Existing user layouts are never replaced during a firmware deployment.
 // Library changes always go through the separate sync conflict prompt.
-func (d *Deployment) Commit(local film.Shelf, backup bool) (film.Shelf, error) {
-	return d.CommitWithProgress(local, backup, nil)
-}
-
 // Report files after flushing, closing and publishing them.
-func (d *Deployment) CommitWithProgress(local film.Shelf, backup bool, report func(Progress)) (film.Shelf, error) {
+func (d *Deployment) Commit(local film.Shelf, backup bool, report func(Progress)) (film.Shelf, error) {
 	var saved film.Shelf
 	if release.Newer(d.Installed, d.Version) {
 		return saved, ErrDowngrade
@@ -184,7 +180,6 @@ func (d *Deployment) CommitWithProgress(local film.Shelf, backup bool, report fu
 		return saved, err
 	}
 	defer root.Close()
-	files := d.before
 	if err = root.Mkdir("PRISM", 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return saved, err
 	}
@@ -193,68 +188,39 @@ func (d *Deployment) CommitWithProgress(local film.Shelf, backup bool, report fu
 		return saved, err
 	}
 	defer dir.Close()
+	var files []cardFile
 	p := d.Preferences
-	if !d.Existing {
-		p = local.Preferences
-	}
-	cfg := config(p, files["BOOT.CFG"])
-	backups := map[string][]byte{}
-	if backup {
-		for name, bak := range map[string]string{"FW.BIN": "FW.BAK", "BOOT.CFG": "BOOT.BAK"} {
-			if prev := files[name]; len(prev) > 0 && !bytes.Equal(prev, d.image) && !bytes.Equal(prev, cfg) {
-				backups[bak] = prev
-			}
-		}
-	}
-	progress := Progress{Total: len(backups) + 3} // config, firmware, update request
-	write := func(name string, data []byte) error {
-		if err := replace(dir, name, data); err != nil {
-			return err
-		}
-		progress.Done++
-		if report != nil {
-			report(progress)
-		}
-		return nil
-	}
 	if !d.Existing {
 		c, l, err := build(local, layout{})
 		if err != nil {
 			return saved, err
 		}
-		progress.Total += len(c.resources) + 3
-		for id, data := range c.resources {
-			if err = write(lutName(id), data); err != nil {
-				return saved, err
-			}
-		}
-		layout := l.encode()
-		for _, item := range []struct {
-			name string
-			b    []byte
-		}{{"SWATCH.PMI", c.swatches}, {"INDEX.PMI", c.index}, {"USER1.DAT", layout}} {
-			if err = write(item.name, item.b); err != nil {
-				return saved, err
-			}
-		}
+		settings := l.encode()
+		files = c.initialFiles(settings)
+		p = local.Preferences
 		saved = local
-		saved.CameraStamp = stamp(d.Target, c.index, layout)
+		saved.CameraStamp = stamp(d.Target, c.index, settings)
 		saved.Pending = false
 	}
-	for name, data := range backups {
-		if err = write(name, data); err != nil {
-			return saved, err
+	cfg := config(p, d.before["BOOT.CFG"])
+	if backup {
+		if old := d.before["FW.BIN"]; len(old) > 0 && !bytes.Equal(old, d.image) {
+			files = append(files, cardFile{"FW.BAK", old})
 		}
+		if old := d.before["BOOT.CFG"]; len(old) > 0 && !bytes.Equal(old, cfg) {
+			files = append(files, cardFile{"BOOT.BAK", old})
+		}
+	}
+	writer := cardWriter{dir: dir, report: report, progress: Progress{Total: len(files) + 3}} // config, firmware, update request
+	if err = writer.publish(files...); err != nil {
+		return saved, err
 	}
 	if d.Pending {
 		if err = dir.Remove("UPD.REQ"); err != nil {
 			return saved, err
 		}
 	}
-	if err = write("BOOT.CFG", cfg); err != nil {
-		return saved, err
-	}
-	if err = write("FW.BIN", d.image); err != nil {
+	if err = writer.publish(cardFile{"BOOT.CFG", cfg}, cardFile{"FW.BIN", d.image}); err != nil {
 		return saved, err
 	}
 	// Never advertise a firmware update until the published image matches.
@@ -264,8 +230,5 @@ func (d *Deployment) CommitWithProgress(local film.Shelf, backup bool, report fu
 	if err = d.detect.check(d.Target); err != nil {
 		return saved, err
 	}
-	if err = write("UPD.REQ", request(d.image, d.Version)); err != nil {
-		return saved, err
-	}
-	return saved, nil
+	return saved, writer.publish(cardFile{"UPD.REQ", request(d.image, d.Version)})
 }
