@@ -171,7 +171,7 @@ func TestStudio(t *testing.T) {
 	}
 	click("胶片模拟 · 精选")
 	click("快捷 LUT · 精选")
-	if len(a.selectedFilms()) != 31 || len(a.quickIDs()) != 6 {
+	if len(a.selectedFilms()) != 46 || len(a.quickIDs()) != 6 {
 		t.Fatal("restore featured sets")
 	}
 	click("Fn2")
@@ -197,7 +197,7 @@ func TestStudio(t *testing.T) {
 	snap("sync")
 	click("取消")
 	click("切换胶片选择 · Classic Neg")
-	if len(a.selectedFilms()) != 30 {
+	if len(a.selectedFilms()) != 45 {
 		t.Fatal("remove film")
 	}
 	click("已选")

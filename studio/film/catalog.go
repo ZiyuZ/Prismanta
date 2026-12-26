@@ -2,13 +2,15 @@ package film
 
 // The order and alternate scans match the embedded film pack.
 // Keep IDs stable regardless of the user's display order.
-// Keep the original favourites first. Five looks plus Off fill the camera shelf.
+// Keep the original favourites first, then popular stocks across all six groups.
+// Five looks plus Off fill a shelf, but larger groups can scroll.
 var featured = [...]int{
 	0, 2, 13, 18, 1, 5, 10, 14, 21, 22, 23, 4, 7, 19, 83, 88,
-	11, 12, // Provia, Kodachrome
-	16, 17, 59, // daylight and tungsten cinema stocks
-	20, 64, // HP5, T-Max
-	84, 90, 94, // FP-3000B, 690, PX-70
+	3, 29, 6, 8, 34, 42, // Portra 160/800, UltraMax, Superia, Reala, ProNeg Hi
+	11, 12, 46, 52, // Provia, Kodachrome, Astia, E100VS
+	15, 16, 17, 59, // CineStill 50D, Vision3, Eterna
+	20, 64, 63, 69, 70, 71, 74, // HP5, T-Max, Delta, FP4, XP2
+	84, 90, 94, 93, // FP-3000B, 690, PX-70, PX-680
 	41, 48, 67, 96, 97, // redscale, cross process, infrared, sepia
 }
 

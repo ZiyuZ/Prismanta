@@ -46,7 +46,7 @@ func TestDefaultMenu(t *testing.T) {
 			used[sha256.Sum256(r.table)] = f.Name
 		}
 	}
-	if all != [8]int{0, 28, 18, 9, 22, 13, 0, 8} || featured != [8]int{0, 6, 5, 5, 5, 5, 0, 5} || films[0].Category != 1 {
+	if all != [8]int{0, 28, 18, 9, 22, 13, 0, 8} || featured != [8]int{0, 12, 7, 6, 10, 6, 0, 5} || films[0].Category != 1 {
 		t.Fatalf("film groups: all %v, featured %v, Classic Neg %d", all, featured, films[0].Category)
 	}
 	list, err := lutDefaults()

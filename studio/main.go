@@ -103,6 +103,7 @@ type studio struct {
 	page, sample     *ui.Signal[int]
 	selected         *ui.Signal[string]
 	english, compare *ui.Signal[bool]
+	wipe             *ui.Signal[float64]
 	photos           []*photo
 	local            *ui.Signal[*photo]
 	camera           *ui.Bitmap
@@ -149,7 +150,7 @@ func openStudio(path string, english bool) (*studio, error) {
 		return a.Pending == b.Pending && a.CameraStamp == b.CameraStamp && a.Equal(b)
 	}), prefs: makePrefs(shelf.Preferences),
 		selected: ui.NewSignal(names[0]), page: ui.NewSignal(0), sample: ui.NewSignal(0), english: ui.NewSignal(english),
-		compare: ui.NewSignal(false), photos: samples(), local: ui.NewSignal[*photo](nil), camera: camera,
+		compare: ui.NewSignal(false), wipe: ui.NewSignal(50.0), photos: samples(), local: ui.NewSignal[*photo](nil), camera: camera,
 		logo: logo, maximized: ui.NewSignal(false),
 		luts: map[int]*lutSlot{}, lutOrder: ui.NewSignalFunc([]int{}, slices.Equal), lutIndex: ui.NewSignal(0), importing: ui.NewSignal(false)}
 	a.appendLUTs(shelf.LUTs)

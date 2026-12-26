@@ -69,7 +69,13 @@ func (a *studio) photoStage(l lang, isLUT bool) {
 					}
 					return a.filmRequest(src().pixels)
 				}, ui.Contain)
-				ui.Show(a.compare.Get, func() { photoLabel(graded, src, effect) })
+				ui.DynamicOn(a.compare.Get, func(sideBySide bool) {
+					if sideBySide {
+						photoLabel(graded, src, effect)
+					} else {
+						a.photoWipe(graded, l, effect)
+					}
+				})
 			})
 		})
 	})
@@ -129,15 +135,53 @@ func (a *studio) previewPanel(l lang, isLUT bool) {
 	})
 }
 
+func photoBounds(room ui.Size, src *photo) ui.Rect {
+	w, h := src.original.Size()
+	scale := min(room.Width/float32(w), room.Height/float32(h))
+	width, height := float32(w)*scale, float32(h)*scale
+	return ui.Rect{X: (room.Width - width) / 2, Y: (room.Height - height) / 2, W: width, H: height}
+}
+
+func photoBadge(name string, pos s.Attr) {
+	ui.Badge(name).Style(reveal, s.Position(s.Absolute), s.Padding(4, 10),
+		s.Background(s.RGBA(0, 0, 0, 0.62)), s.TextColor(s.RGB(255, 255, 255)), pos)
+}
+
 func photoLabel(box ui.Element, src func() *photo, name string) {
 	size := box.Size()
-	ui.Badge(name).Style(reveal, s.Position(s.Absolute), s.Padding(4, 10),
-		s.Background(s.RGBA(0, 0, 0, 0.62)), s.TextColor(s.RGB(255, 255, 255)), s.Dynamic(func() s.Attr {
-			room := size.Get()
-			w, h := src().original.Size()
-			scale := min(room.Width/float32(w), room.Height/float32(h))
-			return s.Of(s.Left(8+(room.Width-float32(w)*scale)/2), s.Top(8+(room.Height-float32(h)*scale)/2))
-		}))
+	photoBadge(name, s.Dynamic(func() s.Attr {
+		r := photoBounds(size.Get(), src())
+		return s.Of(s.Left(8+r.X), s.Top(8+r.Y))
+	}))
+}
+
+var wipeIcon = glyph("M5.5 4L1.5 8L5.5 12 M10.5 4L14.5 8L10.5 12")
+
+func (a *studio) photoWipe(box ui.Element, l lang, effect string) {
+	size := box.Size()
+	bounds := ui.NewMemo(func() ui.Rect { return photoBounds(size.Get(), a.currentPhoto()) })
+	cut := func() float32 { return bounds.Get().W * float32(a.wipe.Get()/100) }
+	ui.Box().Style(s.Position(s.Absolute), s.Dynamic(func() s.Attr {
+		r := bounds.Get()
+		return s.Of(s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H))
+	})).Children(func() {
+		// Clip the original at full size. Moving the slider never rerenders the LUT.
+		ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(cut), s.Overflow(s.Clip)).Children(func() {
+			ui.Image(func() ui.ImageSource { return a.currentPhoto().original }).Style(s.Position(s.Absolute), s.Left(0), s.Top(0),
+				s.Width(func() float32 { return bounds.Get().W }), s.Height(func() float32 { return bounds.Get().H }))
+		})
+		ui.Show(func() bool { return cut() > 92 }, func() { photoBadge(l.t("原图", "Original"), s.Of(s.Top(8), s.Left(8))) })
+		ui.Show(func() bool { return bounds.Get().W-cut() > 138 }, func() { photoBadge(effect, s.Of(s.Top(8), s.Right(8))) })
+		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(func() float32 { return cut() - 1 }),
+			s.Width(2), s.Background(s.Hex("#ffffff")), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(32), s.Height(32), s.Radius(16), s.Background(s.RGBA(0, 0, 0, .76)),
+				s.BorderWidth(2), s.BorderColor(s.Hex("#ffffff")), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Icon(wipeIcon).Style(s.TextColor(s.Hex("#ffffff")))
+			})
+		})
+		ui.SliderBase(a.wipe, 0, 100).Label(l.t("对比分界线", "Comparison divider")).Style(
+			s.Position(s.Absolute), s.Insets(0), s.Cursor(s.CursorResizeEW), s.FocusVisible(s.BorderWidth(1), s.BorderColor(s.Palette.Accent)))
+	})
 }
 
 func (a *studio) choosePhoto() {
