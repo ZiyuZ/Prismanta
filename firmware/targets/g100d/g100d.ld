@@ -66,13 +66,15 @@ SECTIONS {
         __ui_stack_start = .;
         KEEP(*(.far.stack))
         . = ALIGN(64);
+        __ui_stack_end = .;
     } > FARPOOL
     ASSERT(__ui_stack_start == 0x0537B000, "G100D UI stack base moved")
-    ASSERT(__ui_stack_start + 0x3000 == 0x0537E000, "G100D UI stack size changed")
+    ASSERT(__ui_stack_end == 0x0537E000, "G100D UI stack size changed or overflowed reload region")
 
-    /* 0x0537E000..0x05380000 is reserved for the reload stub and its stack. */
-    __far_end = 0x0537E000;
-    ASSERT(__far_end <= 0x0537E000, "G100D reload region was cleared")
+    /* 0x0537E000..0x0537F000 is reserved for reload control and copied stub
+     * (the reloader resets SP to __ui_stack_end and grows down into .uistack). */
+    __far_end = __ui_stack_end;
+    ASSERT(__far_end <= 0x0537E000, "G100D reload region overlaps .uistack")
 
     /DISCARD/ : {
         *(.ARM.exidx*)

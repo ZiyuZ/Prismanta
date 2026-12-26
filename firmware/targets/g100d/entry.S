@@ -183,7 +183,7 @@ g100d_reload_stub_start:
     blx r1
 3:
     ldr r0, =1000
-    ldr r3, =0x04D7A7E4        /* stock dly_tsk; park on failure */
+    ldr r3, =0x04D7A7E5        /* stock dly_tsk (Thumb); park on failure */
     blx r3
     b 3b
     .align 2

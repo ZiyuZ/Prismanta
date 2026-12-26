@@ -100,7 +100,6 @@ extern uint32_t __bss_start[];
 extern uint32_t __bss_end[];
 extern uint32_t __far_start[];
 extern uint32_t __far_data_end[];
-extern uint32_t __far_end[];
 extern uint8_t __osd_start[];
 extern uint8_t __osd_end[];
 
@@ -123,7 +122,7 @@ void prismanta_key_hook_pre(uint32_t *kbuf);
 uint32_t prismanta_touch_hook_pre(const uint16_t *pkt);
 
 /* =========================================================================
- * Runtime State (.data guard + lean .bss + bulk buffers in .far)
+ * Runtime State (lean .bss + bulk buffers in .far)
  * ========================================================================= */
 typedef struct {
     uint32_t magic;
@@ -313,13 +312,17 @@ static uint32_t read_site_word_aligned(uint32_t site_ram) {
 
 static void write_site_halfwords(uint32_t site_ram, const uint16_t hw[2]) {
     const uint32_t irq_state = fw_irq_lock();
-    volatile uint16_t *p = (volatile uint16_t *)site_ram;
-    p[0] = hw[0];
-    p[1] = hw[1];
-    fw_irq_restore(irq_state);
-
-    g100d_dcache_clean_range((const void *)site_ram, 4u);
+    if ((site_ram & 3u) == 0u) {
+        *(volatile uint32_t *)(uintptr_t)site_ram =
+            (uint32_t)hw[0] | ((uint32_t)hw[1] << 16u);
+    } else {
+        volatile uint16_t *p = (volatile uint16_t *)(uintptr_t)site_ram;
+        p[0] = hw[0];
+        p[1] = hw[1];
+    }
+    g100d_dcache_clean_range((const void *)(uintptr_t)site_ram, 4u);
     g100d_icache_inv_all();
+    fw_irq_restore(irq_state);
 }
 
 static bool verify_hook_site(const g100d_hook_desc_t *h) {
@@ -371,7 +374,7 @@ static bool hook_site_is_legacy_app_patch(const g100d_hook_desc_t *h) {
                              h->site_ram, &target)) {
         return false;
     }
-    return target >= 0x05380000u && target < 0x053F0000u;
+    return target >= G100D_LDR_BASE && target < G100D_BSS_START_ABI;
 }
 
 static bool hook_site_is_ours(const g100d_hook_desc_t *h) {
@@ -541,9 +544,11 @@ static void rollback_hooks(const g100d_hook_desc_t *hooks, size_t count) {
 }
 
 static void restore_hook_if_ours(const g100d_hook_desc_t *h) {
-    if (!hook_site_is_ours(h)) return;
-    const uint16_t orig_hw[2] = { h->orig_hw0, h->orig_hw1 };
-    write_site_halfwords(h->site_ram, orig_hw);
+    if (hook_site_is_ours(h)) {
+        const uint16_t orig_hw[2] = { h->orig_hw0, h->orig_hw1 };
+        write_site_halfwords(h->site_ram, orig_hw);
+    }
+    g_state.hooks_mask &= ~h->mask_bit;
 }
 
 /* Warm restarts keep the patched hook sites in RAM; restore them to stock
@@ -586,6 +591,8 @@ static bool install_verified_hooks(void) {
         const uint32_t expected =
             (uint32_t)patch_hw[0] | ((uint32_t)patch_hw[1] << 16u);
         if (!g100d_verify_original_words(&readback, &expected, 1u)) {
+            const uint16_t orig_hw[2] = { h->orig_hw0, h->orig_hw1 };
+            write_site_halfwords(h->site_ram, orig_hw);
             rollback_hooks(g_runtime_hooks, 4u);
             return false;
         }
@@ -932,7 +939,10 @@ static bool start_reload(g100d_lcd_t *lcd) {
     if (atomic_load(&photo_busy) || !install_reload_stub((uint32_t)(uintptr_t)__osd_start, len,
                              g_state.task_id)) {
         (void)install_verified_hooks();
-        (void)install_jpeg_hooks();
+        if (!install_jpeg_hooks()) {
+            restore_jpeg_hooks();
+            g_app.grain_unavailable = 1u;
+        }
         g100d_events_enable(&g_events, true);
         return false;
     }
@@ -990,6 +1000,10 @@ static void ui_task(uint32_t argument) {
         if (lcd_pair(&front, &back, NULL)) break;
         (void)ui_delay(25u);
     }
+    if (g_state.boot_status == PRISM_BOOT_SAFE_BYPASS) {
+        (void)sd_write_file(PRISM_RUN_PATH, "safe\n");
+        for (;;) (void)ui_delay(500u);
+    }
     if (!boot_initialize()) {
         for (;;) (void)ui_delay(500u);
     }
@@ -1002,9 +1016,16 @@ static void ui_task(uint32_t argument) {
     uint32_t ready_since = 0u, shown_at = 0u;
     bool pending = true, showing = false, warm_fonts = true;
     bool ready = false, was_menu_open = false, boot_ok = false;
-    unsigned interrupted = 0u;
+    unsigned interrupted = 0u, display_hook_misses = 0u;
     for (;;) {
-        if (!lcd_pair(&lcd.front, &lcd.back, NULL) || !ensure_aligned_hook(&g_display_hook)) {
+        const bool have_lcd = lcd_pair(&lcd.front, &lcd.back, NULL);
+        if (!have_lcd || !ensure_aligned_hook(&g_display_hook)) {
+            if (!boot_ok && have_lcd && ++display_hook_misses >= 80u) {
+                restore_runtime_hooks();
+                g_state.boot_status = PRISM_BOOT_VERIFY_FAILED;
+                (void)sd_write_file(PRISM_RUN_PATH, "verify_fail\n");
+                for (;;) (void)ui_delay(500u);
+            }
             if (ready) {
                 g100d_events_enable(&g_events, false);
                 g100d_ui_close(&g_events.input, &g_app);
@@ -1017,6 +1038,7 @@ static void ui_task(uint32_t argument) {
             now += 50u;
             continue;
         }
+        display_hook_misses = 0u;
         if (!ready) {
             g100d_events_enable(&g_events, true);
             ready_since = now;
@@ -1061,7 +1083,6 @@ static void ui_task(uint32_t argument) {
         /* Consume a delayed private message before restoring stock dispatch. */
         if (!warm_fonts && (g_state.hooks_mask & PRISM_HOOK_FONT) && !atomic_load(&font_pending)) {
             restore_hook_if_ours(&g_font_hook);
-            g_state.hooks_mask &= ~PRISM_HOOK_FONT;
         }
         if (changed) last_input = now;
         stage_active_lut_if_changed();
@@ -1144,8 +1165,9 @@ static int task_alive(void) {
     const uint32_t *tcb =
         (const uint32_t *)(uintptr_t)(G100D_TCB_BASE +
             (g_state.task_id - 1u) * G100D_TCB_STRIDE);
+    const uint32_t entry = tcb[0xD8u / 4u] & ~1u;
     return tcb[0] == 0x54485244u &&
-           tcb[0xD8u / 4u] == (uint32_t)(uintptr_t)ui_task;
+           entry >= G100D_LDR_BASE && entry < G100D_BSS_START_ABI;
 }
 
 /* =========================================================================
@@ -1185,12 +1207,6 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
     g_state.serial = 1u;
     if (hot_reload) g_state.task_id = hot_task_id;
 
-    if (!hot_reload && safe_start_requested()) {
-        g_state.boot_status = PRISM_BOOT_SAFE_BYPASS;
-        (void)sd_write_file(PRISM_RUN_PATH, "safe\n");
-        return 0;
-    }
-
     if (hot_reload) {
         /* Reuse the same TCB/priority/stack: update its recorded entry point
          * and continue the current task on the new build's fixed UI stack. */
@@ -1202,11 +1218,16 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
         g100d_reload_switch(G100D_UI_STACK_TOP, ((uint32_t)(uintptr_t)ui_task) | 1u);
     }
 
+    /* Sample safe-start bypass while mount-entry stays RAM-only; ui_task
+     * records BOOT.RUN="safe\n" and parks without installing any hooks, and
+     * keeps task_alive() true so later mounts in this session stay bypassed. */
+    if (safe_start_requested()) {
+        g_state.boot_status = PRISM_BOOT_SAFE_BYPASS;
+    }
+
     const int tid = ui_create(&ui_descriptor);
     if (tid <= 0) {
-        restore_runtime_hooks();
         g_state.boot_status = PRISM_BOOT_UI_FAILED;
-        (void)sd_write_file(PRISM_RUN_PATH, "ui_fail\n");
         return 0;
     }
     g_state.task_id = (uint32_t)tid;
