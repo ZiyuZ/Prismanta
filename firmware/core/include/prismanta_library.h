@@ -2,7 +2,7 @@
 #define PRISMANTA_LIBRARY_H
 #include "prismanta_core.h"
 
-/* Mirrors prismanta-lut/src/library.rs. All reads are relative to PRISM/. */
+/* Mirrors studio/camera/format.go. All reads are relative to PRISM/. */
 #define PM_LIB_ITEMS 4096u
 #define PM_MENU_GROUPS 8u
 

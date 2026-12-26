@@ -1,0 +1,121 @@
+package main
+
+import (
+	"fmt"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+var arrowIcon = glyph("M6 3.5L10.5 8L6 12.5")
+
+func (a *studio) home(l lang, enter s.Attr) {
+	a.workspace(l, enter, func() { a.devicePane(l) }, func() {
+		ui.Column().Style(grow).Children(func() {
+			a.photoStage(l, a.lastLUT)
+			a.shortcuts(l)
+		})
+	})
+}
+
+func (a *studio) devicePane(l lang) {
+	t := l.t
+	ui.Column().Style(grow, s.Background(s.Palette.Background), s.Padding(18, 18, 14), s.Gap(13)).Children(func() {
+		ui.Text(t("设备信息", "Camera details")).Style(headline)
+		ui.Column().Style(s.Gap(9), s.Padding(5, 0, 6), s.Align(s.Center)).Children(func() {
+			ui.Image(a.camera).Style(s.Width(s.Fill), s.Height(178))
+			ui.Text("LUMIX DC-G100D").Style(title)
+		})
+		rule()
+		info := func(name, value string) {
+			ui.Row().Style(row).Children(func() { ui.Text(name).Style(muted, grow); ui.Text(value) })
+		}
+		info(t("原厂固件", "Stock firmware"), "V1.5")
+		if fw := a.firmware.Get(); fw != "" {
+			info(t("本机固件", "Local firmware"), "Prismanta "+fw)
+		} else {
+			info(t("固件编号", "Firmware ID"), "MC3231")
+		}
+		info(t("启动模式", "Boot mode"), t("RAM 临时模式", "RAM mode"))
+		rule()
+		p := a.prefs.value()
+		key := p.Key
+		if p.Hold {
+			key = t("长按 ", "Hold ") + key
+		} else {
+			key = t("短按 ", "Press ") + key
+		}
+		info(t("菜单快捷键", "Shortcut"), key)
+		info(t("菜单语言", "Menu language"), lang(p.English).t("简体中文", "English"))
+		ui.ButtonBase().Style(tool, s.AlignSelf(s.Start), s.Padding(0, 0), muted).Label(t("机身偏好", "Camera preferences")).OnClick(func() { a.page.Set(3) }).Children(func() {
+			ui.Icon(settingsIcon)
+			ui.Text(t("机身偏好", "Camera preferences"))
+			ui.Icon(arrowIcon)
+		})
+		ui.Box().Style(grow)
+		rule()
+		ui.Row().Style(row).Children(func() {
+			ui.Icon(syncIcon).Style(muted)
+			ui.Text(func() string {
+				if a.pending() {
+					return t("有更改待同步", "Sync pending")
+				}
+				return t("本机配置", "Local settings")
+			}).Style(small)
+		})
+	})
+}
+
+func (a *studio) shortcuts(l lang) {
+	t := l.t
+	selected, quick := a.selectedFilms(), a.quickIDs()
+	strip := ui.Row().Style(s.Height(150), s.NoShrink(true), s.Align(s.Stretch), s.Background(s.Palette.Background))
+	room := strip.Size()
+	strip.Children(func() {
+		shelf := func(icon *ui.SVG, label string, page, n, total int, item func(int)) {
+			ui.Column().Style(grow, s.Padding(10, 15, 12), s.Gap(6)).Children(func() {
+				ui.ButtonBase().Style(tool, s.Justify(s.Start), s.Padding(0, 4)).Label(label).OnClick(func() { a.page.Set(page) }).Children(func() {
+					ui.Icon(icon).Style(muted)
+					ui.Text(label).Style(s.FontWeight(s.Bold))
+					ui.Text(fmt.Sprintf("%d / %d", n, total)).Style(small, grow)
+					ui.Icon(arrowIcon).Style(muted)
+				})
+				ui.Row().Style(grow, s.Align(s.Stretch), s.Gap(5)).Children(func() {
+					if n == 0 {
+						ui.Button(t("选择快捷 LUT", "Choose quick LUTs")).Style(s.AlignSelf(s.Center)).OnClick(func() { a.page.Set(page) })
+						return
+					}
+					ui.DynamicOn(func() int { return min(4, max(2, int((room.Get().Width-60)/196))) }, func(count int) {
+						for i := range count {
+							if i < n {
+								item(i)
+							} else {
+								ui.Box().Style(grow)
+							}
+						}
+					})
+				})
+			})
+		}
+		shelf(filmIcon, t("胶片模拟", "Film simulations"), 1, len(selected), len(a.slots), func(i int) {
+			name := selected[i]
+			homeTile(name, func() { a.selected.Set(name); a.page.Set(1) }, func() {
+				ui.Image(a.slots[name].icon).Style(grow, tileLift, s.Width(s.Fill))
+			})
+		})
+		ui.Box().Style(s.Width(1), s.Background(s.Palette.Border))
+		shelf(cubeIcon, t("快捷 LUT", "Quick LUTs"), 2, len(quick), len(a.lutOrder.Get()), func(pos int) {
+			id := quick[pos]
+			homeTile(a.luts[id].source.Name, func() { a.lutIndex.Set(id); a.page.Set(2) }, func() {
+				ui.Box().Style(grow, tileLift, s.Width(s.Fill), s.Radius(3), s.Overflow(s.Clip)).Children(func() { a.lutThumbnail(id) })
+			})
+		})
+	})
+}
+
+func homeTile(name string, open, content func()) {
+	ui.ButtonBase().Group().Style(flatButton, grow, s.Padding(5, 3), s.Gap(5), s.Radius(4), s.Direction(s.Vertical)).Label(name).Tooltip(name).OnClick(open).Children(func() {
+		content()
+		ui.Text(name).Style(s.MaxLines(1), s.FontSize(13))
+	})
+}

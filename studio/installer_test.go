@@ -1,0 +1,213 @@
+package main
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ZiyuZ/Prismanta/studio/camera"
+	"github.com/ZiyuZ/Prismanta/studio/release"
+	"github.com/egoist/mygo/ui"
+)
+
+type installFixture struct {
+	root      string
+	phase     atomic.Int32
+	interrupt bool
+}
+
+func (f *installFixture) Eject(root string) error {
+	if root != f.root {
+		return camera.ErrTarget
+	}
+	return nil
+}
+func (f *installFixture) DetectService() (camera.ServiceState, error) {
+	switch f.phase.Load() {
+	case 0:
+		return camera.NeedsDriver, nil
+	case 2:
+		f.phase.Store(3) // first connection still present
+	case 3:
+		f.phase.Add(1)
+		return camera.Absent, nil
+	}
+	return camera.WinUSB, nil
+}
+func (f *installFixture) InstallDriver() (camera.DriverResult, error) {
+	f.phase.Store(1)
+	return camera.DriverReady, nil
+}
+func (f *installFixture) Activate(expected camera.Progress, report func(camera.Progress)) (camera.Activation, error) {
+	if expected != (camera.Progress{}) {
+		return camera.Activation{}, camera.ErrTarget
+	}
+	if f.interrupt && f.phase.CompareAndSwap(1, 2) {
+		report(camera.Progress{Done: 27, Total: 44})
+		return camera.Activation{State: camera.Interrupted}, io.ErrUnexpectedEOF
+	}
+	start := int32(1)
+	if f.interrupt {
+		start = 4
+	}
+	if !f.phase.CompareAndSwap(start, 7) {
+		return camera.Activation{}, camera.ErrTarget
+	}
+	report(camera.Progress{Done: 44, Total: 44})
+	return camera.Activation{State: camera.Installed}, nil
+}
+
+// Exercise the whole wizard with a temporary directory and a scripted
+// service boundary. No system device enumeration, driver or network calls.
+func TestInstall(t *testing.T) {
+	t.Run("single session", func(t *testing.T) { testInstall(t, false) })
+	t.Run("reconnect after interruption", func(t *testing.T) { testInstall(t, true) })
+}
+func testInstall(t *testing.T, interrupt bool) {
+	a, err := newStudio("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.folder = t.TempDir()
+	if err = os.WriteFile(filepath.Join(a.folder, release.File), []byte("G100testPrismanta v0.1.9\x00PRISM:LIB3\x00"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	a.detect = func() (camera.Volume, error) { return camera.Volume{Root: root, Serial: 1, Drive: "TEST"}, nil }
+	device := &installFixture{root: root, interrupt: interrupt}
+	a.device = device
+	a.start(launch{fresh: true})
+	tt := ui.NewTester(a.view, 940, 640)
+	wait := func(st step) {
+		t.Helper()
+		for limit := time.Now().Add(7 * time.Second); time.Now().Before(limit); {
+			tt.Frame()
+			if a.flow.Peek() == st && !a.writing {
+				tt.Advance(time.Second)
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("wanted %d, got %d %q", st, a.flow.Peek(), tt.Texts())
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Advance(time.Second)
+	}
+	wait(welcome)
+	click("安装 Prismanta")
+	wait(review)
+	if tt.HasText("当前选择") || tt.HasText("我的配置") || a.setup.selection.Peek() != featuredPreset {
+		t.Fatal("fresh presets", tt.Texts())
+	}
+	click("全部")
+	if a.setup.selection.Peek() != allPreset {
+		t.Fatal("selection did not change")
+	}
+	click("精选")
+	if _, err = os.Stat(filepath.Join(root, "PRISM")); !os.IsNotExist(err) {
+		t.Fatal("automatic write")
+	}
+	click("写入固件和资源")
+	wait(shortcut)
+	click("已确认，开始激活")
+	wait(driver)
+	click("安装驱动")
+	if interrupt {
+		for limit := time.Now().Add(8 * time.Second); time.Now().Before(limit) && a.dialog.Peek() == nil; {
+			tt.Frame()
+			time.Sleep(15 * time.Millisecond)
+		}
+		tt.Advance(time.Second)
+		d := a.dialog.Peek()
+		if d == nil || !strings.Contains(d.detail, "相机响应不完整") || strings.Contains(d.detail, "EOF") {
+			t.Fatal("lost interruption recovery", tt.Texts())
+		}
+		click("知道了")
+	}
+	wait(complete)
+	if device.phase.Load() != 7 || !a.setup.activated {
+		t.Fatal("unexpected session sequence")
+	}
+	click("完成")
+	wait(desktop)
+	if err = os.WriteFile(filepath.Join(root, "PRISM", "BOOT.RUN"), []byte("ok 0.1.9"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	click("安装向导")
+	wait(review)
+	click("写入固件")
+	wait(complete)
+	if a.setup.activated || device.phase.Load() != 7 {
+		t.Fatal("file update should skip activation")
+	}
+	if interrupt {
+		return
+	}
+	click("完成")
+	wait(desktop)
+	click("安装向导")
+	wait(review)
+	click("移除固件…")
+	click("取消")
+	if _, err = os.Stat(filepath.Join(root, "PRISM", "FW.BIN")); err != nil {
+		t.Fatal(err)
+	}
+	click("移除固件…")
+	click("确认移除")
+	wait(complete)
+	if a.setup.archive == "" || tt.HasText("重启后未加载？重新激活") || a.setup.activated {
+		t.Fatal("wrong removal result", tt.Texts())
+	}
+	click("完成")
+	wait(desktop)
+	click("安装向导")
+	wait(review)
+	if !tt.HasText("精选") || tt.HasText("移除固件…") || a.setup.plan.Update {
+		t.Fatal("not a fresh installation", tt.Texts())
+	}
+}
+func TestSettingsAndEntryPoints(t *testing.T) {
+	for _, arg := range []string{"--install", "--welcome", "--preferences", "--sim", "--version", "--updated"} {
+		if _, _, err := parseLaunch([]string{arg}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "studio.json")
+	a, err := newStudio(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.start(launch{})
+	if a.flow.Peek() != welcome {
+		t.Fatal("first run")
+	}
+	a.toggleLanguage()
+	a.enterStudio()
+	cfg := loadSettings(path, false)
+	if !cfg.English || !cfg.Started {
+		t.Fatal(cfg)
+	}
+	a.start(launch{})
+	if a.flow.Peek() != desktop {
+		t.Fatal("unexpected welcome")
+	}
+	a.settings.ShowWelcome = true
+	a.storeSettings()
+	a.settings = loadSettings(path, false)
+	a.start(launch{})
+	if a.flow.Peek() != welcome {
+		t.Fatal("welcome setting lost")
+	}
+	a.start(launch{start: connect})
+	if a.flow.Peek() != connect {
+		t.Fatal("explicit installer must win")
+	}
+}

@@ -36,7 +36,7 @@ if(PRISMANTA_ENABLE_SANITIZERS AND NOT CMAKE_CROSSCOMPILING)
     target_link_libraries(film_shelf_test PRIVATE prismanta_core)
     target_compile_options(film_shelf_test PRIVATE -Wall -Wextra -Werror -Wshadow -Wconversion)
     add_test(NAME film_shelf COMMAND film_shelf_test
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/prismanta-lut/assets/builtin_films.nlut")
+        "${CMAKE_CURRENT_SOURCE_DIR}/studio/assets/builtin_films.nlut")
 endif()
 
 if(CMAKE_CROSSCOMPILING OR PRISMANTA_ENABLE_SANITIZERS)
@@ -62,7 +62,7 @@ if(PRISMANTA_ENABLE_SANITIZERS AND NOT CMAKE_CROSSCOMPILING)
     target_link_libraries(g100d_ui_test PRIVATE prismanta_g100d)
     target_compile_options(g100d_ui_test PRIVATE -Wall -Wextra -Werror -Wshadow -Wconversion)
     add_test(NAME g100d_ui COMMAND g100d_ui_test
-        "${CMAKE_CURRENT_SOURCE_DIR}/crates/prismanta-lut/assets/builtin_films.nlut")
+        "${CMAKE_CURRENT_SOURCE_DIR}/studio/assets/builtin_films.nlut")
 endif()
 
 if(CMAKE_CROSSCOMPILING)

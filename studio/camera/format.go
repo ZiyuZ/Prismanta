@@ -1,0 +1,171 @@
+// Package camera implements the mounted G100D library protocol. It keeps storage
+// operations separate from service-mode activation.
+package camera
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"slices"
+
+	"github.com/ZiyuZ/Prismanta/studio/film"
+)
+
+const limit = 4096
+
+var (
+	ErrInvalid  = errors.New("invalid camera library")
+	ErrChanged  = errors.New("camera settings changed")
+	ErrTarget   = errors.New("camera volume changed")
+	ErrInstall  = errors.New("compatible Prismanta firmware required")
+	ErrMissing  = errors.New("camera not connected")
+	ErrMultiple = errors.New("multiple camera volumes")
+	ErrReadOnly = errors.New("read-only volume")
+	le          = binary.LittleEndian
+)
+
+func checksum(data []byte) uint32 { h := fnv.New32a(); h.Write(data); return h.Sum32() }
+func flag(b bool) byte {
+	if b {
+		return 1
+	}
+	return 0
+}
+func resourceID(data []byte, isFilm bool) uint32 {
+	id := checksum(data)
+	if isFilm {
+		id ^= 1 << 31
+	}
+	return id
+}
+func lutName(id uint32) string { return fmt.Sprintf("%08X.LUT", id) }
+
+var triggers = [...][2]byte{{4, 1}, {5, 9}, {6, 10}, {0, 11}, {7, 2}, {8, 3}}
+
+type row [12]byte
+
+func (r row) id() uint32 { return le.Uint32(r[:]) }
+
+type layout struct {
+	revision     uint32
+	active, last uint32 // Stable resource IDs, never positions after reordering.
+	prefs        film.Preferences
+	accent       byte
+	films        int
+	rows         []row
+}
+
+func (l layout) encode() []byte {
+	b := make([]byte, 24)
+	copy(b, "PMS2")
+	le.PutUint32(b[4:], l.revision)
+	le.PutUint16(b[12:], uint16(len(l.rows)-l.films))
+	p := l.prefs
+	b[18] = triggers[slices.Index(film.Keys, p.Key)][flag(p.Hold)]
+	b[19] = flag(p.RestoreLast) | flag(p.HalfExit)<<1
+	b[20], b[21], b[22] = l.accent, flag(p.English), byte(p.UpdateMode)
+	for i, r := range l.rows {
+		if r.id() == l.active {
+			le.PutUint16(b[14:], uint16(i+1))
+		}
+		if r.id() == l.last {
+			le.PutUint16(b[16:], uint16(i+1))
+		}
+		b = append(b, r[:]...)
+	}
+	le.PutUint32(b[8:], checksum(b[12:])^l.revision)
+	return b
+}
+
+func decodeLayout(b []byte, file int) (layout, error) {
+	var l layout
+	if len(b) < 36 || len(b) > 24+12*limit || (len(b)-24)%12 != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > 2 || b[23] != 0 {
+		return l, ErrInvalid
+	}
+	l.revision = le.Uint32(b[4:])
+	l.films = (len(b)-24)/12 - int(le.Uint16(b[12:]))
+	if l.revision == 0 || int(l.revision%2) != file || l.films < 1 || le.Uint32(b[8:]) != checksum(b[12:])^l.revision {
+		return l, ErrInvalid
+	}
+	l.accent = b[20]
+	l.prefs = film.Preferences{RestoreLast: b[19]&1 != 0, HalfExit: b[19]&2 != 0, English: b[21] != 0, UpdateMode: int(b[22])}
+	for i, pair := range triggers {
+		for j, id := range pair {
+			if id == b[18] {
+				l.prefs.Key = film.Keys[i]
+				l.prefs.Hold = j == 1
+			}
+		}
+	}
+	seen := map[uint32]bool{}
+	for p := 24; p < len(b); p += 12 {
+		r := row(b[p : p+12])
+		if r.id() == 0 || seen[r.id()] || r[4] > 100 || int8(r[5]) < -12 || int8(r[5]) > 12 || int8(r[6]) < -12 || int8(r[6]) > 12 || int8(r[7]) < -20 || int8(r[7]) > 20 || r[8] > 3 || r[11] > 3 || r[10]&7 == 4 || r[10]>>3&7 == 4 || len(l.rows) < l.films && r[9]&4 != 0 {
+			return layout{}, ErrInvalid
+		}
+		seen[r.id()] = true
+		l.rows = append(l.rows, r)
+		pos := uint16(len(l.rows))
+		if pos == le.Uint16(b[14:]) {
+			l.active = r.id()
+		}
+		if pos == le.Uint16(b[16:]) {
+			l.last = r.id()
+		}
+	}
+	return l, nil
+}
+
+type indexRow [28]byte
+
+func (r indexRow) id() uint32 { return le.Uint32(r[:]) }
+func decodeIndex(b []byte) ([]indexRow, error) {
+	if len(b) < 40 || len(b) > 12+28*limit || string(b[:4]) != "PMI1" || len(b) != 12+int(le.Uint32(b[4:]))*28 || le.Uint32(b[8:]) != checksum(b[12:]) {
+		return nil, ErrInvalid
+	}
+	var result []indexRow
+	seen := map[uint32]bool{}
+	for i := 12; i < len(b); i += 28 {
+		r := indexRow(b[i : i+28])
+		if seen[r.id()] || r.id() == 0 || r[4] > 1 {
+			return nil, ErrInvalid
+		}
+		seen[r.id()] = true
+		result = append(result, r)
+	}
+	return result, nil
+}
+
+type catalog struct {
+	index, swatches []byte
+	resources       map[uint32][]byte
+}
+
+func (c *catalog) add(r film.Record, category, family, defaults byte) (uint32, error) {
+	data := r.Pack()
+	id := resourceID(data, family != 0)
+	if id == 0 || c.resources[id] != nil || len(c.resources) >= limit {
+		return 0, ErrInvalid
+	}
+	c.resources[id] = data
+	var meta indexRow
+	le.PutUint32(meta[:], id)
+	meta[4], meta[5], meta[6], meta[7] = flag(family != 0), category, defaults, family
+	copy(meta[8:], data[8:28])
+	c.index = append(c.index, meta[:]...)
+	var colors [10]byte
+	if family == 0 {
+		colors = r.Swatch()
+	}
+	c.swatches = append(c.swatches, colors[:]...)
+	return id, nil
+}
+func (c *catalog) finish() {
+	copy(c.index, "PMI1")
+	le.PutUint32(c.index[4:], uint32(len(c.resources)))
+	le.PutUint32(c.index[8:], checksum(c.index[12:]))
+	copy(c.swatches, "PMW1")
+	copy(c.swatches[4:], c.index[8:12])
+	le.PutUint32(c.swatches[8:], checksum(c.swatches[12:]))
+}

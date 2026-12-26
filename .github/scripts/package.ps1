@@ -5,9 +5,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
-$metadata = cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json
-$target = $metadata.target_directory
-$studio = ($metadata.packages | Where-Object name -eq 'prismanta-studio').version
+$target = ./studio/target.ps1
+$env:GOCACHE = Join-Path $target 'mygo/cache'
+$studio = (Select-String -Path studio/release/version.go -Pattern '^const Studio = "([^"]+)"').Matches[0].Groups[1].Value
 $header = Get-Content -Raw firmware/core/include/prismanta_core.h
 if ($header -cnotmatch '#define PRISMANTA_FIRMWARE_VERSION "(\d+\.\d+\.\d+)"') { throw "Missing firmware version" }
 $firmware = $Matches[1]
@@ -31,13 +31,11 @@ if ($Product -eq 'firmware' -or !$Release) {
     Set-Content -LiteralPath "$bin.version" -Value "$firmware $((Get-FileHash -LiteralPath $bin).Hash)" -Encoding ascii
 }
 if ($Product -eq 'studio') {
-    . ./.github/scripts/winusb.ps1 -SignedCatalog $env:PRISMANTA_RELEASE_CAT
-    cargo test --locked -p prismanta-flash --bin prismanta-winusb
     cmake --preset sim-zig-cc
     cmake --build --preset sim-zig-cc
-    cargo build --release --locked -p prismanta-studio --bin prismanta-studio -p prismanta-sim --bin prismanta-sim
+    ./studio/build.ps1 -Mode build -Package
     foreach ($file in 'prismanta-studio.exe','prismanta-sim.exe') {
-        Copy-Item -LiteralPath (Join-Path $target "release/$file") -Destination $inputDir
+        Copy-Item -LiteralPath (Join-Path $target "mygo/$file") -Destination (Join-Path $inputDir $file)
     }
     Copy-Item -LiteralPath (Join-Path (Get-PrismantaBuildDirectory sim-zig-cc) 'prismanta_sim.dll') -Destination $inputDir
 }
@@ -48,6 +46,5 @@ foreach ($doc in 'README.md','README.zh-CN.md') {
     $text = (Get-Content -LiteralPath $doc -Raw) -replace '(src|srcset)="docs/assets/', '$1="https://raw.githubusercontent.com/ZiyuZ/Prismanta/main/docs/assets/'
     Set-Content -LiteralPath (Join-Path $inputDir $doc) -Value $text -Encoding utf8
 }
-cargo build --locked -p prismanta-update --bin prismanta-release
-& (Join-Path $target 'debug/prismanta-release.exe') $mode $tag $inputDir $out
+go run ./studio/cmd/package $mode $tag $inputDir $out
 if ($env:GITHUB_OUTPUT) { "packages=$out" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8 }

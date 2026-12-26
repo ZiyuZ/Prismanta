@@ -1,0 +1,74 @@
+package main
+
+import (
+	"os"
+
+	"github.com/ZiyuZ/Prismanta/studio/release"
+	"github.com/egoist/mygo/ui"
+)
+
+func (a *studio) checkUpdates(manual bool) {
+	if a.checking.Peek() {
+		return
+	}
+	a.checking.Set(true)
+	fw, c := a.firmware.Peek(), ui.Current()
+	go func() {
+		u, err := release.Check(fw)
+		c.Post(func() {
+			if a.closing {
+				return
+			}
+			a.checking.Set(false)
+			t := lang(a.english.Peek()).t
+			if err != nil {
+				if manual {
+					a.notice(t("检查更新失败", "Update check failed"), err.Error())
+				}
+				return
+			}
+			if !manual && (a.flow.Peek() != desktop || a.dialog.Peek() != nil || a.writing) {
+				return
+			}
+			if u == (release.Updates{}) {
+				if manual {
+					c.Toast(t("Studio 和固件均为最新版本", "Studio and firmware are up to date"))
+				}
+				return
+			}
+			actions := []action{a.cancel()}
+			if u.Firmware.Version != "" {
+				actions = append(actions, action{"Prismanta " + u.Firmware.Version, func() { a.installUpdate(u.Firmware, false) }})
+			}
+			if u.App.Version != "" {
+				actions = append(actions, action{"Studio " + u.App.Version, func() { a.installUpdate(u.App, true) }})
+			}
+			a.ask(t("有可用更新", "Updates available"), t("选择要更新的项目。Studio 更新后将重启，固件下载后将在安装向导中确认写入。", "Studio restarts after updating. Firmware downloads open the installer for confirmation."), actions...)
+		})
+	}()
+}
+func (a *studio) installUpdate(u release.Update, app bool) {
+	t := lang(a.english.Peek()).t
+	if app && (a.sim != nil || a.importing.Peek() || !a.saved.Peek().Equal(a.entries())) {
+		a.notice(t("暂时无法重启", "Cannot restart yet"), t("请关闭模拟器，完成导入并保存或同步更改。", "Close the simulator, finish importing and save or sync changes first."))
+		return
+	}
+	a.busy(t("正在下载并安装更新", "Downloading and installing update"), func() func() {
+		exe, err := os.Executable()
+		if err == nil {
+			err = u.Install(exe)
+		}
+		return func() {
+			if err != nil {
+				a.notice(t("更新失败", "Update failed"), err.Error())
+				return
+			}
+			if app {
+				a.finishClose()
+				return
+			}
+			a.firmware.Set(u.Version)
+			a.openInstaller()
+		}
+	})
+}

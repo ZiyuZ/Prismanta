@@ -10,7 +10,7 @@ static int pm_group_columns(const prismanta_app_t *a) {
     return pm_clamp_i32(pm_group_count(a), 1, 5);
 }
 static uint8_t pm_group_for_lut(uint8_t type) {
-    /* Index categories from prismanta-lut/catalog.rs. Keep Quick and All first. */
+    /* Index categories from studio/film/catalog.go. Keep Quick and All first. */
     switch (type) {
     case 13u: return 2u; /* Everyday */
     case 14u: return 3u; /* Cinematic */

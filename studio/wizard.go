@@ -1,0 +1,306 @@
+package main
+
+import (
+	"fmt"
+
+	"github.com/ZiyuZ/Prismanta/studio/release"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func (a *studio) wizard(l lang, st step) {
+	ui.Row().DragWindow().Style(row, s.Height(44), s.Padding(0, 0, 0, 14)).Children(func() {
+		ui.Image(a.logo).Style(s.Width(24), s.Height(24))
+		ui.Text("Prismanta Studio").Style(s.FontWeight(s.Bold))
+		ui.Box().Style(grow)
+		ui.Row().Style(s.Height(s.Fill)).Children(func() { a.windowPreferences(l); a.captionButtons(l) })
+	})
+	rule()
+	if st == welcome {
+		a.welcomePage(l)
+		return
+	}
+	ui.Column().Style(grow, s.Background(s.Palette.Background), s.Padding(12, 32), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(932), s.Gap(18)).Children(func() {
+			a.installSteps(l, st)
+			w := a.setup
+			ui.DynamicOn(w.task.Get, func(task installOperation) {
+				ui.Row().Style(row, s.MinHeight(334), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(9), s.Padding(20), s.Gap(30)).Children(func() {
+					if task != idle {
+						w.taskPanel(l, task)
+						return
+					}
+					ui.Column().Style(installEnter(-6), s.Width(404), s.Align(s.Center)).Children(func() {
+						switch st {
+						case connect:
+							usbDiagram(l)
+						case shortcut, service, driver:
+							cameraDiagram(st != shortcut)
+						default:
+							ui.Image(a.camera).Style(s.Width(404), s.Height(292))
+						}
+					})
+					ui.Column().Style(grow, installEnter(13), s.Gap(13), s.FontSize(16)).Children(func() {
+						a.installContent(l, st)
+					})
+				})
+				if task == idle {
+					a.installFooter(l, st)
+				} else {
+					ui.Box().Style(s.Height(40))
+				}
+			})
+		})
+	})
+	if st == connect || st == service {
+		a.monitor(st)
+	}
+}
+
+func (w *installation) taskPanel(l lang, task installOperation) {
+	t := l.t
+	label, detail := "", t("请保持 USB 连接，勿关闭相机。", "Keep the camera on and connected via USB.")
+	switch task {
+	case removing:
+		label = t("正在移除固件", "Removing firmware")
+	case deploying:
+		label = t("正在写入固件和资源", "Writing firmware and library")
+		if w.plan.Existing {
+			label = t("正在写入固件", "Writing firmware")
+		}
+	case activating:
+		label = t("正在激活 Prismanta", "Activating Prismanta")
+	case ejecting:
+		label = t("正在安全弹出相机", "Ejecting camera")
+	case binding:
+		label = t("正在安装 WinUSB", "Installing WinUSB")
+		detail = t("请在 Windows 提示中确认安装。", "Approve the installation in the Windows prompt.")
+	}
+	ui.Column().Style(grow, installEnter(8), s.Align(s.Center), s.Gap(18)).Children(func() {
+		ui.Text(label).Style(s.FontSize(22), s.FontWeight(s.Bold))
+		ui.Column().Style(s.Width(396), s.Gap(9)).Children(func() {
+			ui.ProgressBar(func() float64 {
+				p := w.transferred.Get()
+				if p.Total == 0 || p.Done == p.Total {
+					return -1
+				}
+				return float64(p.Done) / float64(p.Total)
+			}).Style(s.Width(s.Fill), s.Height(7))
+			if task == activating || task == deploying {
+				ui.Text(func() string {
+					p := w.transferred.Get()
+					switch {
+					case p.Total == 0:
+						return t("正在检查相机…", "Checking camera…")
+					case p.Done == p.Total:
+						return t("正在校验…", "Verifying…")
+					default:
+						return fmt.Sprintf(t("正在写入  %d%%", "Writing  %d%%"), 100*p.Done/p.Total)
+					}
+				}).Style(muted, s.AlignSelf(s.Center))
+			}
+		})
+		ui.Text(detail).Style(muted, s.FontSize(15))
+	})
+}
+
+func (a *studio) installContent(l lang, st step) {
+	t, w := l.t, a.setup
+	heading := func(label string) { ui.Text(label).Style(s.FontSize(22), s.FontWeight(s.Bold)) }
+	hint := func(label string) { ui.Text(label).Style(muted, s.FontSize(15)) }
+	switch st {
+	case connect:
+		heading(t("通过 USB 连接相机", "Connect via USB"))
+		ui.Text(t("打开相机并连接 USB 数据线。", "Turn on your camera and connect the USB cable."))
+		ui.Text(t("选择 PC (Storage)，按 MENU/SET 确认。", "Select PC (Storage) and press MENU/SET.")).Style(s.FontWeight(s.Bold))
+		hint(t("首次安装时，请在写入完成后按提示进入工程模式。", "For a first installation, follow the prompts to enter service mode after writing the firmware."))
+		a.connectionStatus(l, st)
+		if w.image != nil {
+			hint("Prismanta v" + release.Firmware(w.image))
+		}
+	case review:
+		d := w.plan
+		name := "Prismanta v" + d.Version
+		if d.Update {
+			heading(t("确认更新内容", "Confirm update"))
+			ui.Text(d.Target.Drive + "   v" + d.Installed + "  →  v" + d.Version)
+		} else {
+			heading(t("确认安装内容", "Confirm installation"))
+			ui.Text(d.Target.Drive + "   " + name)
+		}
+		if d.Existing {
+			hint(t("保留相机上的胶片、LUT 和偏好。", "Camera films, LUTs and preferences will be preserved."))
+		} else {
+			options := []string{t("精选", "Featured"), t("全部", "All")}
+			if w.custom {
+				options = append(options, t("我的配置", "My selection"))
+			}
+			ui.Segmented(w.selection, options...).FillEqually().Label(t("资源组合", "Library"))
+			ui.Text(func() string {
+				shelf := a.installShelf()
+				return summary(shelf, len(shelf.LUTs), l)
+			}).Style(muted)
+		}
+		en := a.prefs.value().English
+		if d.Existing {
+			en = d.Preferences.English
+		}
+		if en != bool(l) {
+			hint(t("机身菜单为英文，如需更改，请先返回「偏好」修改并同步。", "Camera menus are in Chinese. Change and sync the language in Preferences first if needed."))
+		}
+		if d.Existing {
+			if d.Pending {
+				hint(t("上次更新仍在等待机身加载。", "The previous update is still pending on the camera."))
+			}
+			ui.Switch(w.backup, t("备份原固件和启动配置", "Back up firmware and boot settings"))
+		}
+		if !d.Update {
+			hint(t("仅适用于 DC-G100D V1.5 / MC3231。临时激活可能随断电失效。", "DC-G100D V1.5 / MC3231 only. Activation may be lost after power-off."))
+		}
+		if release.Newer(d.Installed, d.Version) {
+			hint(t("卡上固件版本较新。请先返回偏好检查更新。", "Newer firmware on card. Check for updates in Preferences first."))
+		}
+	case eject:
+		heading(t("请安全弹出相机", "Safely eject your camera"))
+		hint(t("请关闭占用存储卡的窗口，重试或使用 Windows 安全弹出。", "Close any windows using the card and retry or eject through Windows."))
+	case shortcut:
+		if w.plan != nil && !w.plan.Update {
+			ui.Text(t("存储卡已安全弹出，可保持 USB 连接。", "Storage ejected. USB can stay connected.")).Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
+		}
+		heading(t("将 Fn4 设为 AF/AE LOCK", "Assign AF/AE LOCK to Fn4"))
+		ui.Text(t("在拍摄界面按下 Fn4，若左下角显示 AEL，表示设置正确。", "In shooting mode, press Fn4. AEL at the lower left confirms the assignment."))
+		hint(t("未显示 AEL 时，长按 Fn4 约 2 秒。若无响应，进入「自定义」→「操作」→「Fn 按钮设置」→「用拍摄模式设置」，将 Fn4 设为 AF/AE LOCK。", "If AEL is missing, hold Fn4 for two seconds. If nothing happens, use Custom → Operation → Fn Button Set → Setting in REC mode to assign AF/AE LOCK."))
+
+	case service:
+		heading(t("进入工程模式", "Enter service mode"))
+		ui.Text(t("保持 USB 连接，关闭相机，保留电池。", "Keep USB connected. Turn the camera off and leave the battery in place."))
+		ui.Text(t("按住 Fn4 + WB + DISP 开机，随后松开按键。", "Hold Fn4 + WB + DISP while switching on, then release the buttons.")).Style(s.FontWeight(s.Bold))
+		hint(t("相机可能显示正常拍摄画面。检测到工程模式后将自动激活。", "The normal shooting screen may appear. Activation starts automatically when Studio detects service mode."))
+		a.connectionStatus(l, st)
+	case driver:
+		heading(t("安装 WinUSB 驱动", "Install WinUSB"))
+		ui.Text(t("工程模式需要 Windows 自带的 WinUSB。仅驱动安装程序需要管理员权限。未使用正式签名时，安装程序会临时信任本机生成的证书，完成后将其移除。", "Service mode requires Windows WinUSB. Only driver setup requires administrator access. For locally signed packages, setup temporarily trusts a generated certificate and removes it after installation."))
+		hint(t("若安装失败，可用 Zadig 为 04DA:2370 绑定 WinUSB。请勿选择存储模式 2372。", "If setup fails, use Zadig for 04DA:2370 only. Do not select storage mode 2372."))
+	case complete:
+		if w.archive != "" {
+			heading(t("已从存储卡移除固件", "Firmware removed from the SD card"))
+			if w.reader {
+				ui.Text(t("请安全弹出存储卡。", "Safely eject the SD card."))
+			} else {
+				ui.Text(t("存储卡已安全弹出，请拔下 USB 线。", "Storage ejected. Disconnect the USB cable."))
+			}
+			ui.Text(t("关闭相机，待指示灯熄灭后取出电池再装回，以清除临时激活。", "Turn off the camera. Once the indicator goes out, remove and reinsert the battery to clear temporary activation.")).Style(s.FontWeight(s.Bold))
+			hint(t("资源和设置已保存在卡上的 ", "Library and settings saved on the card in ") + w.archive)
+			hint(t("下次安装时可重新选择胶片和 LUT。", "You can choose films and LUTs again on the next installation."))
+		} else if w.activated {
+			heading(t("激活完成", "Activation complete"))
+			ui.Text(t("关机后再开机，无需按住任何按键。", "Turn the camera off and on without holding any buttons.")).Style(s.FontWeight(s.Bold))
+			p := w.plan.Preferences
+			if !w.plan.Existing {
+				p = a.prefs.value()
+			}
+			ui.Row().Style(row, s.AlignSelf(s.Start), s.Gap(7), s.Background(s.Hex("#101010")), s.BorderWidth(1), s.BorderColor(s.Hex("#868686")), s.Padding(6, 10)).Children(func() {
+				ui.Icon(glyph("M2 8L6 12L14 4")).Style(s.TextColor(s.Hex("#ffde00")))
+				ui.Text(lang(p.English).t("Prismanta 已加载", "Prismanta loaded")).Style(s.TextColor(s.Hex("#ffffff")))
+			})
+			key := t("短按 ", "Press ")
+			if p.Hold {
+				key = t("长按 ", "Hold ")
+			}
+			ui.Text(key + p.Key + t(" 打开菜单。", " to open the menu."))
+			hint(t("可在机身设置或 Studio 偏好中更改快捷键。", "Change the shortcut on the camera or in Studio preferences."))
+		} else {
+			heading(t("固件已写入", "Firmware written"))
+			if w.reader {
+				ui.Text(t("安全弹出存储卡，插回已开机的相机以加载新固件。", "Safely eject the card and insert it into the powered-on camera to load the firmware."))
+			} else {
+				ui.Text(t("拔下 USB 线并打开 Prismanta 菜单。根据机身设置，固件将提示或自动重载。", "Disconnect USB and open the Prismanta menu. Reload will be prompted or automatic according to camera settings."))
+				hint(t("若已关闭更新检查，请在机身菜单选择「重新加载固件」。", "If update checks are off, choose Reload firmware in the camera menu."))
+			}
+		}
+	}
+}
+
+func (a *studio) connectionStatus(l lang, st step) {
+	w := a.setup
+	t := l.t
+	ui.DynamicOn(w.status.Get, func(state string) {
+		if state == "timeout" || state == "error" || state == "busy" {
+			if state == "timeout" {
+				ui.Text(t("尚未检测到相机。请检查 USB 连接后重试。", "No camera detected. Check the USB cable and retry.")).Style(muted)
+			} else if state == "busy" {
+				ui.Text(t("无法打开相机接口。请关闭占用相机的程序后重试。", "Cannot open the camera interface. Close other apps using the camera and retry.")).Style(muted)
+			}
+			ui.Button(t("重新检测", "Retry detection")).OnClick(func() { w.status.Set(""); a.monitor(st) })
+			return
+		}
+		line := t("正在检测相机…", "Looking for your camera…")
+		switch state {
+		case "multiple":
+			line = t("请仅连接一台相机。", "Connect one camera only.")
+		case "interrupted":
+			line = t("请重新进入工程模式。", "Restart the camera in service mode.")
+		case "storage":
+			line = t("请切换到工程模式。", "Switch to service mode.")
+		case "remove":
+			line = t("正在等待相机关机…", "Waiting for the camera to switch off…")
+		}
+		ui.Row().Style(row).Children(func() { ui.Spinner(); ui.Text(line).Style(muted) })
+	})
+}
+func usbDiagram(l lang) {
+	t := l.t
+	ui.Column().Style(s.Width(404), s.Height(270), s.Padding(14), s.Radius(6), s.Background(s.Hex("#09090a")), s.TextColor(s.Hex("#ffffff"))).Children(func() {
+		ui.Row().Style(row).Children(func() {
+			ui.Text(t("USB模式", "USB Mode")).Style(grow, s.TextColor(s.Hex("#409dff")), s.FontSize(18))
+			ui.Icon(glyph("M1 5H13V11H1Z M15 7V9 M4 7V9 M7 7V9 M10 7V9")).Style(s.Width(30), s.Height(30))
+		})
+		ui.Box().Style(grow)
+		ui.Column().Style(s.Width(292), s.AlignSelf(s.Center), s.Background(s.Hex("#28282a")), s.BorderWidth(1), s.BorderColor(s.Hex("#87878a"))).Children(func() {
+			for i, name := range []string{t("请选择USB模式", "Select USB mode"), "PC (Storage)", "PC (Webcam)"} {
+				ui.Row().Style(s.Height(42), s.Align(s.Center), s.Justify(s.Center), s.When(i == 1, s.Background(s.Hex("#ffde00")), s.TextColor(s.Hex("#111111")))).Children(func() { ui.Text(name).Style(s.FontSize(18)) })
+			}
+		})
+		ui.Box().Style(grow)
+	})
+}
+func cameraDiagram(all bool) {
+	diagram := ui.MustParseSVG(embedded("studio/assets/g100d-fn4.svg"))
+	ui.Box().Style(s.Width(404), s.Height(292), s.Background(s.Hex("#151618")), s.Radius(8)).Children(func() {
+		ui.Image(diagram).Style(s.Width(404), s.Height(292))
+		yellow := s.Hex("#ffde00")
+		if !all {
+			ui.Column().Style(s.Position(s.Absolute), s.Left(94), s.Top(170), s.Width(180), s.Background(s.Hex("#08090a")), s.TextColor(s.Hex("#efefef"))).Children(func() {
+				for i, entry := range []string{"LVF/MON", "AFL/AEL", "Q.MENU"} {
+					ui.Row().Style(s.Height(27), s.Align(s.Center), s.Padding(0, 9), s.FontWeight(s.Bold), s.When(i == 1, s.Background(yellow), s.TextColor(s.Hex("#111111")))).Children(func() {
+						ui.Text([]string{"Fn3", "Fn4", "Fn2"}[i])
+						ui.Box().Style(grow)
+						ui.Text(entry)
+					})
+				}
+			})
+		}
+		for i, p := range []struct {
+			key        string
+			x, y, from float32
+		}{
+			{"Fn4", 71, 100, 82}, {"WB", 344, 222, 264}, {"DISP", 346, 252, 264},
+		} {
+			if i > 0 && !all {
+				break
+			}
+			ui.Box().Style(s.Position(s.Absolute), s.Left(p.x-9), s.Top(p.y-9), s.Width(18), s.Height(18), s.Radius(9), s.BorderWidth(2), s.BorderColor(yellow), s.Background(s.RGBA(255, 205, 20, .36)))
+			x, start, width := p.from-58, p.from, p.x-p.from-9
+			if i == 0 {
+				x = p.x - 29
+				ui.Box().Style(s.Position(s.Absolute), s.Left(p.x-1), s.Top(36), s.Width(2), s.Height(p.y-45), s.Background(yellow))
+				width = 0
+				p.y = 24
+			}
+			ui.Box().Style(s.Position(s.Absolute), s.Left(start), s.Top(p.y-1), s.Width(width), s.Height(2), s.Background(yellow))
+			ui.Box().Style(s.Position(s.Absolute), s.Left(x), s.Top(p.y-12), s.Width(58), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Background(yellow), s.Radius(3)).Children(func() {
+				ui.Text(p.key).Style(s.TextColor(s.Hex("#181818")), s.FontSize(15), s.FontWeight(s.Bold))
+			})
+		}
+	})
+}

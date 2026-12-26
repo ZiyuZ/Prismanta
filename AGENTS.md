@@ -7,7 +7,7 @@ Read this file before modifying any code in Prismanta.
 - **No `.local/` or `.cache/` pollution in tracked code**: Tracked source files, build scripts (`justfile`, `CMakeLists.txt`), and public docs (`README.md`, `README.zh-CN.md`, `ARCHITECTURE.md`) must never depend on untracked local paths or reference repos that won't exist on another contributor's machine.
 - **Public vs. Internal separation**: Keep `README.md` and `README.zh-CN.md` strictly user-facing—only document supported hardware/features. Store internal notes, task checklists, and personal helper scripts inside `.local/` (gitignored).
 - **NEVER** commit firmware dumps, private keys, compiled `.BIN`/`.elf`/`.dll`/`.exe` files, or anything under `.local/` or `.cache/`.
-- Do **not** introduce Python scripts for GUI, end-user installers, or new permanent tools; implement host tools in `crates/` (Rust).
+- Do **not** introduce Python scripts for GUI, end-user installers, or new permanent tools; implement host tools in Go under `studio/` with narrow C interfaces where required.
 
 ## 2. Camera Firmware Rules (`firmware/`)
 
@@ -21,17 +21,17 @@ Read this file before modifying any code in Prismanta.
   - Never modify linker scripts or pinned trampoline addresses without explicitly verifying symbol layout (`nm`/`size`).
 - **Hardware safety**: Never write Flash from camera runtime code; always verify original bytes before installing RAM hooks.
 
-## 3. Host Rust Rules (`crates/`)
+## 3. Host Rules (`studio/`)
 
-- **Thin UI shell**: Keep `crates/prismanta-studio` (GPUI + GPUI Kit) strictly focused on UI layout, theming, and event wiring. Put all reusable logic in `prismanta-lut`, `prismanta-flash`, and `prismanta-sim`.
-- **GPUI version discipline**: Pin GPUI and GPUI Kit versions explicitly in `Cargo.toml`; verify API signatures against actual crate source before editing rather than guessing from outdated memory.
-- **FFI safety**: Isolate all `unsafe` C DLL calls inside `crates/prismanta-sim` with safe Rust wrappers and bounds-checked RGBA buffers (`960 * 640 * 4`).
-- **Build target location**: Cargo builds automatically go to `.local/target` via `.cargo/config.toml`. Do not override this to `target/`.
+- **Thin UI shell**: Use MyGo for native controls and event wiring. Keep business logic in the camera, film, release and simulator packages.
+- **Dependencies**: Pin versions in `go.mod`. Check APIs against the selected module source.
+- **Native boundaries**: Use Zig as the C compiler for Cgo and the driver helper. Keep WinUSB and DLL calls in their platform packages. Check buffer lengths and never retain Go pointers across calls.
+- **Build target location**: Use `studio/target.ps1` to resolve the shared output tree from CMake presets.
 
 ## 4. Verification Before Reporting Done
 
 - For `firmware/core/` changes: compile simulator DLL (`sim-zig-cc` or host CC) and run host tests with ASan/UBSan enabled; when ARM GCC is available, also verify `g100d-arm-gcc` builds cleanly within memory limits.
-- For `crates/` changes: run `cargo check` / `cargo test` for affected crates.
+- For Studio changes run `just check` and `just studio-go build`. Use `just snap` for UI changes.
 - Never claim hardware/camera execution succeeded unless actually tested on physical hardware by the user.
 
 ## 5. Others

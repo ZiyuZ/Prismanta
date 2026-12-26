@@ -10,7 +10,7 @@
   <img src="docs/assets/badges/status-alpha.svg" alt="Alpha 测试版" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="固件 · C11 + ARM Thumb-2" />
-  <img src="docs/assets/badges/studio-gpui.svg" alt="Studio · Rust + GPUI" />
+  <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
   <img src="docs/assets/badges/license-mit.svg" alt="Prismanta 自有代码采用 MIT 许可" />
 </p>
 
@@ -33,13 +33,15 @@
 >
 > 使用第三方固件可能导致相机运行异常或 SD 卡数据丢失。安装或更新前，请备份 SD 卡并确保电量充足。写入和激活期间，请勿关机或断开 USB 连接。
 
-安装需要一台 Windows x64 电脑和一根 USB 数据线。无需取出 SD 卡或使用读卡器。
+安装需要一台 Windows x64 电脑和一根 USB 数据线。首次安装需要按组合键进入工程模式，激活完成后再正常开机。
 
 1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** 的 Windows x64 ZIP。安装包已包含 Prismanta 固件。完整解压到可写目录，运行 `prismanta-studio.exe`，选择「安装 Prismanta 固件」。
-2. 使用 USB 数据线连接相机和电脑，在相机上选择 **PC (Storage)**。确认机型和版本。使用新卡时，可选择要安装的胶片和 LUT。选择「写入固件和资源」。待 Studio 提示磁盘已安全弹出后，拔下 USB 线。
-3. 在拍摄界面按下 **Fn4**。若屏幕左下角显示 **AEL**，请选择「下一步」。若未显示 AEL，请长按 Fn4 约 2 秒，选择 **AF/AE LOCK**。若长按后未显示设置菜单，请进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」，将 Fn4 设为 **AF/AE LOCK**。
-4. 关闭相机，同时按住 **Fn4 + WB + DISP** 开机。开机后松开按键，重新连接 USB 线。工程模式下仍可能显示拍摄画面。若出现「安装 USB 驱动」，请阅读[驱动说明](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.zh-CN.md)并按 Windows 提示授权。待 Studio 确认连接后，选择「完成安装」。全新激活需要两次工程模式会话；若 Studio 在第一部分完成后提示继续，请关闭相机，再次按住 **Fn4 + WB + DISP** 开机并重新连接 USB。
-5. 安装完成后，拔下 USB 线，**关机后再开机**。屏幕显示「Prismanta 已加载」后，短按 **Fn4** 打开菜单。
+2. 使用 USB 数据线连接相机和电脑，在相机上选择 **PC (Storage)**。确认机型和版本。使用新卡时，可选择要安装的胶片和 LUT。选择「写入固件和资源」。等待 Studio 提示存储卡已安全弹出，USB 线可保持连接。
+3. 在拍摄界面按下 **Fn4**。若屏幕左下角显示 **AEL**，表示设置正确。若未显示 AEL，请长按 Fn4 约 2 秒，选择 **AF/AE LOCK**。若长按后未显示设置菜单，请进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」，将 Fn4 设为 **AF/AE LOCK**。
+4. 选择「已确认，开始激活」。关闭相机，保留电池，按住 **Fn4 + WB + DISP** 开机，随后松开按键。工程模式下仍可能显示拍摄画面。Studio 将自动检测并激活。若出现「安装 USB 驱动」，请阅读[驱动说明](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.zh-CN.md)并按 Windows 提示授权。
+5. 激活完成后，拔下 USB 线，**关机后再开机**。屏幕显示「Prismanta 已加载」后，短按 **Fn4** 打开菜单。
+
+若激活中断，请按向导提示重新进入工程模式。Studio 会读取相机中的实际进度，再继续写入。
 
 ## 机身操作
 
@@ -71,7 +73,9 @@ Studio 启动时会分别检查 Prismanta 固件和 Studio 的更新，也可以
 
 ## 卸载
 
-拔下 USB 线并关闭相机，待指示灯熄灭后，**取出电池再装回**即可卸载 Prismanta。下次开机将使用原厂固件。SD 卡上的文件和设置会保留，若要再次使用 Prismanta，请在 Studio 中重新激活。
+如需移除卡上的固件，请先连接相机并选择 **PC (Storage)**。在 Studio「安装向导」的确认页选择「移除固件…」并确认。Studio 会删除当前固件，将 `PRISM` 中的其余内容保存在卡上的 `PRISM-backup-日期-时间` 文件夹中。照片和本机设置不变。下次安装时可重新选择资源。
+
+如只需解除临时激活，可跳过上一步。安全弹出后拔下 USB 线并关闭相机，待指示灯熄灭后，**取出电池再装回**。
 
 ## 致谢
 

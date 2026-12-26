@@ -22,8 +22,6 @@ jobs:
       - name: Require tagged commit on main
         if: github.event_name == 'push'
         run: git merge-base --is-ancestor HEAD origin/main
-      - run: rustup update stable --no-self-update
-      - run: rustup default stable
       - run: ./.github/scripts/tools.ps1 -Arm
       - name: Build and validate package
         id: package

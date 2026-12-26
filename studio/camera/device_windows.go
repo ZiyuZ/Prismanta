@@ -1,0 +1,346 @@
+package camera
+
+/*
+#cgo LDFLAGS: -lwinusb -lsetupapi -lcfgmgr32 -lole32 -lshell32 -ladvapi32
+#include "bridge.h"
+*/
+import "C"
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+type ServiceState string
+
+const (
+	Absent      ServiceState = "absent"
+	Storage     ServiceState = "storage"
+	Multiple    ServiceState = "multiple"
+	NeedsDriver ServiceState = "driver"
+	WinUSB      ServiceState = "winusb"
+)
+
+type DriverResult string
+
+const (
+	DriverReady     DriverResult = "ready"
+	DriverCancelled DriverResult = "cancelled"
+	DriverRestart   DriverResult = "restart"
+)
+
+type Device interface {
+	DetectService() (ServiceState, error)
+	InstallDriver() (DriverResult, error)
+	Activate(Progress, func(Progress)) (Activation, error)
+	Eject(string) error
+}
+
+var ErrCleanup = errors.New("driver certificate cleanup failed")
+var ErrInterfaceUnavailable = errors.New("cannot open WinUSB interface")
+
+type USB struct {
+	folder string
+	mu     sync.Mutex
+}
+
+func Backend(folder string) *USB { return &USB{folder: folder} }
+
+func (d *USB) log(operation string, result any, err error) {
+	if d.folder == "" {
+		return
+	}
+	f, e := os.OpenFile(filepath.Join(d.folder, "usb-watch.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if e == nil {
+		defer f.Close()
+		fmt.Fprintln(f, time.Now().Format(time.RFC3339), operation, result, err)
+	}
+}
+
+func (d *USB) InstallDriver() (DriverResult, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	state, err := d.installDriver()
+	d.log("driver", state, err)
+	return state, err
+}
+
+func (d *USB) Activate(expected Progress, report func(Progress)) (Activation, error) {
+	result, err := d.session(expected, false, report)
+	d.log("activate", result, err)
+	return result, err
+}
+
+func (d *USB) Status() (Activation, error) {
+	return d.session(Progress{}, true, nil)
+}
+
+// MeasureReads is only called by the explicit usb-read-test CLI command.
+func (d *USB) MeasureReads() (result ReadTrial, err error) {
+	return d.MeasureReadsWithOptions(ReadTrialOptions{
+		Delay:         writeDelay,
+		StageDelay:    stageDelay,
+		PacePreflight: true,
+	})
+}
+
+func (d *USB) MeasureReadsWithOptions(opts ReadTrialOptions) (result ReadTrial, err error) {
+	err = d.withUSB(func(device transport) error {
+		if opts.Log != nil {
+			if ep, ok := device.(interface{ endpoints() (byte, byte, int) }); ok {
+				out, in, pkt := ep.endpoints()
+				opts.Log(fmt.Sprintf("opened WinUSB interface: ep_out=0x%02x ep_in=0x%02x max_packet=%d", out, in, pkt))
+			}
+		}
+		result, err = runReadTrialWithOptions(device, time.Sleep, opts)
+		return err
+	})
+	return result, err
+}
+
+func (d *USB) session(expected Progress, inspect bool, report func(Progress)) (result Activation, err error) {
+	err = d.withUSB(func(device transport) error {
+		result, err = runSession(device, expected, inspect, time.Sleep, report)
+		return err
+	})
+	return result, err
+}
+
+func (d *USB) withUSB(run func(transport) error) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	usb := C.pm_open()
+	if usb == nil {
+		return ErrInterfaceUnavailable
+	}
+	defer C.pm_close(usb)
+	return run(&wire{usb})
+}
+
+// Also used by offline fixtures to exercise the same hardware-ID matcher
+// as both the Windows device scan and the elevated installer.
+func classify(ids []string, service string, problem uint32) int {
+	var properties []uint16
+	for _, id := range ids {
+		value, err := windows.UTF16FromString(id)
+		if err != nil {
+			return -1
+		}
+		properties = append(properties, value...)
+	}
+	properties = append(properties, 0, 0)
+	p, err := windows.UTF16PtrFromString(service)
+	if err != nil {
+		return -1
+	}
+	return int(C.pm_classify((*C.WCHAR)(unsafe.Pointer(&properties[0])), (*C.WCHAR)(unsafe.Pointer(p)), C.ULONG(problem)))
+}
+func (d *USB) DetectService() (ServiceState, error) {
+	switch C.pm_state() {
+	case C.PM_ABSENT:
+		return Absent, nil
+	case C.PM_STORAGE:
+		return Storage, nil
+	case C.PM_MULTIPLE:
+		return Multiple, nil
+	case C.PM_DRIVER:
+		return NeedsDriver, nil
+	case C.PM_WINUSB:
+		return WinUSB, nil
+	}
+	return "", ErrTarget
+}
+
+// The driver is the only elevated executable. Pin the file through UAC so
+// the installer cannot be exchanged between extraction and process start.
+func elevateDriver() (uint32, error) {
+	id, err := windows.FindResource(0, windows.ResourceID(10), windows.RT_RCDATA)
+	if err != nil {
+		return 0, err
+	}
+	data, err := windows.LoadResourceData(0, id)
+	if err != nil {
+		return 0, err
+	}
+	if !bytes.HasPrefix(data, []byte("MZ")) {
+		return 0, ErrInvalid
+	}
+	dir, err := os.MkdirTemp("", "prismanta-")
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(dir)
+	path := filepath.Join(dir, "prismanta-winusb.exe")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return 0, err
+	}
+	defer os.Remove(path)
+	_, err = f.Write(data)
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return 0, err
+	}
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return 0, err
+	}
+	lock := os.NewFile(uintptr(h), path)
+	defer lock.Close()
+	b, err := io.ReadAll(io.LimitReader(lock, int64(len(data))+1))
+	if err != nil || !bytes.Equal(b, data) {
+		return 0, ErrTarget
+	}
+	return uint32(C.pm_elevate((*C.WCHAR)(unsafe.Pointer(p)))), nil
+}
+
+func (d *USB) installDriver() (DriverResult, error) {
+	if C.pm_state() == C.PM_DRIVER {
+		code, err := elevateDriver()
+		if err != nil {
+			return "", err
+		}
+		switch windows.Errno(code) {
+		case 0, windows.ERROR_NOT_FOUND:
+		case windows.ERROR_CANCELLED:
+			return DriverCancelled, nil
+		case windows.ERROR_SUCCESS_REBOOT_REQUIRED:
+			return DriverRestart, nil
+		case 0xe0010001:
+			return "", ErrCleanup
+		default:
+			return "", windows.Errno(code)
+		}
+	}
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(350 * time.Millisecond) {
+		state, _ := d.DetectService()
+		if state == WinUSB {
+			return DriverReady, nil
+		}
+		if state == Multiple {
+			return "", ErrMultiple
+		}
+		if state == Storage {
+			break
+		}
+	}
+	return "", windows.ERROR_NOT_READY
+}
+
+func readerRoot(path string) (string, error) {
+	drive := strings.ToUpper(strings.TrimPrefix(path, `\\?\`))
+	if len(drive) != 3 || drive[0] < 'A' || drive[0] > 'Z' || drive[1:] != ":\\" {
+		return "", ErrTarget
+	}
+	p, _ := windows.UTF16PtrFromString(drive)
+	var guid [64]uint16
+	if windows.GetVolumeNameForVolumeMountPoint(p, &guid[0], uint32(len(guid))) != nil ||
+		windows.GetDriveType(&guid[0]) != windows.DRIVE_REMOVABLE {
+		return "", ErrTarget
+	}
+	root := windows.UTF16ToString(guid[:])
+	if isCamera(root) {
+		return "", ErrTarget
+	}
+	return root, nil
+}
+
+// pm_eject checks the G100D storage parent and physical disk on every
+// attempt, and pins both identities across a temporary Windows veto.
+func (d *USB) Eject(root string) error {
+	p, err := windows.UTF16PtrFromString(strings.TrimSuffix(root, "\\"))
+	if err != nil {
+		return err
+	}
+	var node, disk C.DWORD
+	for _, delay := range []time.Duration{0, 750 * time.Millisecond, 1500 * time.Millisecond} {
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+		code := windows.Errno(C.pm_eject((*C.WCHAR)(unsafe.Pointer(p)), &node, &disk))
+		if code == 0 {
+			return nil
+		}
+		if code != windows.ERROR_BUSY {
+			return code
+		}
+	}
+	return windows.ERROR_BUSY
+}
+
+type wire struct{ usb *C.pm_usb }
+
+func (w *wire) packetSize() int { return int(C.pm_packet(w.usb)) }
+func (w *wire) endpoints() (out, in byte, packet int) {
+	return byte(C.pm_ep_out(w.usb)), byte(C.pm_ep_in(w.usb)), int(C.pm_packet(w.usb))
+}
+
+func (w *wire) setup(index uint16) error {
+	if e := windows.Errno(C.pm_setup(w.usb, C.USHORT(index))); e != 0 {
+		if e == windows.ERROR_TIMEOUT {
+			return fmt.Errorf("%w: %w", ErrTimeout, e)
+		}
+		return e
+	}
+	return nil
+}
+func (w *wire) send(b []byte) error {
+	if len(b) == 0 {
+		return ErrInvalid
+	}
+	if e := windows.Errno(C.pm_write(w.usb, (*C.BYTE)(&b[0]), C.ULONG(len(b)))); e != 0 {
+		if e == windows.ERROR_TIMEOUT {
+			return fmt.Errorf("%w: %w", ErrTimeout, e)
+		}
+		return e
+	}
+	return nil
+}
+func (w *wire) receive(b []byte, ms int) (int, error) {
+	if len(b) == 0 {
+		return 0, ErrInvalid
+	}
+	var n C.ULONG
+	e := windows.Errno(C.pm_read(w.usb, (*C.BYTE)(&b[0]), C.ULONG(len(b)), C.ULONG(ms), &n))
+	if e == windows.ERROR_TIMEOUT {
+		return int(n), ErrTimeout
+	}
+	if e != 0 {
+		return int(n), e
+	}
+	return int(n), nil
+}
+
+func Reader(path string) Detector {
+	return func() (Volume, error) {
+		root, err := readerRoot(path)
+		if err != nil {
+			return Volume{}, err
+		}
+		v := Volume{Drive: path, Root: root}
+		p, err := windows.UTF16PtrFromString(root)
+		if err != nil {
+			return Volume{}, err
+		}
+		var flags uint32
+		err = windows.GetVolumeInformation(p, nil, 0, &v.Serial, nil, &flags, nil, 0)
+		v.ReadOnly = flags&windows.FILE_READ_ONLY_VOLUME != 0
+		return v, err
+	}
+}

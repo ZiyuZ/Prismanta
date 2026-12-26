@@ -10,7 +10,7 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
   <img src="docs/assets/badges/status-alpha.svg" alt="Status: Alpha" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="Firmware · C11 + ARM Thumb-2" />
-  <img src="docs/assets/badges/studio-gpui.svg" alt="Studio · Rust + GPUI" />
+  <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
   <img src="docs/assets/badges/license-mit.svg" alt="Prismanta code · MIT" />
 </p>
 
@@ -33,13 +33,15 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
 >
 > Third-party firmware may cause camera malfunctions or loss of data on the SD card. Before installing or updating, back up the card and charge the battery. Keep the camera on and USB connected during writes and activation.
 
-You'll need a Windows x64 PC and a USB data cable. Leave the SD card in the camera throughout setup.
+You'll need a Windows x64 PC and a USB data cable. For a first installation, start the camera in service mode and restart normally after activation.
 
 1. Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes the Prismanta firmware. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install Prismanta firmware**.
-2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version. If you're using a new card, choose which films and LUTs to install. Click **Write firmware and library**. Wait for Studio to confirm safe ejection before unplugging USB.
+2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version. If you're using a new card, choose which films and LUTs to install. Click **Write firmware and library**. Wait for Studio to confirm safe ejection. The USB cable can stay connected.
 3. In shooting mode, press **Fn4**. If **AEL** appears at the bottom left of the screen, continue to the next step. Otherwise, hold Fn4 for about two seconds and select **AF/AE LOCK**. If the settings don’t open, go to **Custom → Operation → Fn Button Set → Setting in REC mode** and assign Fn4 there.
-4. Switch the camera off. Hold **Fn4 + WB + DISP** while switching it on. Release the buttons and reconnect USB. The normal shooting screen may still appear in service mode. If **Install USB driver** appears, review the [driver instructions](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.md) and approve the Windows prompt. Once Studio confirms the connection, click **Finish installation**. A fresh activation uses two service-mode sessions; if Studio asks you to continue after the first part, switch the camera off, enter service mode again with **Fn4 + WB + DISP**, and reconnect USB.
+4. Select **Confirm and activate**. Switch the camera off and leave the battery in place. Hold **Fn4 + WB + DISP** while switching it on, then release the buttons. The normal shooting screen may still appear. Studio detects service mode and starts activation automatically. If **Install USB driver** appears, review the [driver instructions](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.md) and approve the Windows prompt.
 5. When the wizard reports that installation is complete, unplug USB and switch the camera off and back on normally. Look for **Prismanta loaded**, then briefly press **Fn4** to open the menu.
+
+If activation is interrupted, follow the wizard to re-enter service mode. Studio checks the camera’s progress before resuming.
 
 ## Camera controls
 
@@ -71,7 +73,9 @@ Studio checks for updates to both Prismanta firmware and Studio at startup. You 
 
 ## Uninstall
 
-Disconnect USB, switch the camera off and wait for the indicator to go out. **Remove and reinsert the battery** to clear Prismanta from memory. The camera will start with its stock firmware. Your files and settings stay on the SD card. To use Prismanta again, reactivate it in Studio.
+To remove the firmware from the SD card, connect the camera in **PC (Storage)** mode. Open Studio’s installation wizard and select **Remove firmware…** on the review screen. After confirmation, Studio deletes the active firmware and keeps the rest of `PRISM` in a dated `PRISM-backup-` folder on the card. Photos and local settings are preserved. You can choose a new library on the next installation.
+
+To clear only the temporary activation, skip the previous step. After safe ejection, disconnect USB and switch the camera off. Wait for the indicator to go out, then **remove and reinsert the battery**.
 
 ## Credits
 

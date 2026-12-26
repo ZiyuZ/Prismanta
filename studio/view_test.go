@@ -1,0 +1,308 @@
+package main
+
+import (
+	"image/png"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/ZiyuZ/Prismanta/studio/camera"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestTemporaryTitleBar(t *testing.T) {
+	a, err := newStudio("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []lang{false, true} {
+		tt := ui.NewTester(func() { a.titleBar(l) }, 940, 44)
+		tt.Frame()
+		badge, found := tt.Find(l.t("临时模式", "Temporary"))
+		install, ok := tt.Find(l.t("安装向导", "Install"))
+		closeButton, visible := tt.Find(l.t("关闭", "Close"))
+		if !found || !ok || !visible || install.X-badge.X-badge.W < 12 || closeButton.X+closeButton.W > 940 {
+			t.Fatalf("temporary title bar: badge %v, installer %v, close %v", badge, install, closeButton)
+		}
+		if dir := os.Getenv("PRISMANTA_SNAP_DIR"); dir != "" {
+			if err := savePNG(filepath.Join(dir, l.t("temporary-zh.png", "temporary-en.png")), tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestStudio(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Prismanta", "shelf.json")
+	a, err := newStudio(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(a.view, 1220, 760)
+	snap := func(file string) {
+		t.Helper()
+		dir := os.Getenv("PRISMANTA_SNAP_DIR")
+		if dir == "" {
+			return
+		}
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		// Drain background preview completions on the tester's UI thread.
+		for range 25 {
+			time.Sleep(10 * time.Millisecond)
+			tt.Frame()
+		}
+		tt.Advance(time.Second)
+		f, err := os.Create(filepath.Join(dir, file+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v; %q", label, err, tt.Texts())
+		}
+		tt.Advance(time.Second)
+	}
+	snap("home")
+	if a.pending() {
+		t.Fatal("unexpected changes at startup")
+	}
+	if !tt.DragRegionAt(ui.Point{X: 600, Y: 20}) {
+		t.Fatal("no title bar drag region")
+	}
+	tt.ClickCount(ui.Point{X: 600, Y: 20}, 2)
+	if tt.TitleBarDoubleClicks() != 1 {
+		t.Fatal("title bar double click was not forwarded")
+	}
+	for _, button := range []string{"最小化", "最大化", "关闭", "切换主题", "设备主页", "胶片模拟", "LUT 库", "安装向导", "同步到相机"} {
+		rect, ok := tt.Find(button)
+		if !ok || tt.DragRegionAt(rect.Center()) {
+			t.Fatalf("missing or draggable title button: %s", button)
+		}
+		if button == "最大化" && !tt.MaximizeButton().Contains(rect.Center()) {
+			t.Fatal("snap region missing")
+		}
+	}
+	click("安装向导")
+	if a.flow.Peek() != connect {
+		t.Fatal("installer button")
+	}
+	snap("install")
+	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: "0.1.9"}, false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	snap("review")
+	firstChoice, ok := tt.Find("精选")
+	secondChoice, secondOK := tt.Find("全部")
+	if !ok || !secondOK || firstChoice.W != secondChoice.W {
+		t.Fatal("preset widths", firstChoice, secondChoice)
+	}
+	a.flow.Set(connect)
+	tt.Frame()
+	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: "0.1.9", Installed: "0.1.9", Existing: true, Update: true}, false)
+	tt.Frame()
+	tt.Advance(time.Second)
+	snap("update")
+	click("移除固件…")
+	snap("remove-firmware")
+	click("取消")
+	a.setup.archive = "PRISM-backup-20261227-120000"
+	a.flow.Set(complete)
+	tt.Frame()
+	tt.Advance(time.Second)
+	snap("removed")
+	a.setup.archive = ""
+	a.flow.Set(shortcut)
+	tt.Frame()
+	snap("fn4")
+	a.flow.Set(service)
+	tt.Frame()
+	snap("service")
+	p := a.setup.transferred
+	p.Set(camera.Progress{Done: 22, Total: 44})
+	a.setup.task.Set(activating)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if !tt.HasText("正在写入  50%") {
+		t.Fatal("missing activation progress", tt.Texts())
+	}
+	snap("activation-progress")
+	p.Set(camera.Progress{Done: 44, Total: 44})
+	tt.Frame()
+	if !tt.HasText("正在校验…") {
+		t.Fatal("missing verification phase", tt.Texts())
+	}
+	a.setup.task.Set(idle)
+	tt.Frame()
+	a.flow.Set(welcome)
+	tt.Frame()
+	snap("welcome")
+	if err := tt.Hover("安装 Prismanta"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	snap("welcome-hover")
+	click("安装 Prismanta")
+	click("返回 Studio")
+	click("Bleach bypass")
+	if a.page.Peek() != 2 || a.lutIndex.Peek() != 1 {
+		t.Fatal("LUT shortcut")
+	}
+	snap("luts")
+	click("Cool matte")
+	if a.lutIndex.Peek() != 2 {
+		t.Fatal("LUT selection")
+	}
+	click("偏好")
+	snap("preferences")
+	click("胶片模拟 · 全部")
+	click("快捷 LUT · 全部")
+	if len(a.selectedFilms()) != len(a.slots) || len(a.quickIDs()) != len(a.luts) {
+		t.Fatal("bulk selection")
+	}
+	click("胶片模拟 · 精选")
+	click("快捷 LUT · 精选")
+	if len(a.selectedFilms()) != 31 || len(a.quickIDs()) != 6 {
+		t.Fatal("restore featured sets")
+	}
+	click("Fn2")
+	click("长按")
+	click("自动")
+	if p := a.prefs.value(); p.Key != "Fn2" || !p.Hold || p.UpdateMode != 2 {
+		t.Fatal(p)
+	}
+	click("设备主页")
+	click("Portra 400")
+	if !tt.HasText("强度") || a.selected.Peek() != "Portra 400" {
+		t.Fatal(tt.Texts())
+	}
+	snap("films")
+	a.askToClose()
+	tt.Advance(time.Second)
+	snap("close-sync")
+	click("取消")
+	if !a.pending() || a.closing {
+		t.Fatal("cancelled close")
+	}
+	click("同步到相机")
+	snap("sync")
+	click("取消")
+	click("切换胶片选择 · Classic Neg")
+	if len(a.selectedFilms()) != 30 {
+		t.Fatal("remove film")
+	}
+	click("已选")
+	if _, ok := tt.Find("Classic Neg"); ok {
+		t.Fatal("excluded film in selection")
+	}
+	click("全部")
+	a.local.Set(a.photos[2])
+	a.sample.Set(-1)
+	tt.Frame()
+	if a.sample.Peek() != -1 {
+		t.Fatal("local photo selection lost")
+	}
+	click("建筑")
+	if a.sample.Peek() != 0 {
+		t.Fatal("cannot return from local photo to sample")
+	}
+	click("左右对比")
+	if !a.compare.Peek() {
+		t.Fatal("comparison did not open")
+	}
+	click("Acros 100")
+	if a.selected.Peek() != "Acros 100" {
+		t.Fatal(a.selected.Peek())
+	}
+	tt.Resize(960, 640)
+	click("切换主题")
+	snap("compare")
+	click("EN")
+	if !tt.HasText("Shadows") {
+		t.Fatal(tt.Texts())
+	}
+	snap("english")
+	a.openInstaller()
+	tt.Resize(940, 640)
+	tt.Frame()
+	snap("install-en")
+	click("中文")
+	snap("install-dark")
+	click("EN")
+	a.flow.Set(shortcut)
+	tt.Frame()
+	snap("fn4-en")
+	a.flow.Set(welcome)
+	tt.Frame()
+	snap("welcome-en")
+	click("Film simulations")
+	if a.page.Peek() != 1 || a.flow.Peek() != desktop {
+		t.Fatal("welcome navigation")
+	}
+	tt.Resize(960, 640)
+	tt.Frame()
+	first, ok := tt.Find("Classic Neg")
+	if !ok {
+		t.Fatal("missing first film")
+	}
+	third, ok := tt.Find("Vision 2383")
+	if !ok {
+		t.Fatal("missing third film")
+	}
+	tt.Drag(first.Center(), ui.Point{X: third.Center().X, Y: third.Center().Y + 8})
+	tt.Advance(time.Second)
+	if a.order.Peek()[0] != "Portra 400" {
+		t.Fatal(a.order.Peek()[:4])
+	}
+	click("Acros 100")
+	a.slots["Acros 100"].strength.Set(40)
+	tt.Frame()
+	click("Reset")
+	if a.slots["Acros 100"].strength.Peek() != 100 {
+		t.Fatal("reset failed")
+	}
+	a.slots["Acros 100"].contrast.Set(6)
+	tt.Frame()
+	click("Sync with camera")
+	click("Keep locally")
+	restored, err := newStudio(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.prefs.value() != a.prefs.value() {
+		t.Fatal("lost preferences")
+	}
+	if !restored.pending() {
+		t.Fatal("saving a draft cleared the sync reminder")
+	}
+	if restored.slots["Classic Neg"].included.Peek() {
+		t.Fatal("lost film selection")
+	}
+	if restored.order.Peek()[0] != "Portra 400" || restored.slots["Acros 100"].contrast.Peek() != 6 {
+		t.Fatal("local changes lost")
+	}
+	click("Search")
+	tt.Type("Ilford")
+	tt.Advance(time.Second)
+	if a.slots[a.selected.Peek()].Brand != "ILFORD" {
+		t.Fatal(a.selected.Peek())
+	}
+}
+
+func TestFilteredMove(t *testing.T) {
+	order := []string{"a", "b", "c", "d"}
+	visible := []string{"a", "c", "d"}
+	got := replaceVisible(order, visible, ui.MoveItems(visible, []int{0}, 3))
+	if !slices.Equal(got, []string{"c", "b", "d", "a"}) {
+		t.Fatal(got)
+	}
+}
