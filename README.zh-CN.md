@@ -19,8 +19,8 @@
 </div>
 
 <p align="center">
-  <img src="docs/assets/g100d-zh.jpg" alt="模拟器中的 G100D 胶片选择菜单，当前选中 Classic Neg" width="720" /><br />
-  <em>模拟器画面，实机显示和成像效果可能有所不同。</em>
+  <img src="docs/assets/g100d-zh.gif" alt="G100D 模拟器依次切换彩色和黑白胶片，再预览 Teal &amp; Orange 和 Bleach bypass 两款 LUT" width="720" /><br />
+  <em>在模拟器中切换胶片和快捷 LUT。实机显示和成像效果可能有所不同。</em>
 </p>
 
 > [!NOTE]
@@ -35,10 +35,10 @@
 
 安装需要一台 Windows x64 电脑和一根 USB 数据线。首次安装需要按组合键进入工程模式，激活完成后再正常开机。
 
-1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** 的 Windows x64 ZIP。安装包已包含 Prismanta 固件。完整解压到可写目录，运行 `prismanta-studio.exe`，选择「安装 Prismanta 固件」。
+1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** 的 Windows x64 ZIP。安装包已包含 Prismanta 固件。完整解压到可写目录，运行 `prismanta-studio.exe`，选择「安装 Prismanta」。
 2. 使用 USB 数据线连接相机和电脑，在相机上选择 **PC (Storage)**。确认机型和版本。使用新卡时，可选择要安装的胶片和 LUT。选择「写入固件和资源」。等待 Studio 提示存储卡已安全弹出，USB 线可保持连接。
 3. 在拍摄界面按下 **Fn4**。若屏幕左下角显示 **AEL**，表示设置正确。若未显示 AEL，请长按 Fn4 约 2 秒，选择 **AF/AE LOCK**。若长按后未显示设置菜单，请进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」，将 Fn4 设为 **AF/AE LOCK**。
-4. 选择「已确认，开始激活」。关闭相机，保留电池，按住 **Fn4 + WB + DISP** 开机，随后松开按键。工程模式下仍可能显示拍摄画面。Studio 将自动检测并激活。若出现「安装 USB 驱动」，请阅读[驱动说明](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.zh-CN.md)并按 Windows 提示授权。
+4. 选择「已确认，开始激活」。关闭相机，保留电池，按住 **Fn4 + WB + DISP** 开机，随后松开按键。工程模式下仍可能显示拍摄画面。Studio 将自动检测并激活。若出现「安装驱动」，请阅读[驱动说明](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.zh-CN.md)并按 Windows 提示授权。
 5. 激活完成后，拔下 USB 线，**关机后再开机**。屏幕显示「Prismanta 已加载」后，短按 **Fn4** 打开菜单。
 
 若激活中断，请按向导提示重新进入工程模式。Studio 会读取相机中的实际进度，再继续写入。
@@ -53,23 +53,23 @@
 
 ## 通过 Studio 管理相机
 
-用 USB 连接相机并选择 **PC (Storage)**。在 Studio 中可以调整胶片顺序、整理快捷 LUT 和设置机身快捷键。修改完成后，在标题栏选择「**应用到相机**」并确认写入。
+用 USB 连接相机并选择 **PC (Storage)**。在 Studio 中可以调整胶片顺序、整理快捷 LUT 和设置机身快捷键。修改完成后，点击标题栏的同步图标，选择「写入相机」。
 
 在「LUT 库」中选择「导入」，可直接打开 `.cube` 文件或包含它们的 ZIP 压缩包，包括从 [LUMIX Lab 分享](https://av.jpn.support.panasonic.com/support/global/cs/soft/lumix_lab/en/cts/d0.html)的压缩包。导入的 LUT 位于「自定义」中。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-zh-dark.png" />
-    <img src="docs/assets/studio-zh-light.png" alt="Prismanta Studio 设备主页，显示 Prismanta 固件版本、胶片顺序、快捷 LUT 预览和机身偏好" width="900" />
+    <img src="docs/assets/studio-zh-light.png" alt="Prismanta Studio 主页，显示原图与胶片效果的对比滑块、快捷 LUT 和固件版本" width="900" />
   </picture>
 </p>
 
 ## 更新
 
-Studio 启动时会分别检查 Prismanta 固件和 Studio 的更新，也可以在「偏好」中手动检查。
+Studio 默认在启动时检查固件和应用更新，也可在「偏好」中选择「检查更新」。
 
-- **Prismanta 固件**　连接相机并选择 **PC (Storage)**，在 Studio 中选择「更新固件」，按提示操作。
-- **Studio**　请先将修改应用到相机，再选择「更新并重启」。
+- **Prismanta 固件**　连接相机并选择 **PC (Storage)**，在更新提示中选择新版 **Prismanta**，然后在向导中选择「写入固件」。安全弹出后断开 USB，打开机身上的 Prismanta 菜单。若已关闭更新检查，请在机身 Prismanta 设置中选择「重载固件」。
+- **Studio**　关闭模拟器，保存或同步修改，再选择新版 **Studio**。更新完成后，Studio 会自动重启。
 
 ## 卸载
 

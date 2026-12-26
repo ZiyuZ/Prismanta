@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -34,6 +36,83 @@ func TestTemporaryTitleBar(t *testing.T) {
 	}
 }
 
+func saveView(t *testing.T, tt *ui.Tester, file string) {
+	t.Helper()
+	dir := os.Getenv("PRISMANTA_SNAP_DIR")
+	if dir == "" {
+		return
+	}
+	// Drain background preview completions on the tester's UI thread.
+	for range 25 {
+		time.Sleep(10 * time.Millisecond)
+		tt.Frame()
+	}
+	tt.Advance(time.Second)
+	if err := simulator.SavePNG(filepath.Join(dir, file+".png"), tt.Image()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func firmwareVersion(t *testing.T) string {
+	t.Helper()
+	header, err := os.ReadFile("../firmware/core/include/prismanta_core.h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := regexp.MustCompile(`(?m)^#define PRISMANTA_FIRMWARE_VERSION "([^"]+)"`).FindSubmatch(header)
+	if match == nil {
+		t.Fatal("missing firmware version")
+	}
+	return string(match[1])
+}
+
+// Capture the actual home view and camera LCD without a connected device.
+func TestReadmeScreenshots(t *testing.T) {
+	dir := os.Getenv("PRISMANTA_SNAP_DIR")
+	if dir == "" {
+		t.Skip("run just snap to capture documentation")
+	}
+	engine, err := simulator.LoadDLL(os.Getenv("PRISMANTA_TEST_DLL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	version := firmwareVersion(t)
+	for _, l := range []lang{false, true} {
+		code := l.t("zh", "en")
+		a, err := openStudio(filepath.Join(t.TempDir(), "shelf.json"), bool(l))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.firmware.Set(version)
+		for i, theme := range []string{"light", "dark"} {
+			dark := i == 1
+			a.settings.Dark = &dark
+			tt := ui.NewTester(a.view, 1220, 760)
+			saveView(t, tt, "studio-"+code+"-"+theme)
+			tt.Close()
+		}
+
+		a.page.Set(1)
+		v := &simWindow{engine: engine, frame: ui.NewSignal[*ui.Bitmap](nil), slow: ui.NewSignal(false)}
+		if err := a.mountPreview(v, true); err != nil {
+			t.Fatal(err)
+		}
+		// Follow the camera's own picker and return to Films for the loop.
+		const set, back, frontPrev, frontNext, rearNext = 5, 7, 11, 12, 14
+		keys := []int{rearNext, rearNext, rearNext, rearNext, back, frontNext, set, rearNext, rearNext, back, frontPrev}
+		for i := 0; i <= len(keys); i++ {
+			if i > 0 {
+				engine.Key(keys[i-1])
+				v.paint(false, false)
+			}
+			if err := simulator.SavePNG(filepath.Join(dir, fmt.Sprintf("g100d-%s-%02d.png", code, i)), v.image); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestStudio(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "Prismanta", "shelf.json")
 	a, err := newStudio(path)
@@ -41,22 +120,7 @@ func TestStudio(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(a.view, 1220, 760)
-	snap := func(file string) {
-		t.Helper()
-		dir := os.Getenv("PRISMANTA_SNAP_DIR")
-		if dir == "" {
-			return
-		}
-		// Drain background preview completions on the tester's UI thread.
-		for range 25 {
-			time.Sleep(10 * time.Millisecond)
-			tt.Frame()
-		}
-		tt.Advance(time.Second)
-		if err := simulator.SavePNG(filepath.Join(dir, file+".png"), tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-	}
+	snap := func(file string) { saveView(t, tt, file) }
 	click := func(label string) {
 		t.Helper()
 		if err := tt.Click(label); err != nil {
@@ -89,7 +153,8 @@ func TestStudio(t *testing.T) {
 		t.Fatal("installer button")
 	}
 	snap("install")
-	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: "0.1.9"}, false)
+	version := firmwareVersion(t)
+	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version}, false)
 	tt.Frame()
 	tt.Advance(time.Second)
 	snap("review")
@@ -100,7 +165,7 @@ func TestStudio(t *testing.T) {
 	}
 	a.flow.Set(connect)
 	tt.Frame()
-	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: "0.1.9", Installed: "0.1.9", Existing: true, Update: true}, false)
+	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version, Installed: "0.1.9", Existing: true, Update: true}, false)
 	tt.Frame()
 	tt.Advance(time.Second)
 	snap("update")

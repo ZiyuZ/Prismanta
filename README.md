@@ -19,8 +19,8 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
 </div>
 
 <p align="center">
-  <img src="docs/assets/g100d-en.jpg" alt="The G100D film picker in the simulator with Classic Neg selected" width="720" /><br />
-  <em>Simulator preview. The camera display and final image may differ.</em>
+  <img src="docs/assets/g100d-en.gif" alt="G100D simulator switching between color and black-and-white film simulations, then previewing Teal &amp; Orange and Bleach bypass" width="720" /><br />
+  <em>Film simulations and Quick LUTs in the simulator. The camera display and final image may differ.</em>
 </p>
 
 > [!NOTE]
@@ -35,10 +35,10 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
 
 You'll need a Windows x64 PC and a USB data cable. For a first installation, start the camera in service mode and restart normally after activation.
 
-1. Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes the Prismanta firmware. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install Prismanta firmware**.
+1. Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes the Prismanta firmware. Extract the entire ZIP to a writable folder, run `prismanta-studio.exe` and choose **Install Prismanta**.
 2. Connect the camera via USB and select **PC (Storage)** on the camera. Check the model and version. If you're using a new card, choose which films and LUTs to install. Click **Write firmware and library**. Wait for Studio to confirm safe ejection. The USB cable can stay connected.
 3. In shooting mode, press **Fn4**. If **AEL** appears at the bottom left of the screen, continue to the next step. Otherwise, hold Fn4 for about two seconds and select **AF/AE LOCK**. If the settings don’t open, go to **Custom → Operation → Fn Button Set → Setting in REC mode** and assign Fn4 there.
-4. Select **Confirm and activate**. Switch the camera off and leave the battery in place. Hold **Fn4 + WB + DISP** while switching it on, then release the buttons. The normal shooting screen may still appear. Studio detects service mode and starts activation automatically. If **Install USB driver** appears, review the [driver instructions](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.md) and approve the Windows prompt.
+4. Select **Confirm and activate**. Switch the camera off and leave the battery in place. Hold **Fn4 + WB + DISP** while switching it on, then release the buttons. The normal shooting screen may still appear. Studio detects service mode and starts activation automatically. If **Install driver** appears, review the [driver instructions](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.md) and approve the Windows prompt.
 5. When the wizard reports that installation is complete, unplug USB and switch the camera off and back on normally. Look for **Prismanta loaded**, then briefly press **Fn4** to open the menu.
 
 If activation is interrupted, follow the wizard to re-enter service mode. Studio checks the camera’s progress before resuming.
@@ -53,23 +53,23 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 
 ## Manage the camera in Studio
 
-Connect the camera via USB and select **PC (Storage)**. In Studio, you can reorder films, organize Quick LUTs and set the camera shortcut. Click **Apply to camera** in the title bar and confirm the write.
+Connect the camera via USB and select **PC (Storage)**. In Studio, you can reorder films, organize Quick LUTs and set the camera shortcut. Click the sync icon in the title bar, then select **Write to camera**.
 
 In the LUT library, select **Import** to open `.cube` files or ZIP archives containing them, including archives [shared from LUMIX Lab](https://av.jpn.support.panasonic.com/support/global/cs/soft/lumix_lab/en/cts/d0.html). Imported LUTs appear under **Custom**.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-en-dark.png" />
-    <img src="docs/assets/studio-en-light.png" alt="Prismanta Studio showing the Prismanta firmware version, film order, Quick LUT previews and camera preferences" width="900" />
+    <img src="docs/assets/studio-en-light.png" alt="Prismanta Studio home screen with a before-and-after slider, Quick LUTs and the firmware version" width="900" />
   </picture>
 </p>
 
 ## Updates
 
-Studio checks for updates to both Prismanta firmware and Studio at startup. You can also check manually in **Preferences**.
+By default, Studio checks for firmware and app updates at startup. You can also select **Check for updates** in **Preferences**.
 
-- **Prismanta firmware** — Connect the camera in **PC (Storage)** mode, select **Update firmware** and follow the prompts in Studio.
-- **Studio** — Apply pending changes to the camera, then choose **Update and restart**.
+- **Prismanta firmware** — Connect the camera in **PC (Storage)** mode. Select the new **Prismanta** version, then choose **Write firmware** in the wizard. After safe ejection, disconnect USB and open the Prismanta menu. If update checks are off, select **Reload** in the camera’s Prismanta settings.
+- **Studio** — Close the simulator and save or sync your changes. Select the new **Studio** version. Studio restarts after the update.
 
 ## Uninstall
 
