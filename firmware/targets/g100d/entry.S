@@ -133,8 +133,8 @@ orig_key_scan:
 orig_touch_dispatch:
     .word 0x04E8C105
 
-    /* Keep the existing warm-restart entry points fixed. Both still builders
-     * use the same ABI, including the original return address. */
+    /* Keep the existing warm-restart entry points fixed. Both still-image
+     * JPEG builders share this ABI and preserve the original return address. */
     .thumb_func
     .global prismanta_jpeg_tramp
 prismanta_jpeg_tramp:

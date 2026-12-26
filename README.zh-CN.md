@@ -38,7 +38,7 @@
 1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** 的 Windows x64 ZIP。安装包已包含 Prismanta 固件。完整解压到可写目录，运行 `prismanta-studio.exe`，选择「安装 Prismanta 固件」。
 2. 使用 USB 数据线连接相机和电脑，在相机上选择 **PC (Storage)**。确认机型和版本。使用新卡时，可选择要安装的胶片和 LUT。选择「写入固件和资源」。待 Studio 提示磁盘已安全弹出后，拔下 USB 线。
 3. 在拍摄界面按下 **Fn4**。若屏幕左下角显示 **AEL**，请选择「下一步」。若未显示 AEL，请长按 Fn4 约 2 秒，选择 **AF/AE LOCK**。若长按后未显示设置菜单，请进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」，将 Fn4 设为 **AF/AE LOCK**。
-4. 关闭相机，同时按住 **Fn4 + WB + DISP** 开机。开机后松开按键，重新连接 USB 线。工程模式下仍可能显示拍摄画面。待 Studio 检测到工程模式后，选择「完成安装」。
+4. 关闭相机，同时按住 **Fn4 + WB + DISP** 开机。开机后松开按键，重新连接 USB 线。工程模式下仍可能显示拍摄画面。若出现「安装 USB 驱动」，请阅读[驱动说明](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.zh-CN.md)并按 Windows 提示授权。待 Studio 确认连接后，选择「完成安装」。全新激活需要两次工程模式会话；若 Studio 在第一部分完成后提示继续，请关闭相机，再次按住 **Fn4 + WB + DISP** 开机并重新连接 USB。
 5. 安装完成后，拔下 USB 线，**关机后再开机**。屏幕显示「Prismanta 已加载」后，短按 **Fn4** 打开菜单。
 
 ## 机身操作

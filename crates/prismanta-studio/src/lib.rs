@@ -26,7 +26,7 @@ use gpui_kit::*;
 use prismanta_flash::{
     LUTS_FILENAME, SdCardInfo, inspect_sd_dir,
     install::LoaderImage,
-    usb_service::{RamStepResult, UsbService},
+    usb_service::RamStepResult,
     usb_watch::{Observation, Progress, ProgressState, UsbLog, UsbWatch},
     write_nlut_pack,
 };
@@ -45,6 +45,10 @@ use state::{LutEntry, LutSource, StudioScreen, StudioState};
 use views::firmware::StoragePhase;
 
 const STUDIO_ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.png"));
+#[cfg(usb_helper)]
+const USB_HELPER: &[u8] = include_bytes!(env!("PRISMANTA_USB_HELPER"));
+#[cfg(not(usb_helper))]
+const USB_HELPER: &[u8] = &[];
 
 fn activation_phase(
     result: Option<&Result<RamStepResult, prismanta_flash::FlashError>>,
@@ -84,6 +88,15 @@ fn activation_error(lang: i18n::UiLang, error: &prismanta_flash::FlashError) -> 
 #[cfg(test)]
 mod tests {
     use super::STUDIO_ICON;
+
+    #[cfg(usb_helper)]
+    #[test]
+    fn bundled_winusb_helper() {
+        let helper = super::USB_HELPER;
+        assert!(helper.starts_with(b"MZ"));
+        let inf = include_bytes!("../../prismanta-flash/driver/prismanta.inf");
+        assert!(helper.windows(inf.len()).any(|b| b == inf));
+    }
 
     #[test]
     fn interrupted_installation_returns_to_service_instructions() {
@@ -419,6 +432,7 @@ impl PrismantaStudio {
         if self.state.screen != screen {
             let leaving_install = self.state.screen == StudioScreen::Install;
             if self.state.ram_activating
+                || self.usb_observation == Some(Observation::DriverInstalling)
                 || (self.syncing_card && (self.storage.active() || screen == StudioScreen::Install))
             {
                 return;
@@ -910,6 +924,10 @@ impl PrismantaStudio {
     }
 
     fn start_service_check(&mut self, cx: &mut Context<Self>) {
+        self.check_service(false, cx);
+    }
+
+    fn check_service(&mut self, install: bool, cx: &mut Context<Self>) {
         #[cfg(feature = "snapshots")]
         if self.is_snapshot {
             return;
@@ -917,6 +935,9 @@ impl PrismantaStudio {
         if self.state.ram_activating
             || self.usb_watch_stop.is_some()
             || !matches!(self.storage, StoragePhase::Connection)
+            || (install
+                && (USB_HELPER.is_empty()
+                    || self.usb_observation != Some(Observation::DriverRequired)))
         {
             return;
         }
@@ -924,17 +945,27 @@ impl PrismantaStudio {
         let generation = self.usb_watch_generation;
         let (stop, requests) = std::sync::mpsc::channel();
         self.usb_watch_stop = Some(stop);
+        if install {
+            self.usb_observation = Some(Observation::DriverInstalling);
+        }
         self.state.clear_sync_feedback();
         cx.notify();
         let (tx, rx) = async_channel::bounded(1);
         std::thread::spawn(move || {
             let mut log = UsbLog::beside_executable();
-            // Enumeration only. Never open the service interface automatically.
-            let mut last = Observation::Absent;
-            UsbWatch::passive().check_once(requests, |event| {
-                log.record(format_args!("{event:?}"));
-                last = event;
-            });
+            #[cfg(windows)]
+            let last = if install {
+                prismanta_flash::usb_driver::install(USB_HELPER, requests)
+            } else {
+                prismanta_flash::usb_driver::wait_for_service(requests, false)
+            };
+            #[cfg(not(windows))]
+            let last = {
+                let mut last = Observation::Absent;
+                UsbWatch::passive().check_once(requests, |event| last = event);
+                last
+            };
+            log.record(format_args!("{last:?}"));
             let _ = tx.try_send(last);
         });
         cx.spawn(async move |this, cx| {
@@ -984,7 +1015,11 @@ impl PrismantaStudio {
             let mut log = UsbLog::beside_executable();
             let mut watch = UsbWatch::passive();
             watch.poll(|event| log.record(format_args!("{event:?}")));
-            let res = UsbService::open().and_then(|svc| {
+            #[cfg(windows)]
+            let service = prismanta_flash::usb_driver::open_for_activation();
+            #[cfg(not(windows))]
+            let service = prismanta_flash::usb_service::UsbService::open();
+            let res = service.and_then(|svc| {
                 let res = svc.activate_ram_session_with_progress(|event| {
                     let _ = progress_tx.try_send(event);
                 });

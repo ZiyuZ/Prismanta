@@ -1,0 +1,32 @@
+[Version]
+Signature="$Windows NT$"
+Class=USBDevice
+ClassGuid={88BAE032-5A81-49f0-BC3D-A4FF138216D6}
+Provider=%Provider%
+CatalogFile=prismanta.cat
+DriverVer=01/01/2026,1.0.0.0
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTamd64.10.0
+
+[Models.NTamd64.10.0]
+%Camera%=Service,USB\VID_04DA&PID_2370
+
+[Service.NT]
+Include=winusb.inf
+Needs=WINUSB.NT
+
+[Service.NT.Services]
+Include=winusb.inf
+Needs=WINUSB.NT.Services
+
+[Service.NT.HW]
+AddReg=DeviceInterface
+
+[DeviceInterface]
+HKR,,DeviceInterfaceGUIDs,0x00010000,"{B23C9855-9CBA-462F-98B4-D67696D18690}"
+
+[Strings]
+Provider="Prismanta"
+Camera="LUMIX G100D Service (WinUSB)"

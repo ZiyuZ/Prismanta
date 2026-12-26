@@ -91,6 +91,12 @@ fn options() -> Option<Options> {
     if page == "fn4" {
         pages.extend([("wizard-fn4", StudioScreen::Install)]);
     }
+    if page == "driver" {
+        pages.extend([
+            ("wizard-driver", StudioScreen::Install),
+            ("wizard-driver-error", StudioScreen::Install),
+        ]);
+    }
     if page == "wizard" {
         pages.extend([
             ("firmware", StudioScreen::Firmware),
@@ -98,6 +104,8 @@ fn options() -> Option<Options> {
             ("wizard-write", StudioScreen::Install),
             ("wizard-update", StudioScreen::Install),
             ("wizard-reactivate", StudioScreen::Install),
+            ("wizard-driver", StudioScreen::Install),
+            ("wizard-driver-error", StudioScreen::Install),
             ("wizard-writing", StudioScreen::Install),
             ("wizard-restart", StudioScreen::Install),
             ("wizard-eject", StudioScreen::Install),
@@ -296,8 +304,13 @@ pub fn run() {
                                 true,
                             );
                         }
-                        studio.usb_observation = (name == "wizard-retry")
-                            .then_some(prismanta_flash::usb_watch::Observation::Absent);
+                        use prismanta_flash::usb_watch::Observation;
+                        studio.usb_observation = match name {
+                            "wizard-retry" => Some(Observation::Absent),
+                            "wizard-driver" => Some(Observation::DriverRequired),
+                            "wizard-driver-error" => Some(Observation::DriverFailed(5)),
+                            _ => None,
+                        };
                         studio.state.luts_dirty = matches!(name, "pending" | "apply");
                         studio.last_boot =
                             matches!(name, "recent-boot" | "home-connected").then(|| {
@@ -322,7 +335,11 @@ pub fn run() {
                             "wizard-eject" => StoragePhase::Ejecting,
                             "wizard-eject-retry" => StoragePhase::Preview(true),
                             "wizard-fn4" => StoragePhase::Ejected,
-                            "wizard-connection" | "wizard-retry" | "firmware-timeout"
+                            "wizard-connection"
+                            | "wizard-retry"
+                            | "wizard-driver"
+                            | "wizard-driver-error"
+                            | "firmware-timeout"
                             | "wizard-interrupted" => StoragePhase::Connection,
                             "wizard-confirm" | "firmware-progress" | "wizard-complete" => {
                                 StoragePhase::Progress

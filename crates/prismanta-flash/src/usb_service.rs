@@ -37,11 +37,12 @@ pub const HOOK_READBACK_COMMANDS: usize = 1;
 ///
 /// The observed failure log showed 37 answered commands before the next one
 /// timed out; external modern-Lumix research reports dispatch death around
-/// 40-46 commands per power session. Halfword `0x9C` writes are deliberately
-/// used instead of the faster 32-bit `0x4A` store: `0x4A` ACK timeouts were
-/// observed at low command counts. A fresh 44-halfword install takes two
-/// sessions: at most 27 writes (32 commands) first, then the remaining 17
-/// writes plus the 2-halfword hook (25 commands).
+/// 40-46 commands per power session. Halfword `0x9C` writes are used
+/// exclusively: the faster 32-bit `0x4A` and `0x48` stores repeatedly hung
+/// the G100D service channel mid-reply in hardware probes. A fresh
+/// 44-halfword install therefore takes two sessions: at most 27 writes
+/// (32 commands) first, then the remaining 17 writes plus the 2-halfword
+/// hook (25 commands).
 pub const SESSION_COMMAND_BUDGET: usize = 32;
 
 /// Budget-aware planner for reliable halfword `0x9C` writes.

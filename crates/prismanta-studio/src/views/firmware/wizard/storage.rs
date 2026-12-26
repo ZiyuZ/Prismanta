@@ -15,7 +15,7 @@ use gpui_kit::*;
 use prismanta_flash::camera_volume::{self, CameraVolume};
 use prismanta_flash::{
     install::{CardFirmware, LoaderImage},
-    usb_watch::{ProgressState, UsbLog},
+    usb_watch::{Observation, ProgressState, UsbLog},
 };
 use prismanta_lut::library::{CardVersion, InstallSelection, LibraryProgress};
 use std::{io, sync::Arc, time::Duration};
@@ -1121,6 +1121,7 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
     let lang = studio.state.lang;
     let install = studio.state.screen == StudioScreen::Install;
     let busy = studio.syncing_card
+        || studio.usb_observation == Some(Observation::DriverInstalling)
         || studio.state.ram_activating
         || matches!(studio.storage, StoragePhase::Ejecting);
     let installed = studio
@@ -1280,7 +1281,9 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
             .disabled(busy)
             .label(t(lang, "上一步", "Back"))
             .on_click(cx.listener(|this, _, _, cx| {
-                if this.state.ram_activating {
+                if this.state.ram_activating
+                    || this.usb_observation == Some(Observation::DriverInstalling)
+                {
                     return;
                 }
                 match this.storage {
@@ -1325,6 +1328,23 @@ fn controls(studio: &PrismantaStudio, cx: &mut Context<PrismantaStudio>) -> Div 
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.perform_activate_ram_usb(cx))),
             );
+        } else if studio.usb_observation == Some(Observation::DriverRequired)
+            && !crate::USB_HELPER.is_empty()
+        {
+            actions = actions
+                .child(back)
+                .child(
+                    Button::new("driver-recheck")
+                        .outline()
+                        .label(t(lang, "重新检测", "Check again"))
+                        .on_click(cx.listener(|this, _, _, cx| this.start_service_check(cx))),
+                )
+                .child(
+                    Button::new("install-winusb")
+                        .primary()
+                        .label(t(lang, "安装 USB 驱动", "Install USB driver"))
+                        .on_click(cx.listener(|this, _, _, cx| this.check_service(true, cx))),
+                );
         } else if !checking {
             actions = actions.child(back).child(
                 Button::new("check-service")

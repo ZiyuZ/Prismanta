@@ -18,6 +18,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=Cargo.toml");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     if env!("CARGO_PKG_NAME") == "prismanta-studio" {
+        println!("cargo:rerun-if-env-changed=PRISMANTA_USB_HELPER");
+        println!("cargo:rustc-check-cfg=cfg(usb_helper)");
+        if let Some(path) = env::var_os("PRISMANTA_USB_HELPER") {
+            println!("cargo:rerun-if-changed={}", path.to_string_lossy());
+            println!("cargo:rustc-cfg=usb_helper");
+        }
         // Rasterize the detailed camera illustration once, before its first frame.
         let path = "assets/g100d-fn4.svg";
         println!("cargo:rerun-if-changed={path}");

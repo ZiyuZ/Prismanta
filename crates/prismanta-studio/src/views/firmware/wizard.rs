@@ -141,6 +141,16 @@ fn connection_error(event: &Observation, lang: UiLang) -> Option<&'static str> {
             "检测到多台相机。请断开其他相机后重试。",
             "Connect only one camera and try again.",
         ),
+        Observation::ServiceUnavailable => t(
+            lang,
+            "已绑定 WinUSB，但无法打开工程接口。请关闭其他相机软件后重试。",
+            "WinUSB is installed. Close other camera apps and try again.",
+        ),
+        Observation::DriverRestart => t(
+            lang,
+            "Windows 要求重启电脑。请重启后重新进入工程模式。",
+            "Windows requires a PC restart. Restart the PC and enter service mode again.",
+        ),
         Observation::Error(_) => t(
             lang,
             "暂时无法识别相机。请检查 USB 连接后重试。",
@@ -152,6 +162,101 @@ fn connection_error(event: &Observation, lang: UiLang) -> Option<&'static str> {
 
 fn connection_page(studio: &PrismantaStudio, p: StudioPalette) -> Div {
     let lang = studio.state.lang;
+    if let Some(
+        event @ (Observation::DriverRequired
+        | Observation::DriverInstalling
+        | Observation::DriverCancelled
+        | Observation::DriverCleanupFailed
+        | Observation::DriverFailed(_)),
+    ) = &studio.usb_observation
+    {
+        let fallback = t(
+            lang,
+            "请先重试。若仍无法安装，可用 Zadig 为 04DA:2370 绑定 WinUSB。请勿更改存储设备 04DA:2372。",
+            "Try again first. If setup still fails, use Zadig to bind WinUSB to 04DA:2370 only. Leave the storage device 04DA:2372 unchanged.",
+        );
+        let (title, detail) = match event {
+            Observation::DriverInstalling => (
+                t(lang, "正在安装 USB 驱动", "Installing USB driver"),
+                t(
+                    lang,
+                    "请保持连接。安装后 Studio 将自动检查工程接口。",
+                    "Keep USB connected. Studio will check the service interface after installation.",
+                ),
+            ),
+            Observation::DriverCancelled => (
+                t(lang, "已取消驱动安装", "Driver installation cancelled"),
+                t(
+                    lang,
+                    "相机固件尚未激活。选择「重试」可重新检测。",
+                    "The firmware has not been activated. Select Try again to check the connection.",
+                ),
+            ),
+            Observation::DriverCleanupFailed => (
+                t(
+                    lang,
+                    "临时证书清理失败",
+                    "Temporary certificate removal failed",
+                ),
+                t(
+                    lang,
+                    "请按驱动说明检查本机证书库，再重新检测。",
+                    "Check the local certificate stores as described in the USB guide before retrying.",
+                ),
+            ),
+            Observation::DriverFailed(_) => (
+                t(lang, "未能完成 USB 驱动安装", "USB driver setup failed"),
+                fallback,
+            ),
+            _ if crate::USB_HELPER.is_empty() => (
+                t(
+                    lang,
+                    "此版本未包含驱动助手",
+                    "Driver helper unavailable in this build",
+                ),
+                t(
+                    lang,
+                    "请使用完整的 Studio 发布包，或用 Zadig 为 04DA:2370 绑定 WinUSB。请勿更改 04DA:2372。",
+                    "Use the full Studio release or bind WinUSB to 04DA:2370 with Zadig. Leave 04DA:2372 unchanged.",
+                ),
+            ),
+            _ => (
+                t(lang, "工程模式需要 WinUSB", "Service mode requires WinUSB"),
+                if option_env!("PRISMANTA_SIGNED_CAT") == Some("1") {
+                    t(
+                        lang,
+                        "请在 Windows 提示时允许安装。仅更改工程接口，不影响存储模式。",
+                        "Approve the Windows prompt. Only the service interface will change. Storage mode is unaffected.",
+                    )
+                } else {
+                    t(
+                        lang,
+                        "请在 Windows 提示时授权。助手会临时信任本机生成的签名证书，为工程接口绑定系统自带的 WinUSB，随后移除证书。存储模式不受影响。",
+                        "Approve the Windows prompt. The helper temporarily trusts a locally generated signing certificate, binds Windows’ built-in WinUSB to the service interface, then removes the certificate. Storage mode is unaffected.",
+                    )
+                },
+            ),
+        };
+        return h_flex()
+            .w_full()
+            .items_center()
+            .gap_7()
+            .child(fn4::camera(fn4::Diagram::Service))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_3()
+                    .text_sm()
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(div().child(detail)),
+            );
+    }
     let checking = studio.usb_watch_stop.is_some();
     let recovery = if studio.state.sync_feedback_is_error {
         studio.state.sync_feedback.as_deref()

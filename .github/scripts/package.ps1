@@ -31,6 +31,8 @@ if ($Product -eq 'firmware' -or !$Release) {
     Set-Content -LiteralPath "$bin.version" -Value "$firmware $((Get-FileHash -LiteralPath $bin).Hash)" -Encoding ascii
 }
 if ($Product -eq 'studio') {
+    . ./.github/scripts/winusb.ps1 -SignedCatalog $env:PRISMANTA_RELEASE_CAT
+    cargo test --locked -p prismanta-flash --bin prismanta-winusb
     cmake --preset sim-zig-cc
     cmake --build --preset sim-zig-cc
     cargo build --release --locked -p prismanta-studio --bin prismanta-studio -p prismanta-sim --bin prismanta-sim

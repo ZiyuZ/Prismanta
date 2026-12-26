@@ -4,8 +4,9 @@
  *   FARPOOL : 0x05340000 .. 0x0537FFFF (256 KiB) - large static buffers (.far)
  *   LDR     : 0x05380000 .. 0x053EFFFF (448 KiB) - G100DLDR.BIN image + .bss tail
  *
- * Only .text/.rodata/.data are emitted into G100DLDR.BIN. The startup
- * code clears .bss and .far. The compositor overwrites .osd before use.
+ * Only .text/.rodata/.data are emitted into G100DLDR.BIN. The stage-2 entry
+ * clears .bss and .far data objects; the fixed UI stack and reload region above
+ * __far_data_end survive warm reloads.
  */
 
 ENTRY(_start)

@@ -78,7 +78,6 @@ FW_THUMB_FN(void,     fw_irq_restore, 0x2FA68Cu, uint32_t state);
 #define PRISM_RUN_PATH         "a:\\PRISM\\BOOT.RUN"
 #define PRISM_STATE_MAGIC      0x4D535250u /* 'PRSM' */
 
-#define PRISM_BOOT_UNINIT        0u
 #define PRISM_BOOT_ACTIVE        1u
 #define PRISM_BOOT_SAFE_BYPASS   2u
 #define PRISM_BOOT_CRASH_SKIPPED 3u

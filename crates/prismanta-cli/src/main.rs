@@ -169,7 +169,7 @@ fn main() {
                         std::process::exit(1);
                     } else {
                         println!(
-                            "paused: {done}/{total} halfwords verified ({remaining} remaining). RAM installs use two service sessions; power-cycle back into service mode (Fn4+WB+DISP) and run again."
+                            "paused: {done}/{total} halfwords verified ({remaining} remaining). A fresh install needs two service sessions; power the camera OFF, then ON while holding Fn4+WB+DISP, reconnect USB, and run ram-activate again."
                         );
                     }
                 }

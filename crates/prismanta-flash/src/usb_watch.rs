@@ -162,6 +162,13 @@ pub enum Observation {
     Absent,
     Storage,
     Multiple,
+    DriverRequired,
+    DriverInstalling,
+    DriverCancelled,
+    DriverCleanupFailed,
+    DriverFailed(u32),
+    DriverRestart,
+    ServiceUnavailable,
     ServiceConnected,
     Checking,
     Verified {

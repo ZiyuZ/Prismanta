@@ -1,10 +1,12 @@
 //! Safe camera USB transport, SD card scanning, PRISM directory sync,
-//! firmware hash verification, and RAM/Flash install workflows.
+//! firmware hash verification, and temporary RAM activation workflows.
 
 pub mod camera_volume;
 pub mod install;
 pub mod ram_boot;
 pub mod trigger;
+#[cfg(windows)]
+pub mod usb_driver;
 pub mod usb_service;
 pub mod usb_watch;
 

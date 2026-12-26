@@ -11,7 +11,7 @@ check:
 # Launch Studio with the current loader when the ARM toolchain is available
 studio: sim-build
     if (Get-Command arm-none-eabi-gcc -ErrorAction SilentlyContinue) { just fw-g100d; exit $LASTEXITCODE }
-    cargo run -p prismanta-studio
+    . ./.github/scripts/winusb.ps1; cargo run -p prismanta-studio
 
 # Capture Studio pages to screenshots/ beside the executable. Example: just snap firmware dark en 960x640
 snap page="all" theme="light" lang="zh" size="1220x760":
