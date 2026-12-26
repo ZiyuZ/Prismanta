@@ -469,6 +469,101 @@ pub(super) fn editor_preview(
         )
 }
 
+fn photo_control(
+    photo: prismanta_lut::PhotoTune,
+    studio: &PrismantaStudio,
+    p: StudioPalette,
+    cx: &mut Context<PrismantaStudio>,
+) -> Div {
+    use crate::state::StudioScreen;
+    let lang = studio.state.lang;
+    let fields = [
+        (t(lang, "阴影", "Shadows"), photo.shadows),
+        (t(lang, "高光", "Highlights"), photo.highlights),
+        (
+            t(lang, "黑柔 · JPEG", "Diffusion · JPEG"),
+            photo.diffusion as i8,
+        ),
+        (
+            t(lang, "光晕 · JPEG", "Halation · JPEG"),
+            photo.halation as i8,
+        ),
+    ];
+    div()
+        .grid()
+        .w_full()
+        .grid_cols(4)
+        .gap_4()
+        .children(fields.into_iter().enumerate().map(|(i, (label, value))| {
+            let step = |delta: i8, cx: &mut Context<PrismantaStudio>| {
+                let next = (value + delta).clamp(if i < 2 { -3 } else { 0 }, 3);
+                Button::new((
+                    if delta < 0 {
+                        "photo-prev"
+                    } else {
+                        "photo-next"
+                    },
+                    i,
+                ))
+                .ghost()
+                .xsmall()
+                .disabled(next == value)
+                .icon(Icon::new(if delta < 0 {
+                    IconName::ChevronLeft
+                } else {
+                    IconName::ChevronRight
+                }))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let mut updated = photo;
+                    match i {
+                        0 => updated.shadows = next,
+                        1 => updated.highlights = next,
+                        2 => updated.diffusion = next as u8,
+                        _ => updated.halation = next as u8,
+                    }
+                    match this.state.screen {
+                        StudioScreen::Films => {
+                            let slot = this.state.selected_slot_mut();
+                            slot.params.photo = updated;
+                            slot.modified = true;
+                            this.state.slots_dirty = true;
+                            this.save_prefs(cx);
+                        }
+                        StudioScreen::Luts => {
+                            let Some(lut) = this.state.selected_lut_mut() else {
+                                return;
+                            };
+                            lut.photo = updated;
+                            this.state.luts_dirty = true;
+                        }
+                        _ => return,
+                    }
+                    this.request_preview(cx);
+                    cx.notify();
+                }))
+            };
+            h_flex()
+                .min_w_0()
+                .items_center()
+                .justify_between()
+                .text_sm()
+                .child(div().text_color(p.muted).child(label))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .child(step(-1, cx))
+                        .child(div().w(px(22.)).text_center().text_color(p.fg).child(
+                            if value > 0 && i < 2 {
+                                format!("+{value}")
+                            } else {
+                                value.to_string()
+                            },
+                        ))
+                        .child(step(1, cx)),
+                )
+        }))
+}
+
 fn grain_control(
     level: prismanta_lut::GrainLevel,
     studio: &PrismantaStudio,

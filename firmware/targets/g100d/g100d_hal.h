@@ -19,6 +19,10 @@ extern "C" {
 #define G100D_BSS_HARD_CAP     0x053F0000u
 #define G100D_TASK_STACK_BYTES 12288u      /* 12 KiB ThreadX task stack */
 
+static inline bool g100d_native_log(uint8_t style, uint8_t custom) {
+    return style == 14u || (style >= 7u && style <= 10u && custom == 14u);
+}
+
 /* Any MC3231 movie activity flag inhibits still effects and updates. */
 static inline bool g100d_movie_busy(uint32_t status, uint8_t flag_a,
                                     uint8_t flag_b, uint8_t flag_c) {

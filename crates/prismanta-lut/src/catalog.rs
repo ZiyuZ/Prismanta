@@ -218,6 +218,61 @@ pub const STOCKS: &[(usize, u8, &str, &str, &str, &[usize])] = &[
     (284, 6, "FUJIFILM", "X-T3 Sepia", "", &[]),
 ];
 
+/// Subtle starting biases in the camera's temperature/tint steps. Users
+/// can zero either axis independently. Neutral and B&W stocks stay at zero.
+pub fn film_wb(index: usize) -> (i8, i8) {
+    const BASE: [(i8, i8); ORIGINAL] = [
+        (1, -1),
+        (-1, 0),
+        (2, -1),
+        (1, -1),
+        (1, 0),
+        (3, 0),
+        (2, 0),
+        (-1, 1),
+        (-1, 1),
+        (1, 0),
+        (0, -1),
+        (0, 0),
+        (2, -1),
+        (1, 0),
+        (-3, -1),
+        (1, 0),
+        (1, 0),
+        (-1, 0),
+        (0, 0),
+        (0, 0),
+        (0, 0),
+        (1, 0),
+        (1, -1),
+        (0, 0),
+    ];
+    if index < ORIGINAL {
+        return BASE[index];
+    }
+    let Some(&(_, category, brand, name, _, _)) = STOCKS.get(index - ORIGINAL) else {
+        return (0, 0);
+    };
+    if category == 4 || category == 6 {
+        return (0, 0);
+    }
+    if name.contains("Portra") {
+        return (2, -1);
+    }
+    if name.contains("Tungsten") || name.ends_with('T') {
+        return (-2, 0);
+    }
+    if name.contains("Kodachrome") {
+        return (2, -1);
+    }
+    match (brand, category) {
+        ("FUJIFILM", 1) => (-1, 1),
+        ("KODAK", 1 | 3) => (1, 0),
+        ("AGFA", 1) => (1, -1),
+        _ => (0, 0),
+    }
+}
+
 pub fn scans(index: usize) -> &'static [usize] {
     match index {
         2 => &[49, 50, 51],

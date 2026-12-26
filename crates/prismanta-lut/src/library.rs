@@ -13,6 +13,7 @@ pub const FILM_ORDER: [usize; SLOT_COUNT] = catalog::order();
 pub const MAX_ITEMS: usize = 4096;
 pub const DIRECTORY: &str = "PRISM";
 pub const INDEX: &str = "INDEX.PMI";
+pub const SWATCHES: &str = "SWATCH.PMI";
 const SETTINGS: [&str; 2] = ["USER0.DAT", "USER1.DAT"];
 const HEADER: usize = 24;
 const ROW: usize = 12;
@@ -87,19 +88,31 @@ impl Resource {
         }
     }
     pub fn lut(record: NlutRecord) -> Self {
-        let category = if record.group != 11 && record.name == "V-Log to 709" {
+        let category = if record.group == crate::LOG_CUSTOM {
+            11
+        } else if record.group != 11 && record.name == "V-Log to 709" {
             12
         } else {
             record.group
         };
         Self::new(record, false, category, 0)
     }
+    fn wb(&self) -> (i8, i8) {
+        if self.film && self.family > 0 {
+            catalog::film_wb(usize::from(self.family) - 1)
+        } else {
+            (0, 0)
+        }
+    }
     pub fn slot(&self) -> Slot {
+        let (warm, tint) = self.wb();
         Slot {
             id: self.id,
             params: FilmTuneParams {
                 strength: 100.,
                 grain: GrainLevel::from_index(self.grain as usize),
+                wb_warm: warm.into(),
+                wb_tint: tint.into(),
                 ..Default::default()
             },
             ..Default::default()
@@ -359,9 +372,8 @@ impl Layout {
                 p.contrast.round().clamp(-20., 20.) as i8 as u8,
                 p.grain.index() as u8,
                 (s.variant << 3) | ((s.unlisted as u8) << 2) | ((s.modified as u8) << 1),
-                0,
-                0,
             ]);
+            data.extend_from_slice(&p.photo.pack().to_le_bytes());
         }
         let sum = checksum(&data[12..]) ^ revision;
         data[8..12].copy_from_slice(&sum.to_le_bytes());
@@ -406,6 +418,7 @@ impl Layout {
                     wb_tint: b[6] as i8 as f32,
                     contrast: b[7] as i8 as f32,
                     grain: GrainLevel::from_index(b[8] as usize),
+                    photo: crate::PhotoTune::unpack(u16::from_le_bytes([b[10], b[11]]))?,
                 },
                 unlisted: b[9] & 4 != 0,
                 modified: b[9] & 2 != 0,
@@ -492,7 +505,7 @@ fn decode_catalog(root: &Path, known: &[Resource], idx: &[u8]) -> io::Result<Vec
             .map_err(|_| invalid("色表文件无效"))?
             .records
             .remove(0);
-        let mut item = Resource::new(rec, row[4] != 0, row[5], row[6]);
+        let mut item = Resource::new(rec, row[4] != 0, row[5], row[6] & 3);
         item.family = row[7];
         if item.id != id {
             return Err(invalid("色表与索引不一致"));
@@ -658,6 +671,13 @@ fn save_checked(
     })?;
     verify_target()?;
     check()?;
+    let colors = encode_swatches(items, &idx);
+    let palette = dir.join(SWATCHES);
+    if expected.index.as_ref() != Some(&idx)
+        || read(&palette, colors.len()).as_deref().ok() != Some(colors.as_slice())
+    {
+        replace(&palette, &colors)?;
+    }
     let path = dir.join(INDEX);
     if expected.index.as_ref() != Some(&idx) {
         replace(&path, &idx)?;
@@ -704,6 +724,7 @@ fn verify_files(
         Ok(())
     })?;
     check(INDEX, &index)?;
+    check(SWATCHES, &encode_swatches(items, &index))?;
     check(SETTINGS[revision as usize % 2], &layout.encode(revision))?;
     if Layout::read(root)?.is_none_or(|saved| saved.revision != revision) {
         return Err(invalid("机内配置版本已变化"));
@@ -729,9 +750,40 @@ pub fn preview_card(items: &[Resource], layout: &Layout) -> io::Result<HashMap<S
         files.insert(name, data);
         Ok(())
     })?;
+    files.insert(SWATCHES.to_owned(), encode_swatches(items, &idx));
     files.insert(INDEX.to_owned(), idx);
     files.insert(SETTINGS[1].to_owned(), layout.encode(1));
     Ok(files)
+}
+
+/// Optional camera artwork, in catalog order. Each entry contains five
+/// little-endian RGB565 samples. The index checksum prevents stale previews
+/// if a card is disconnected during sync. Film entries reserve blank rows.
+fn encode_swatches(items: &[Resource], index: &[u8]) -> Vec<u8> {
+    let mut data = vec![0; 12 + 10 * items.len()];
+    data[..4].copy_from_slice(b"PMW1");
+    data[4..8].copy_from_slice(&index[8..12]);
+    // Fixed reference colors shared with the in-memory NLUT renderer.
+    let samples = [
+        [39, 46, 65],
+        [76, 145, 174],
+        [123, 151, 96],
+        [212, 140, 95],
+        [235, 224, 202],
+    ];
+    for (row, item) in data[12..].chunks_exact_mut(10).zip(items) {
+        if item.film {
+            continue;
+        }
+        for (dst, rgb) in row.chunks_exact_mut(2).zip(samples) {
+            let [r, g, b] = item.record.sample_rgb(rgb).map(|v| v as u16);
+            let pixel = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+            dst.copy_from_slice(&pixel.to_le_bytes());
+        }
+    }
+    let hash = checksum(&data[12..]);
+    data[8..12].copy_from_slice(&hash.to_le_bytes());
+    data
 }
 
 fn encode_resources(
@@ -749,7 +801,9 @@ fn encode_resources(
         } else {
             item.category
         };
-        idx.extend_from_slice(&[item.film as u8, category, item.grain, item.family]);
+        let (warm, tint) = item.wb();
+        let defaults = item.grain | ((warm as u8 & 7) << 2) | ((tint as u8 & 7) << 5);
+        idx.extend_from_slice(&[item.film as u8, category, defaults, item.family]);
         idx.extend_from_slice(&data[8..28]);
         put(format!("{:08X}.LUT", item.id), data)?;
     }
@@ -811,6 +865,25 @@ mod tests {
                 record.name
             );
         }
+    }
+
+    #[test]
+    fn photo_defaults_and_tuning_round_trip_with_scans_and_luts() {
+        let items = builtin_resources();
+        let mut layout = Layout::initial(&items);
+        let slot = &mut layout.films[0];
+        assert_eq!(slot.params.photo, crate::PhotoTune::default());
+        assert_eq!(slot.params.wb_warm, f32::from(catalog::film_wb(0).0));
+        slot.params.photo = crate::PhotoTune {
+            shadows: -3,
+            highlights: 2,
+            diffusion: 3,
+            halation: 1,
+        };
+        layout.quick[0].params.photo = slot.params.photo;
+        let restored = Layout::parse(&layout.encode(7)).unwrap();
+        assert_eq!(layout.films, restored.films);
+        assert_eq!(layout.quick, restored.quick);
     }
 
     #[test]

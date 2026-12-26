@@ -2,6 +2,27 @@ use prismanta_lut::library::{self, Layout};
 use prismanta_sim::{SimEngine, SimKey::*};
 
 #[test]
+fn jpeg_preview_respects_bounds_and_uses_highlight_spill() {
+    let mut frame = [0u8; 9 * 5 * 4];
+    for (i, pixel) in frame.chunks_exact_mut(4).enumerate() {
+        pixel.fill(if i % 9 < 4 { 255 } else { 30 });
+        pixel[3] = 255;
+    }
+    let original = frame;
+    let tune = prismanta_lut::PhotoTune {
+        diffusion: 2,
+        halation: 3,
+        ..Default::default()
+    };
+    prismanta_sim::preview_texture(&mut frame, 10, 5, tune);
+    prismanta_sim::preview_texture(&mut frame, 9, 5, Default::default());
+    assert_eq!(frame, original);
+    prismanta_sim::preview_texture(&mut frame, 9, 5, tune);
+    assert!(frame[18] > frame[16] && frame[18] > original[18]);
+    assert!(frame.chunks_exact(4).all(|p| p[3] == 255));
+}
+
+#[test]
 #[ignore = "requires PRISMANTA_TEST_DLL"]
 fn gr_films_are_reachable_by_dial_in_their_categories() {
     let dll = std::path::PathBuf::from(std::env::var_os("PRISMANTA_TEST_DLL").unwrap());
@@ -53,20 +74,76 @@ fn film_group_memory_and_scan_confirmation() {
     library::save(&dir, &items, &layout).unwrap();
     camera.mount_card(&dir).unwrap();
     for key in [
-        Set, FrontNext, RearNext, FrontNext, FrontPrev, Fn1, Up, RearNext, Set,
+        Set, FrontNext, RearNext, FrontNext, FrontPrev, Fn1, Up, RearNext, FrontNext, FrontNext,
+        FrontNext, FrontNext, FrontNext, RearPrev, FrontNext, RearNext, FrontNext, RearNext,
+        FrontNext, RearNext, Set,
     ] {
         camera.send_key(key);
     }
     let saved = Layout::read(&dir).unwrap().unwrap();
     assert_eq!(saved.active, 2);
     assert_eq!(saved.films[1].variant, 1);
+    assert_eq!(
+        saved.films[1].params.photo,
+        prismanta_lut::PhotoTune {
+            shadows: -1,
+            highlights: 1,
+            diffusion: 1,
+            halation: 1,
+        }
+    );
     camera.mount_card(&dir).unwrap();
-    for key in [Set, Fn1, Up, RearNext, Back, HalfPress] {
+    for key in [Set, Fn1, Up, RearNext, Play, Back, HalfPress] {
         camera.send_key(key);
     }
     let cancelled = Layout::read(&dir).unwrap().unwrap();
     assert_eq!(cancelled.films, saved.films);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[ignore = "requires PRISMANTA_TEST_DLL"]
+fn lut_swatches_follow_quick_order_beyond_the_table_cache() {
+    let dll = std::path::PathBuf::from(std::env::var_os("PRISMANTA_TEST_DLL").unwrap());
+    let mut camera = SimEngine::load(&dll, None).unwrap();
+    let items = library::builtin_resources();
+    let mut layout = Layout::initial(&items);
+    layout.active = 0;
+    layout.quick = items
+        .iter()
+        .rev()
+        .filter(|r| !r.film)
+        .map(|r| r.slot())
+        .collect();
+    assert!(layout.quick_count() > 6);
+    let mut frame = vec![0; prismanta_sim::SIM_RGBA_BYTES];
+    let mut card = library::preview_card(&items, &layout).unwrap();
+    camera.mount_preview(card.clone()).unwrap();
+    for key in [Right, Set, Fn3] {
+        camera.send_key(key);
+    }
+    assert!(camera.is_lut_active(), "the sixth LUT is on page two");
+    camera.render_rgba(0, &mut frame).unwrap();
+    let start = 6.min(layout.quick.len() - 5);
+    for col in 0..6 {
+        let id = layout.quick[start + col - 1].id;
+        let lut = items.iter().find(|r| r.id == id).unwrap();
+        let rgb = lut.record.sample_rgb([76, 145, 174]);
+        let offset = 4 * (438 * 960 + 95 + 146 * col);
+        for (pixel, expected) in frame[offset..offset + 3].iter().zip(rgb) {
+            assert!(pixel.abs_diff(expected as u8) <= 7, "column {col}");
+        }
+    }
+    // A stale or missing palette must not disable normal selection.
+    card.get_mut(library::SWATCHES).unwrap()[4] ^= 1;
+    for _ in 0..2 {
+        camera.mount_preview(card.clone()).unwrap();
+        for key in [Right, Set, Fn3] {
+            camera.send_key(key);
+        }
+        assert!(camera.is_lut_active());
+        card.remove(library::SWATCHES);
+    }
 }
 
 #[test]

@@ -11,7 +11,7 @@ extern "C" {
 #define PRISMANTA_FIRMWARE_VERSION "0.1.9"
 #define PRISMANTA_SIM_WIDTH       960u
 #define PRISMANTA_SIM_HEIGHT      640u
-#define PRISMANTA_BAR_HEIGHT      44
+#define PRISMANTA_STATUS_Y        584u
 #define PRISMANTA_READY_WIDTH     256u
 #define PRISMANTA_READY_HEIGHT    46u
 #define PRISMANTA_READY_Y         96u
@@ -131,7 +131,10 @@ typedef struct {
     int8_t wb_warm;             /* -12..+12 (cool..warm) */
     int8_t wb_tint;             /* -12..+12 (green..magenta) */
     int8_t contrast;            /* -20..+20 */
-    uint8_t grain_level;        /* Still JPEG only. Simulator shows an approximation. */
+    int8_t shadows, highlights; /* -3..+3, zero preserves the original curve */
+    uint8_t diffusion, halation;
+
+    uint8_t grain_level;        /* Native JPEG selector only. */
 
     /* Framing guides & body prefs. */
     uint8_t guide_mode;         /* prismanta_guide_t */
@@ -142,13 +145,14 @@ typedef struct {
     uint8_t update_mode;        /* prismanta_update_mode_t */
 
     uint16_t previous;          /* Selection on entry to the shooting menu. */
-    uint8_t original[5];        /* Tuning or preferences before editing. */
-    uint8_t touch_target;       /* TOUCH_NONE when no slider is being dragged. */
+    uint8_t original[7];        /* Tuning or preferences before editing. */
+    bool native_log : 1;
+    bool texture_unavailable : 1;
     bool home : 1;
     bool auto_apply : 1;
     bool half_shutter_exit : 1;
     bool hud_mode : 1;
-    uint8_t tune_first : 2;     /* First visible parameter, zero based. */
+    uint8_t tune_first : 4;     /* First visible parameter, zero based. */
     bool peek_mode : 1;         /* Full-bleed DISP peek */
     bool grain_unavailable : 1; /* Preserve saved values if the target cannot apply grain. */
     bool update_available : 1;  /* Target found a valid pending update marker. */

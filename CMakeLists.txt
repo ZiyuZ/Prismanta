@@ -17,9 +17,7 @@ option(PRISMANTA_BUILD_SIM_DLL "Build host simulator shared library" ON)
 
 add_library(prismanta_core STATIC
     firmware/core/src/prismanta_core.c
-    third_party/nova/canister.c
 )
-target_include_directories(prismanta_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nova)
 
 target_include_directories(prismanta_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/firmware/hal

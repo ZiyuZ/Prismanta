@@ -6,7 +6,10 @@ use std::{env, fs, path::PathBuf};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env!("CARGO_PKG_NAME") == "prismanta-sim" {
         println!("cargo:rerun-if-changed=../../third_party/nova");
+        println!("cargo:rerun-if-changed=../../firmware/core/include/prismanta_photo.h");
+        println!("cargo:rerun-if-changed=src/photo.c");
         cc::Build::new()
+            .file("src/photo.c")
             .file("../../third_party/nova/canister.c")
             .define("PM_STUDIO_LABEL_AA", None)
             .std("c11")

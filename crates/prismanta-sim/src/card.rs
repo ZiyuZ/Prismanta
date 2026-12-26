@@ -20,7 +20,7 @@ fn resolve(name: &str, write: bool) -> Option<PathBuf> {
     let resource = name
         .strip_suffix(".LUT")
         .is_some_and(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_hexdigit()));
-    if !layout && (write || (!resource && name != library::INDEX)) {
+    if !layout && (write || (!resource && !matches!(name, library::INDEX | library::SWATCHES))) {
         return None;
     }
     CARD.with_borrow(|dir| dir.as_ref().map(|p| p.join(name)))

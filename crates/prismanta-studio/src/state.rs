@@ -186,6 +186,7 @@ pub struct LutEntry {
     pub strength: f32,
     pub in_camera: bool,
     pub grain: GrainLevel,
+    pub photo: prismanta_lut::PhotoTune,
 }
 
 impl LutEntry {
@@ -203,7 +204,10 @@ impl LutEntry {
         slot.unlisted = !self.in_camera;
         slot.params.strength = self.strength;
         slot.params.grain = self.grain;
-        slot.modified |= self.strength != 100. || self.grain != GrainLevel::Off;
+        slot.params.photo = self.photo;
+        slot.modified |= self.strength != 100.
+            || self.grain != GrainLevel::Off
+            || self.photo != Default::default();
         slot
     }
 }
@@ -554,6 +558,7 @@ impl StudioState {
                     wb_tint: 0.0,
                     contrast: 0.0,
                     grain: meta.grain,
+                    ..Default::default()
                 },
             })
             .collect();
@@ -581,6 +586,11 @@ impl StudioState {
                     ..Default::default()
                 },
             });
+        }
+        for (index, film) in film_presets.iter_mut().enumerate() {
+            let (warm, tint) = catalog::film_wb(index);
+            film.default_params.wb_warm = warm.into();
+            film.default_params.wb_tint = tint.into();
         }
         let slots = library::FILM_ORDER
             .iter()
@@ -615,6 +625,7 @@ impl StudioState {
                 input_base: LutInputBase::Standard,
                 strength: 100.0,
                 grain: GrainLevel::Off,
+                photo: Default::default(),
                 in_camera: default_enabled,
             });
         }
@@ -850,9 +861,12 @@ impl StudioState {
         let Some(entry) = self.selected_lut_mut() else {
             return;
         };
-        entry.input_base = LutInputBase::Standard;
+        if matches!(entry.source, LutSource::Cube(_)) {
+            entry.input_base = LutInputBase::Standard;
+        }
         entry.strength = 100.;
         entry.grain = GrainLevel::Off;
+        entry.photo = Default::default();
         // The camera also stores adjustments that the Studio sliders don't expose.
         let resource = Self::resource(entry);
         if let Some(saved) = self
@@ -898,6 +912,7 @@ impl StudioState {
                 wb_tint: s.params.wb_tint,
                 contrast: s.params.contrast,
                 grain: s.params.grain.index() as u8,
+                photo: s.params.photo.pack(),
                 modified: s.modified,
                 hidden: i >= self.slots.len(),
             })
@@ -929,6 +944,7 @@ impl StudioState {
                     wb_tint: entry.wb_tint.clamp(-12.0, 12.0),
                     contrast: entry.contrast.clamp(-20.0, 20.0),
                     grain: GrainLevel::from_index(entry.grain as usize),
+                    photo: prismanta_lut::PhotoTune::unpack(entry.photo).unwrap_or_default(),
                 },
                 modified: entry.modified,
             };
@@ -980,25 +996,17 @@ impl StudioState {
     }
 
     fn enabled_records(&self) -> impl Iterator<Item = NlutRecord> + '_ {
-        self.luts
-            .iter()
-            .filter(|l| l.in_camera)
-            .map(|entry| match &entry.source {
-                LutSource::Nlut(rec) => NlutRecord {
-                    name: entry.name.clone(),
-                    group: entry.group,
-                    ..rec.with_tuning(FilmTuneParams {
-                        strength: entry.strength,
-                        ..Default::default()
-                    })
-                },
-                LutSource::Cube(lut) => lut.to_nlut_with_strength(
-                    &entry.name,
-                    entry.group,
-                    entry.input_base,
-                    entry.strength,
-                ),
-            })
+        self.luts.iter().filter(|l| l.in_camera).map(|entry| {
+            let resource = Self::resource(entry);
+            let slot = entry.camera_slot(&resource, self.saved_lut_slots());
+            // Standalone NLUT exports bake the standard-input rendering.
+            // Spatial JPEG effects are not representable in a 3D table.
+            NlutRecord {
+                name: entry.name.clone(),
+                group: entry.group,
+                ..resource.record.with_tuning(slot.params)
+            }
+        })
     }
 
     pub fn pack_enabled_luts(&self) -> (usize, Vec<u8>) {
@@ -1014,7 +1022,12 @@ impl StudioState {
         let rec = match &entry.source {
             LutSource::Nlut(rec) => rec.clone(),
             LutSource::Cube(lut) => {
-                lut.to_nlut_record_with_base(&entry.name, entry.group, entry.input_base)
+                let group = if entry.input_base == LutInputBase::VLogL {
+                    prismanta_lut::LOG_CUSTOM
+                } else {
+                    entry.group
+                };
+                lut.to_nlut_record(&entry.name, group)
             }
         };
         Resource::lut(rec)
@@ -1042,7 +1055,9 @@ impl StudioState {
             let r = Self::resource(entry);
             // A camera selection need not be pinned to Quick. Keep its row and
             // per-resource tuning, remapping active/last by ID below.
-            let tuned = entry.strength != 100. || entry.grain != GrainLevel::Off;
+            let tuned = entry.strength != 100.
+                || entry.grain != GrainLevel::Off
+                || entry.photo != Default::default();
             if (entry.in_camera || old.iter().any(|s| s.id == r.id) || tuned) && seen.insert(r.id) {
                 layout.quick.push(entry.camera_slot(&r, &old));
             }
@@ -1157,6 +1172,7 @@ impl StudioState {
             entry.in_camera = layout.quick.iter().any(|s| s.id == id && !s.unlisted);
             entry.strength = 100.;
             entry.grain = GrainLevel::Off;
+            entry.photo = Default::default();
         }
         self.luts
             .sort_by_key(|entry| order.get(&entry.id).copied().unwrap_or(usize::MAX));
@@ -1334,6 +1350,9 @@ impl StudioState {
         for entry in &mut self.luts {
             let id = Self::resource(entry).id;
             entry.in_camera = quick.get(&id).is_some_and(|(_, s)| !s.unlisted);
+            entry.photo = quick
+                .get(&id)
+                .map_or(Default::default(), |(_, s)| s.params.photo);
             entry.grain = quick
                 .get(&id)
                 .map_or(GrainLevel::Off, |(_, s)| s.params.grain);
@@ -1378,11 +1397,20 @@ impl StudioState {
                 self.luts.push(LutEntry {
                     id: format!("card-{:08x}", r.id),
                     name: r.record.name.clone(),
-                    group: r.record.group,
+                    group: if r.record.group == prismanta_lut::LOG_CUSTOM {
+                        11
+                    } else {
+                        r.record.group
+                    },
+                    input_base: if r.record.group == prismanta_lut::LOG_CUSTOM {
+                        LutInputBase::VLogL
+                    } else {
+                        LutInputBase::Standard
+                    },
                     source: LutSource::Nlut(r.record),
-                    input_base: LutInputBase::Standard,
                     strength: 100.,
                     grain: GrainLevel::Off,
+                    photo: Default::default(),
                     in_camera: false,
                 });
             }
@@ -1807,6 +1835,7 @@ mod tests {
                 wb_tint: 0.,
                 contrast: -6.,
                 grain: 0,
+                photo: 0,
                 modified: true,
                 hidden: false,
             })

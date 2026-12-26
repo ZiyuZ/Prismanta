@@ -7,7 +7,38 @@
 static inline unsigned g100d_still_level(const prismanta_app_t *app) {
     if (app->grain_unavailable || app->menu_open || !prismanta_app_is_lut_active(app) ||
         app->grain_level >= PRISMANTA_GRAIN_COUNT) return 0u;
-    return app->grain_level;
+    if (app->texture_unavailable || app->diffusion > 3u || app->halation > 3u)
+        return app->grain_level;
+    return app->grain_level | ((unsigned)app->diffusion << 2) | ((unsigned)app->halation << 4);
+}
+
+/* MC3231 still filter queue. Reject unknown aliases, wrapping spans and
+ * addresses in the program/loader region before touching either plane. */
+static inline uint32_t g100d_photo_plane(uint32_t raw, uint32_t length) {
+    const uint32_t bank = raw >> 28;
+    const uint32_t offset = raw & 0x0fffffffu;
+    if (!length || length > 0x10000000u - offset) return 0;
+    if (bank == 2u) return raw;
+    if (bank == 12u || bank == 13u) return offset | 0xc0000000u;
+    if ((bank != 0u && bank != 1u && bank != 4u) || offset < 0x00100000u ||
+        (offset < 0x06000000u && offset + length > 0x04a80000u)) return 0;
+    return offset;
+}
+
+typedef struct {
+    uint32_t y, uv, y_len, uv_len;
+} g100d_planes_t;
+
+static inline bool g100d_photo_planes(const uint32_t *q, g100d_planes_t *p) {
+    if (!q || !p || q[0] > 1u || q[8] < 64u || q[8] > 6144u ||
+        q[9] < 64u || q[9] > 4608u || ((q[8] | q[9]) & 1u) ||
+        q[10] < q[8] || q[11] < q[8] || q[10] > 16384u || q[11] > 16384u)
+        return false;
+    p->y_len = q[10] * q[9];
+    p->uv_len = q[11] * (q[9] >> q[0]);
+    p->y = g100d_photo_plane(q[12], p->y_len);
+    p->uv = g100d_photo_plane(q[13], p->uv_len);
+    return p->y && p->uv && (p->y + p->y_len <= p->uv || p->uv + p->uv_len <= p->y);
 }
 
 /* MC3231 passes a private 31-word effects record to the stock still selector.

@@ -14,6 +14,7 @@ pub struct SavedSlot {
     pub wb_tint: f32,
     pub contrast: f32,
     pub grain: u8,
+    pub photo: u16,
     pub modified: bool,
     pub hidden: bool,
 }
@@ -116,8 +117,8 @@ fn format_prefs_json(prefs: &StudioPrefs) -> String {
             let film_json = format!("\"{}\"", json_escape(&slot.film_id));
             let comma = if i + 1 < slots.len() { "," } else { "" };
             out.push_str(&format!(
-                "    {{\"film_id\": {film_json}, \"variant\": {}, \"strength\": {}, \"wb_warm\": {}, \"wb_tint\": {}, \"contrast\": {}, \"grain\": {}, \"modified\": {}, \"hidden\": {}}}{comma}\n",
-                slot.variant, slot.strength, slot.wb_warm, slot.wb_tint, slot.contrast, slot.grain, slot.modified, slot.hidden
+                "    {{\"film_id\": {film_json}, \"variant\": {}, \"strength\": {}, \"wb_warm\": {}, \"wb_tint\": {}, \"contrast\": {}, \"grain\": {}, \"photo\": {}, \"modified\": {}, \"hidden\": {}}}{comma}\n",
+                slot.variant, slot.strength, slot.wb_warm, slot.wb_tint, slot.contrast, slot.grain, slot.photo, slot.modified, slot.hidden
             ));
         }
         out.push_str("  ]\n}\n");
@@ -227,6 +228,7 @@ fn parse_slots_json(raw: &str) -> Option<Vec<SavedSlot>> {
             wb_tint: 0.0,
             contrast: 0.0,
             grain: 0,
+            photo: 0,
             modified: false,
             hidden: false,
         };
@@ -258,6 +260,7 @@ fn parse_slots_json(raw: &str) -> Option<Vec<SavedSlot>> {
                         slot.contrast = v;
                     }
                 }
+                "photo" => slot.photo = val.parse().unwrap_or_default(),
                 "grain" => {
                     if let Ok(v) = val.parse::<u8>() {
                         slot.grain = v;

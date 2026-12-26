@@ -77,7 +77,7 @@ pub const HOME_ITEMS: usize = 4;
 
 #[derive(Default)]
 pub(crate) struct HomePreviews {
-    keys: Vec<(String, LutInputBase, f32)>,
+    keys: Vec<(String, LutInputBase, f32, prismanta_lut::PhotoTune)>,
     saved: Arc<[Slot]>,
     pub images: Vec<Arc<RenderImage>>,
     task: Option<Task<()>>,
@@ -111,18 +111,18 @@ impl PrismantaStudio {
         if previews.saved.as_ref() == self.state.saved_lut_slots()
             && quick
                 .clone()
-                .map(|e| (e.id.as_str(), e.input_base, e.strength))
+                .map(|e| (e.id.as_str(), e.input_base, e.strength, e.photo))
                 .eq(previews
                     .keys
                     .iter()
-                    .map(|(id, base, strength)| (id.as_str(), *base, *strength)))
+                    .map(|(id, base, strength, photo)| (id.as_str(), *base, *strength, *photo)))
         {
             return;
         }
         previews.invalidate(cx);
         previews.keys = quick
             .clone()
-            .map(|e| (e.id.clone(), e.input_base, e.strength))
+            .map(|e| (e.id.clone(), e.input_base, e.strength, e.photo))
             .collect();
         if previews.keys.is_empty() {
             return;
@@ -198,6 +198,9 @@ impl PreviewJob {
             }
         };
         apply_nlut_film_to_bgra(&rgb, width, &record, &params, None, &mut pixels);
+        if params.strength > 0. {
+            prismanta_sim::preview_texture(&mut pixels, width, height, params.photo);
+        }
         bgra_to_render_image(width, height, pixels)
     }
 }
@@ -270,6 +273,7 @@ mod tests {
                 input_base,
                 strength: 65.,
                 grain: GrainLevel::Off,
+                photo: Default::default(),
                 in_camera: true,
             };
             let resource = StudioState::resource(&entry);

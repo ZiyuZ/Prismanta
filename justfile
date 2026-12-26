@@ -58,8 +58,8 @@ sim-test:
     $out = $preset.binaryDir.Replace('${sourceDir}/',''); \
     if ($IsWindows -and !$env:CC -and !(Get-Command clang,gcc -ErrorAction SilentlyContinue) -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { \
         New-Item -ItemType Directory -Force -Path $out | Out-Null; \
-        $flags=@('-std=c11','-Wall','-Wextra','-Werror','-Wconversion','-Wshadow','-g','-no-pie','-fsanitize=address,undefined','-fno-omit-frame-pointer','-Ifirmware/core/include','-Ifirmware/hal','-Ifirmware/targets/g100d','-Ithird_party/nova'); \
-        $core=@('firmware/core/src/prismanta_core.c','third_party/nova/canister.c'); \
+        $flags=@('-std=c11','-Wall','-Wextra','-Werror','-Wconversion','-Wshadow','-g','-no-pie','-fsanitize=address,undefined','-fno-omit-frame-pointer','-Ifirmware/core/include','-Ifirmware/hal','-Ifirmware/targets/g100d'); \
+        $core=@('firmware/core/src/prismanta_core.c'); \
         foreach ($suite in 'film_shelf','g100d_ui') { \
             $sources=$core; \
             if ($suite -eq 'g100d_ui') { $sources+=@('firmware/targets/g100d/g100d_hal.c','firmware/targets/g100d/g100d_events.c','firmware/targets/g100d/g100d_font.c','firmware/targets/g100d/g100d_input.c','firmware/targets/g100d/g100d_lcd.c') }; \

@@ -15,6 +15,7 @@
 
 static prismanta_app_t g_sim_app;
 static prismanta_library_t g_library;
+static pm_swatch_table_t g_swatches;
 static uint8_t g_lut_pack_buf[SIM_LUT_PACK_CAP];
 static uint8_t g_live_bg_rgba[PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u];
 static int g_has_live_bg = 0;
@@ -240,7 +241,7 @@ PRISMANTA_EXPORT uint32_t prismanta_sim_ready(uint8_t *rgba, size_t capacity) {
 PRISMANTA_EXPORT int prismanta_sim_card(pm_library_read_t read, pm_library_write_t write) {
     prismanta_app_t next;
     prismanta_app_init(&next, &g_sim_hal);
-    int rc = prismanta_library_mount(&next, &g_library, read, write);
+    int rc = prismanta_library_mount(&next, &g_library, read, write, &g_swatches);
     if (rc != 0) {
         if (g_sim_app.lut_rec_size == 0u) prismanta_app_init(&g_sim_app, &g_sim_hal);
         return rc;

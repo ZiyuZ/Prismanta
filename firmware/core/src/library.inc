@@ -25,7 +25,7 @@ static uint8_t *lib_row(prismanta_library_t *l, uint16_t pos) {
     return l->layout + 24u + ((size_t)pos - 1u) * 12u;
 }
 static const uint8_t *lib_item(const prismanta_library_t *l, uint16_t i) {
-    return l->index + 12u + (size_t)i * 28u;
+    return l->index + 12u + (size_t)(i & 4095u) * 28u;
 }
 static const uint8_t *lib_find(const prismanta_library_t *l, uint32_t id) {
     if (id != 0u) {
@@ -132,6 +132,27 @@ static void lib_step_scan(prismanta_app_t *a, int dir) {
         l->error = 1u;
     } else if (l->error == 1u) l->error = 0;
 }
+/* PMS2 row 10..11 stores 10 bits on disk. In memory, six bits share
+ * the grain byte and four sit above the 12-bit catalog index. */
+_Static_assert(PM_LIB_ITEMS <= 4096u, "catalog index width");
+static int8_t lib_tone(unsigned bits) { return (int8_t)((int)((bits & 7u) ^ 4u) - 4); }
+static uint16_t lib_photo(const prismanta_app_t *a) {
+    return (uint16_t)(((unsigned)a->shadows & 7u) | (((unsigned)a->highlights & 7u) << 3) |
+                      ((unsigned)a->diffusion << 6) | ((unsigned)a->halation << 8));
+}
+static void lib_set_photo(prismanta_app_t *a, unsigned bits) {
+    a->shadows = lib_tone(bits);
+    a->highlights = lib_tone(bits >> 3);
+    a->diffusion = (uint8_t)((bits >> 6) & 3u);
+    a->halation = (uint8_t)((bits >> 8) & 3u);
+}
+static unsigned lib_row_photo(const uint8_t *s) {
+    return (s[8] >> 2) | (((unsigned)s[11] >> 4) << 6);
+}
+static void lib_pack_photo(uint8_t *s, unsigned bits) {
+    s[8] = (uint8_t)((s[8] & 3u) | ((bits & 63u) << 2));
+    s[11] = (uint8_t)((s[11] & 15u) | ((bits >> 6) << 4));
+}
 static void lib_store_tuning(prismanta_app_t *a) {
     prismanta_library_t *l = pm_lib(a);
     if (!l || !a->lut_index || a->lut_index > a->lut_count)
@@ -139,8 +160,13 @@ static void lib_store_tuning(prismanta_app_t *a) {
     uint8_t *s = lib_row(l, a->lut_index);
     if (!lib_u32(s))
         return;
+    if (lib_row_photo(s) != lib_photo(a)) {
+        lib_pack_photo(s, lib_photo(a));
+        s[9] |= 2u;
+        l->dirty = 1u;
+    }
     const uint8_t values[5] = {a->lut_strength, (uint8_t)a->wb_warm, (uint8_t)a->wb_tint,
-                               (uint8_t)a->contrast, a->grain_level};
+                               (uint8_t)a->contrast, (uint8_t)((s[8] & 252u) | a->grain_level)};
     for (unsigned j = 0; j < 5u; ++j) {
         if (s[j + 4u] != values[j]) {
             s[j + 4u] = values[j];
@@ -161,7 +187,8 @@ static int lib_select(prismanta_app_t *a, uint16_t pos) {
         a->wb_warm = (int8_t)s[5];
         a->wb_tint = (int8_t)s[6];
         a->contrast = (int8_t)s[7];
-        a->grain_level = s[8];
+        a->grain_level = s[8] & 3u;
+        lib_set_photo(a, lib_row_photo(s));
         /* Last confirmed selection stays pinned until SET or half shutter. */
     }
     a->lut_cursor = pos > l->films ? (uint16_t)(pos - l->films) : 0u;
@@ -183,7 +210,7 @@ void prismanta_library_idle(prismanta_app_t *a) {
 }
 
 int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_library_read_t read,
-                            pm_library_write_t write) {
+                            pm_library_write_t write, pm_swatch_table_t *swatches) {
     if (!a || !l || !read)
         return -1;
     const int n = read("INDEX.PMI", l->index, sizeof(l->index));
@@ -206,7 +233,7 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     if (total > l->items) return -4;
     l->films = (uint16_t)(total - pm_read_le16(p + 12));
     /* Build the in-memory catalog once. The index remains resident, tables
-     * are still loaded on demand. Row bytes 10..11 are RAM-only metadata. */
+     * are still loaded on demand. Remap disk settings before caching the item index. */
     for (uint16_t i = 0; i < l->items; ++i) l->scratch[i] = 0u;
     for (uint16_t i = 1; i <= total; ++i) {
         const uint8_t *s = lib_row(l, i);
@@ -220,7 +247,10 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
         l->scratch[k] = 1u;
         uint8_t *row = lib_row(l, i);
         row[9] &= (uint8_t)(i <= l->films ? 0xFAu : PM_UNLISTED | 2u);
+        const unsigned bits = pm_read_le16(row + 10);
+        if (bits > 1023u || lib_tone(bits) == -4 || lib_tone(bits >> 3) == -4) return -4;
         lib_put(row + 10, (uint32_t)k, 2u);
+        lib_pack_photo(row, bits);
         if (i <= l->films && (!r[5] || !lib_scan(l, i, row[9] >> 3))) return -4;
     }
     for (uint16_t i = 0; i < l->items; ++i) {
@@ -231,10 +261,19 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
         lib_copy(row, r, 4u);
         row[4] = 100u;
         row[5] = row[6] = row[7] = 0u;
-        row[8] = r[6];
+        row[8] = r[6] & 3u;
         row[9] = PM_UNLISTED;
         lib_put(row + 10, i, 2u);
     }
+    /* Optional PMW1 colors cover the entire index, independently of the
+     * working set of full LUTs. Rendering never calls the SD driver. */
+    l->swatches = NULL;
+    const size_t bytes = 10u * count;
+    if (swatches && read("SWATCH.PMI", swatches->bytes, sizeof(swatches->bytes)) == (int)(bytes+12u) &&
+        lib_u32(swatches->bytes) == 0x31574D50u &&
+        lib_u32(swatches->bytes+4) == lib_u32(l->index+8) &&
+        lib_u32(swatches->bytes+8) == lib_sum(swatches->bytes+12,bytes))
+        l->swatches = swatches;
     l->read = read;
     l->write = write;
     l->groups[0] = l->groups[1] = l->filter = 0u;
@@ -291,7 +330,8 @@ int prismanta_library_save(prismanta_app_t *a) {
             i != a->lut_index && i != a->last_lut_index) continue;
         uint8_t *dest = out + 24u + (size_t)count * 12u;
         lib_copy(dest, row, 10u);
-        dest[10] = dest[11] = 0u;
+        dest[8] &= 3u;
+        lib_put(dest + 10, lib_row_photo(row), 2u);
         ++count;
         if (i == a->lut_index) lib_put(out + 14, count, 2u);
         if (i == a->last_lut_index) lib_put(out + 16, count, 2u);

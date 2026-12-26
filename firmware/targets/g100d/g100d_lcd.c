@@ -104,12 +104,13 @@ static bool commit_rows(const g100d_lcd_t *lcd, uint32_t first, uint32_t end, bo
 }
 
 static bool present_rows(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t *scratch,
-                         size_t capacity, uint32_t height) {
+                         size_t capacity, uint32_t start) {
+    const uint32_t height = PRISMANTA_SIM_HEIGHT;
     if (!app) return commit_rows(lcd, 0u, height, true);
     clear_palette();
-    uint32_t first = 0;
+    uint32_t first = start;
     size_t used = 0;
-    for (uint32_t y = 0; y < height; y += G100D_BAND_ROWS) {
+    for (uint32_t y = start; y < height; y += G100D_BAND_ROWS) {
         uint32_t n = height - y;
         if (n > G100D_BAND_ROWS) n = G100D_BAND_ROWS;
         if (lcd->current && !lcd->current(lcd->front, lcd->back)) return false;
@@ -132,7 +133,7 @@ static bool present_rows(const g100d_lcd_t *lcd, const prismanta_app_t *app, uin
 
 bool g100d_lcd_present(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t *scratch, size_t capacity) {
     if (!valid_display(lcd) || (app && (!scratch || capacity < G100D_BAND_BYTES))) return false;
-    return present_rows(lcd, app, scratch, capacity, PRISMANTA_SIM_HEIGHT);
+    return present_rows(lcd, app, scratch, capacity, 0u);
 }
 
 static bool same_page(const prismanta_film_strip_t *a, const prismanta_film_strip_t *b) {
@@ -183,7 +184,7 @@ bool g100d_lcd_menu(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t 
     const bool shelf = prismanta_film_strip(app, &next);
     const bool partial = shelf && same_page(previous, &next);
     const bool ok = (!partial || update_borders(lcd, previous, &next)) &&
-        present_rows(lcd, app, scratch, capacity, partial ? PRISMANTA_BAR_HEIGHT : PRISMANTA_SIM_HEIGHT);
+        present_rows(lcd, app, scratch, capacity, partial ? PRISMANTA_STATUS_Y : 0u);
     if (ok && shelf) {
         /* The freestanding ARM build has no libc struct-copy helper. */
         for (size_t i = 0; i < sizeof(next); ++i)

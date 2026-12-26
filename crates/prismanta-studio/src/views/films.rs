@@ -456,6 +456,7 @@ pub fn render_films_view(
                                                 p,
                                             )),
                                     )
+                                    .child(super::photo_control(slot.params.photo, studio, p, cx))
                                     .child(
                                         h_flex()
                                             .items_center()

@@ -1,6 +1,7 @@
 #include "g100d_events.h"
 #include "g100d_font.h"
 #include "g100d_jpeg.h"
+#include "prismanta_photo.h"
 #include "prismanta_library.h"
 #include <stdio.h>
 #include <string.h>
@@ -164,7 +165,7 @@ static void test_lcd(prismanta_app_t *app) {
         verify_frame(app);
         if (tab == PRISMANTA_TAB_TUNE) {
             prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_PREV);
-            assert(app->row_index == 5u && app->tune_first == 2u);
+            assert(app->row_index == 9u && app->tune_first == 4u);
             verify_frame(app);
             prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_NEXT);
             assert(app->row_index == 1u && !app->tune_first);
@@ -267,7 +268,7 @@ static void test_keys(prismanta_app_t *app) {
     assert(app->lut_index == 1u && app->lut_cursor == 1u && app->film_cursor == 0u);
     assert(!g100d_input_touch(&in, app, 640, 0, 1));
     assert(!g100d_input_touch(&in, app, 0, 480, 1));
-    assert(g100d_input_touch(&in, app, 600, 15, 3));
+    assert(g100d_input_touch(&in, app, 600, 458, 3));
     assert(app->home && app->film_cursor == active);
     assert(g100d_input_touch(&in, app, 0, 0, 0));
     assert(!in.touch_down);
@@ -384,6 +385,11 @@ static void test_tuning(prismanta_app_t *app) {
     app->grain_level = 3u;
     assert(prismanta_output_table(app, copy, sizeof(copy)) == copy);
     assert(!memcmp(table,copy,sizeof(table)));
+    app->shadows = 3;
+    app->highlights = -2;
+    assert(prismanta_output_table(app, copy, sizeof(copy)) == copy);
+    assert(memcmp(table, copy, sizeof(table)));
+    app->shadows = app->highlights = 0;
     app->contrast = 0;
     assert(prismanta_output_table(app, copy, sizeof(copy)) == copy);
     assert(memcmp(table,copy,sizeof(table)) != 0);
@@ -392,7 +398,38 @@ static void test_tuning(prismanta_app_t *app) {
     puts("Tuning: original, strength, contrast, grain independence and bypass verified");
 }
 
+static void test_texture(void) {
+    static pm_photo_work_t work;
+    static uint8_t y[128*196];
+    static int8_t uv[128*196];
+    uint32_t q[14] = {[8]=190, [9]=126, [10]=196, [11]=196, [12]=0x20800000u, [13]=0x20900000u};
+    g100d_planes_t p;
+    assert(g100d_photo_planes(q, &p) && p.uv_len == 196u*126u);
+    q[0] = 1;
+    assert(g100d_photo_planes(q, &p) && p.uv_len == 196u*63u);
+    q[13] = q[12]+1u;
+    assert(!g100d_photo_planes(q, &p));
+    assert(!g100d_photo_plane(0x45380000u,1024u));
+    assert(!g100d_photo_plane(0x2ffffff0u,64u));
+    assert(!g100d_photo_plane(0x70000000u,64u));
+    assert(g100d_native_log(14,0) && g100d_native_log(8,14));
+    assert(!g100d_native_log(4,14) && !g100d_native_log(9,3));
+    for (unsigned sub=0; sub<=1u; ++sub) {
+        memset(y, 20, sizeof(y));
+        memset(uv, 0, sizeof(uv));
+        for (int i=0; i<126; i++) memset(y+196*i,255,96);
+        assert(!pm_photo_process(y,uv,190,126,196,196,sub,0,0,&work));
+        assert(!pm_photo_process(y,uv,190,126,188,196,sub,1,2,&work));
+        assert(pm_photo_process(y,uv,190,126,196,196,sub,3,0,&work));
+        assert(y[96]>20 && y[189]==20 && uv[97]==0);
+        assert(pm_photo_process(y,uv,190,126,196,196,sub,0,3,&work));
+        assert(uv[97]>0 && uv[96]<0 && uv[189]==0);
+        assert(uv[(126u>>sub)*196u+97u]==0 && y[190]==20 && uv[190]==0);
+    }
+}
+
 static void test_jpeg(prismanta_app_t *app) {
+    test_texture();
     memset(&events, 0, sizeof(events));
     static const unsigned fields[] = {3, 6, 8, 13, 18, 20, 22, 26};
     uint32_t fx[31], expected[31];
@@ -402,6 +439,13 @@ static void test_jpeg(prismanta_app_t *app) {
     assert(!g100d_still_level(app));
     app->lut_strength = 100u;
     assert(g100d_still_level(app) == 3u);
+    app->diffusion = 2u;
+    app->halation = 3u;
+    assert(g100d_still_level(app) == 59u);
+    app->texture_unavailable = 1u;
+    assert(g100d_still_level(app) == 3u);
+    app->texture_unavailable = false;
+    app->diffusion = app->halation = 0u;
     app->menu_open = 1u;
     assert(!g100d_still_level(app));
     app->home = false;
@@ -410,8 +454,8 @@ static void test_jpeg(prismanta_app_t *app) {
     app->row_index = 3u;
     prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
     assert(app->row_index == 4u && app->tune_first == 1u);
-    prismanta_app_on_touch(app, 230, 600, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(app, 230, 600, PRISMANTA_TOUCH_UP);
+    prismanta_app_on_touch(app, 230, 500, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 230, 500, PRISMANTA_TOUCH_UP);
     assert(app->row_index == 4u && app->grain_level == 3u);
     app->menu_open = 0u;
     assert(!g100d_still_level(app));

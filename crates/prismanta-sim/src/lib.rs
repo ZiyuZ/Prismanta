@@ -17,6 +17,45 @@ pub const SIM_RGBA_BYTES: usize = SIM_WIDTH * SIM_HEIGHT * 4;
 const BUILTIN_FILMS: &[u8] = include_bytes!("../../prismanta-lut/assets/builtin_films.nlut");
 const MAX_PACK_BYTES: u64 = 4 * 1024 * 1024;
 
+/// Preview JPEG diffusion and halation using the firmware's highlight mask.
+pub fn preview_texture(bgra: &mut [u8], w: u32, h: u32, tune: prismanta_lut::PhotoTune) {
+    if (tune.diffusion | tune.halation) == 0
+        || w == 0
+        || h == 0
+        || w > 6144
+        || h > 4608
+        || bgra.len() != (w * h * 4) as usize
+    {
+        return;
+    }
+    unsafe extern "C" {
+        fn pm_preview_texture(
+            bgra: *mut u8,
+            width: u32,
+            height: u32,
+            diffusion: u32,
+            halation: u32,
+            scratch: *mut u8,
+            bytes: usize,
+        );
+    }
+    let area = (w.next_multiple_of(2) * h.next_multiple_of(2)) as usize;
+    let mut scratch = vec![0u8; 2 * area + 96 * 65];
+    // SAFETY: exact BGRA extent above. C checks the available scratch space
+    // before using it for two rounded planes and the fixed-size grid.
+    unsafe {
+        pm_preview_texture(
+            bgra.as_mut_ptr(),
+            w,
+            h,
+            tune.diffusion.into(),
+            tune.halation.into(),
+            scratch.as_mut_ptr(),
+            scratch.len(),
+        );
+    }
+}
+
 pub const CANISTER_WIDTH: u32 = 172;
 pub const CANISTER_HEIGHT: u32 = 196;
 

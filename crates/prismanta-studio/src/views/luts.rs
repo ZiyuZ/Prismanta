@@ -462,7 +462,8 @@ pub fn render_luts_view(
                                                         this.select_lut(selected_idx, window, cx);
                                                     },
                                                 )),
-                                        ),
+                                        )
+                                        .child(super::photo_control(entry.photo, studio, p, cx)),
                                 )
                             },
                         )

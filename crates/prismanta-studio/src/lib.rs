@@ -1236,15 +1236,21 @@ impl PrismantaStudio {
                                     } else {
                                         rec.name.clone()
                                     };
-                                    let grp = rec.group;
+                                    let log = rec.group == prismanta_lut::LOG_CUSTOM;
+                                    let grp = if log { 11 } else { rec.group };
                                     imported.push(LutEntry {
                                         id: format!("nlut-{file_stem}-{idx}"),
                                         name,
                                         group: grp,
                                         source: LutSource::Nlut(rec),
-                                        input_base: LutInputBase::Standard,
+                                        input_base: if log {
+                                            LutInputBase::VLogL
+                                        } else {
+                                            LutInputBase::Standard
+                                        },
                                         strength: 100.0,
                                         grain: GrainLevel::Off,
+                                        photo: Default::default(),
                                         in_camera: true,
                                     });
                                 }
@@ -1280,6 +1286,7 @@ impl PrismantaStudio {
                                 input_base: LutInputBase::Standard,
                                 strength: 100.0,
                                 grain: GrainLevel::Off,
+                                photo: Default::default(),
                                 in_camera: true,
                             });
                         }

@@ -8,16 +8,20 @@ static uint8_t frame[PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u];
 static uint8_t photo[sizeof(frame)];
 static uint8_t one[PRISMANTA_NLUT_HEADER_LEN + PRISMANTA_NLUT_REC_SIZE];
 
-/* Render each stock alone in exactly the same slot. Compare the can, excluding
- * the title, cursor, and favorite marker. Changing the background is disabled. */
+/* Sample the label away from type, rim, caption and cursor. */
+static const uint8_t *label_pixel(size_t cx) {
+    return frame + 4u * (470u * PRISMANTA_SIM_WIDTH + cx);
+}
+
+/* Render each stock in the same slot, excluding the title and cursor. */
 static uint32_t sprite_hash(prismanta_app_t *app) {
     prismanta_fb_t fb = { PRISMANTA_SIM_WIDTH, PRISMANTA_SIM_HEIGHT, frame };
     app->home = false;
     app->lut_strength = 0u;
     prismanta_app_render(app, 0u, &fb);
     uint32_t hash = 2166136261u;
-    for (size_t y = 499u; y < 574u; ++y) {
-        for (size_t x = 228u; x < 293u; ++x) {
+    for (size_t y = 424u; y < 484u; ++y) {
+        for (size_t x = 218u; x < 302u; ++x) {
             const size_t start = (y * PRISMANTA_SIM_WIDTH + x) * 4u;
             for (size_t c = 0u; c < 3u; ++c) {
                 hash = (hash ^ frame[start + c]) * 16777619u;
@@ -29,7 +33,7 @@ static uint32_t sprite_hash(prismanta_app_t *app) {
 
 /* The test photo is uniform, so differences inside the card are foreground ink. */
 static int has_detail(size_t x0, size_t y0, size_t width, size_t height) {
-    const uint8_t *surface = frame + 4u * (520u * PRISMANTA_SIM_WIDTH + 65u);
+    const uint8_t *surface = frame + 4u * (450u * PRISMANTA_SIM_WIDTH + 65u);
     for (size_t y = y0; y < y0 + height; ++y) {
         for (size_t x = x0; x < x0 + width; ++x) {
             if (memcmp(frame + 4u * (y * PRISMANTA_SIM_WIDTH + x), surface, 4u) != 0) return 1;
@@ -49,7 +53,7 @@ static int test_direct_access(prismanta_app_t *app) {
     if (!app->menu_open || app->tab_index != PRISMANTA_TAB_PREFS || !app->row_index) return 73;
     prismanta_app_on_key(app, PRISMANTA_KEY_DIAL_NEXT);
     if (!app->home || app->tab_index != PRISMANTA_TAB_FILMS) return 74;
-    prismanta_app_on_touch(app, 910, 20, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 910, 610, PRISMANTA_TOUCH_DOWN);
     if (app->menu_open) return 75;
     prismanta_app_on_touch(app, 900, 610, PRISMANTA_TOUCH_DOWN);
     prismanta_app_on_touch(app, 900, 610, PRISMANTA_TOUCH_UP);
@@ -64,8 +68,8 @@ static int test_direct_access(prismanta_app_t *app) {
 
 static int test_tune_scroll(prismanta_app_t app) {
     const uint8_t strength = app.lut_strength;
-    prismanta_app_on_touch(&app, 608, 20, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(&app, 608, 20, PRISMANTA_TOUCH_UP);
+    prismanta_app_on_touch(&app, 608, 610, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(&app, 608, 610, PRISMANTA_TOUCH_UP);
     if (app.tab_index != PRISMANTA_TAB_TUNE || app.row_index != 1u || app.tune_first) return 80;
     prismanta_app_on_key(&app, PRISMANTA_KEY_FRONT_NEXT);
     prismanta_app_on_key(&app, PRISMANTA_KEY_FRONT_NEXT);
@@ -74,37 +78,27 @@ static int test_tune_scroll(prismanta_app_t app) {
     if (app.row_index != 4u || app.tune_first != 1u) return 82;
     prismanta_app_on_key(&app, PRISMANTA_KEY_FRONT_NEXT);
     if (app.row_index != 5u || app.tune_first != 2u) return 83;
-    app.grain_level = 0u;
     prismanta_app_on_key(&app, PRISMANTA_KEY_REAR_NEXT);
-    if (app.grain_level != 1u || app.tune_first != 2u) return 84;
+    if (app.shadows != 1) return 84;
+    prismanta_app_on_touch(&app, 610, 510, PRISMANTA_TOUCH_DOWN);
+    if (app.shadows != 2) return 85;
     prismanta_app_on_key(&app, PRISMANTA_KEY_FRONT_NEXT);
-    if (app.row_index != 1u || app.tune_first) return 85;
-
-    /* Tap the track, then drag back across the sliders without editing them. */
-    prismanta_app_on_touch(&app, 910, 610, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(&app, 910, 610, PRISMANTA_TOUCH_UP);
-    if (app.row_index != 3u || app.tune_first != 2u) return 86;
-    prismanta_app_on_touch(&app, 910, 600, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(&app, 250, 500, PRISMANTA_TOUCH_MOVE);
-    prismanta_app_on_touch(&app, 250, 500, PRISMANTA_TOUCH_UP);
-    if (app.tune_first || app.row_index != 3u || app.wb_tint || app.contrast ||
-        app.grain_level != 1u || app.lut_strength != strength) return 87;
-    prismanta_app_on_touch(&app, 910, 535, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(&app, 910, 600, PRISMANTA_TOUCH_MOVE);
-    prismanta_app_on_touch(&app, 910, 600, PRISMANTA_TOUCH_UP);
-    if (app.tune_first != 2u) return 88;
-    prismanta_app_on_touch(&app, 786, 538, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(&app, 786, 538, PRISMANTA_TOUCH_UP);
-    if (app.wb_tint || app.contrast) return 89;
-    prismanta_app_on_touch(&app, 786, 550, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(&app, 786, 550, PRISMANTA_TOUCH_UP);
-    if (app.row_index != 4u || app.contrast != 20) return 90;
-    prismanta_app_on_touch(&app, 800, 600, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(&app, 800, 600, PRISMANTA_TOUCH_UP);
-    if (app.row_index != 5u || app.grain_level != 3u) return 91;
+    prismanta_app_on_key(&app, PRISMANTA_KEY_REAR_PREV);
+    if (app.highlights != -1) return 86;
+    prismanta_app_on_key(&app, PRISMANTA_KEY_FRONT_NEXT);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_REAR_NEXT);
+    if (app.diffusion != 1) return 87;
+    prismanta_app_on_touch(&app, 640, 30, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(&app, 704, 510, PRISMANTA_TOUCH_DOWN);
+    if (app.halation != 2) return 88;
+    prismanta_app_on_key(&app, PRISMANTA_KEY_FRONT_NEXT);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_REAR_NEXT);
+    if (app.grain_level != 1u || app.tune_first != 4u) return 89;
+    prismanta_app_on_key(&app, PRISMANTA_KEY_FRONT_NEXT);
+    if (app.row_index != 1u || app.tune_first) return 90;
     prismanta_app_on_key(&app, PRISMANTA_KEY_BACK);
-    if (app.tab_index != PRISMANTA_TAB_FILMS || app.tune_first || app.contrast ||
-        app.grain_level || app.lut_strength != strength) return 92;
+    if (app.tab_index != PRISMANTA_TAB_FILMS || app.shadows || app.highlights || app.halation ||
+        app.diffusion || app.grain_level || app.lut_strength != strength) return 92;
     prismanta_app_on_key(&app, PRISMANTA_KEY_LEFT);
     prismanta_app_on_key(&app, PRISMANTA_KEY_FN1);
     if (app.tab_index == PRISMANTA_TAB_TUNE || app.lut_index) return 93;
@@ -113,7 +107,12 @@ static int test_tune_scroll(prismanta_app_t app) {
     prismanta_app_on_key(&app, PRISMANTA_KEY_FN1);
     prismanta_app_on_key(&app, PRISMANTA_KEY_RIGHT);
     if (app.lut_strength != 5u) return 94;
-    puts("Tune: three visible rows, focus following, wrap, drag and inactive state verified");
+    prismanta_app_on_touch(&app, 480, 561, PRISMANTA_TOUCH_DOWN);
+    if (app.lut_strength != 100u || app.tab_index != PRISMANTA_TAB_TUNE) return 95;
+    prismanta_app_on_key(&app, PRISMANTA_KEY_REAR_PREV);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_PLAY);
+    if (app.lut_strength != 100u || app.tab_index != PRISMANTA_TAB_TUNE) return 96;
+    puts("Q.MENU: parameter strip, front/rear dial, touch, cancel and bypass verified");
     return 0;
 }
 
@@ -134,15 +133,15 @@ static int test_effect_switch(prismanta_app_t *app) {
     const size_t count = PRISMANTA_SIM_WIDTH * 4u * 300u;
     prismanta_app_render_with_bg(app, 0u, photo, &fb);
     if (memcmp(photo + offset, frame + offset, count) == 0) return 10;
-    if (!has_detail(82u, 499u, 65u, 75u) || !has_detail(56u, 582u, 118u, 22u)) return 30;
+    if (!has_detail(82u, 425u, 65u, 62u) || !has_detail(56u, 511u, 118u, 22u)) return 30;
     prismanta_app_on_touch(app, 100, 520, PRISMANTA_TOUCH_DOWN);
     prismanta_app_on_touch(app, 100, 520, PRISMANTA_TOUCH_UP);
     if (app->lut_index != 0u || app->film_cursor != 0u || app->lut_cursor != 0u) return 11;
     prismanta_app_render_with_bg(app, 0u, photo, &fb);
     if (memcmp(photo + offset, frame + offset, count) != 0) return 12;
     /* No-film has a cartridge outline and title, but no favorite star. */
-    if (!has_detail(82u, 499u, 65u, 75u) || !has_detail(56u, 582u, 118u, 22u) ||
-        has_detail(160u, 480u, 16u, 16u)) return 22;
+    if (!has_detail(82u, 425u, 65u, 62u) || !has_detail(56u, 511u, 118u, 22u) ||
+        has_detail(160u, 422u, 16u, 16u)) return 22;
     prismanta_app_on_key(app, PRISMANTA_KEY_PLAY);
     if (app->lut_index || !app->menu_open) return 23;
     prismanta_app_on_key(app, PRISMANTA_KEY_SET);
@@ -176,8 +175,8 @@ static int test_effect_switch(prismanta_app_t *app) {
     prismanta_app_on_key(app, PRISMANTA_KEY_SET);
     prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
     prismanta_app_on_key(app, PRISMANTA_KEY_BACK);
-    prismanta_app_on_touch(app, 460, 510, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(app, 460, 510, PRISMANTA_TOUCH_UP);
+    prismanta_app_on_touch(app, 460, 30, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 460, 30, PRISMANTA_TOUCH_UP);
     if (app->tab_index != PRISMANTA_TAB_LUTS) return 15;
     prismanta_app_on_touch(app, 100, 484, PRISMANTA_TOUCH_DOWN);
     prismanta_app_on_touch(app, 100, 484, PRISMANTA_TOUCH_UP);
@@ -208,7 +207,7 @@ static int test_effect_switch(prismanta_app_t *app) {
     if (app->home) return 61;
     memset(frame, 0, sizeof(frame));
     if (prismanta_app_draw_osd(app, &fb, sizeof(frame) - 1u)) return 20;
-    if (!prismanta_app_draw_osd(app, &fb, sizeof(frame)) || frame[3] != 204u ||
+    if (!prismanta_app_draw_osd(app, &fb, sizeof(frame)) || frame[3] != 212u ||
         frame[offset + 3u] != 0u) return 21;
     puts("Film and LUT controls, original pixels, tuning restore and OSD alpha verified");
     return 0;
@@ -246,22 +245,23 @@ static int test_dials(prismanta_app_t *app) {
     prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_PREV);
     prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
     if (app->row_index != 3u || app->auto_apply == restore) return 51;
-    prismanta_app_on_touch(app, 560, 560, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 248, 510, PRISMANTA_TOUCH_DOWN);
     if (app->auto_apply || app->row_index != 3u) return 52;
-    prismanta_app_on_touch(app, 800, 593, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 550, 30, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 712, 510, PRISMANTA_TOUCH_DOWN);
     if (!app->half_shutter_exit || app->row_index != 4u || app->accent_mode != accent) return 53;
-    prismanta_app_on_touch(app, 560, 580, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 470, 510, PRISMANTA_TOUCH_DOWN);
     if (!app->half_shutter_exit || app->row_index != 4u) return 54;
-    prismanta_app_on_touch(app, 265, 520, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(app, 700, 520, PRISMANTA_TOUCH_DOWN);
-    if (app->row_index != 4u) return 59;
-    prismanta_app_on_touch(app, 800, 520, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 265, 30, PRISMANTA_TOUCH_DOWN);
+    if (app->row_index != 2u) return 59;
+    prismanta_app_on_touch(app, 700, 510, PRISMANTA_TOUCH_DOWN);
     if (app->trigger_mode != PRISMANTA_TRIGGER_FN4_HOLD) return 55;
-    prismanta_app_on_touch(app, 510, 485, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 110, 30, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 410, 510, PRISMANTA_TOUCH_DOWN);
     if (app->trigger_mode != PRISMANTA_TRIGGER_FN3_HOLD) return 56;
     for (unsigned i = 0; i < 6; ++i) prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
     if (app->trigger_mode != PRISMANTA_TRIGGER_FN3_HOLD) return 57;
-    prismanta_app_on_touch(app, 890, 485, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_touch(app, 550, 510, PRISMANTA_TOUCH_DOWN);
     prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
     prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
     prismanta_app_on_key(app, PRISMANTA_KEY_SET);
@@ -317,13 +317,21 @@ int main(int argc, char **argv) {
         }
         if (prismanta_app_attach_lut_pack(&app, one, sizeof(one)) != 0) return 5;
         hashes[i] = sprite_hash(&app);
+        if (i == 0u) {
+            /* Classic Neg has a green wrapper. Off keeps its centre empty. */
+            const uint8_t *classic = label_pixel(261u);
+            const uint8_t *empty = label_pixel(115u);
+            if (classic[1] < classic[0]+50 || classic[1] < classic[2]+30 || empty[1] > 55u) return 7;
+            if (!has_detail(220u, 495u, 80u, 17u) || !has_detail(220u, 518u, 80u, 20u))
+                return 8;
+        }
         for (size_t j = 0; j < i; ++j) {
             if (hashes[j] == hashes[i]) {
-                fprintf(stderr, "Identical canisters %zu and %zu\n", j, i);
+                fprintf(stderr, "Identical icons %zu and %zu\n", j, i);
                 return 6;
             }
         }
     }
-    printf("%zu distinct stock canisters and unknown card fallback verified\n", count);
+    printf("%zu distinct stock icons and unknown card fallback verified\n", count);
     return 0;
 }

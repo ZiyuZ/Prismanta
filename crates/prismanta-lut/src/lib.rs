@@ -233,11 +233,23 @@ pub enum LutInputBase {
     VLogL,
 }
 
+// Standard picture styles are approximated as sRGB. The V-Log transfer
+// follows Panasonic's V-Log/V-Gamut reference, without a gamut conversion.
+fn vlog_code(c: u8) -> u8 {
+    const CURVE: [u16; 33] = [
+        32, 35, 39, 45, 52, 59, 65, 71, 77, 83, 88, 93, 97, 101, 105, 109, 113, 116, 119, 122, 125,
+        128, 131, 133, 136, 138, 141, 143, 145, 147, 149, 151, 153,
+    ];
+    let i = usize::from(c >> 3);
+    let t = u16::from(c & 7);
+    ((CURVE[i] * (8 - t) + CURVE[i + 1] * t + 4) >> 3) as u8
+}
+
 impl LutInputBase {
     fn preview_input(self, rgb: [f32; 3]) -> [f32; 3] {
         match self {
             Self::Standard => rgb,
-            Self::VLogL => rgb.map(|v| 0.125 + v * 0.68),
+            Self::VLogL => rgb.map(|v| f32::from(vlog_code((v * 255.).round() as u8)) / 255.),
         }
     }
 
@@ -442,6 +454,34 @@ impl Lut3D {
         out
     }
 
+    /// Interpolate along a tetrahedron's four vertices when sampling a
+    /// source .cube for the camera. Equal RGB fractions follow the neutral
+    /// diagonal without contributions from the six off-axis corners.
+    fn sample_tetrahedral(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let last = self.size - 1;
+        let mut pos = [0; 3];
+        let mut frac = [0.; 3];
+        for i in 0..3 {
+            let span = (self.domain_max[i] - self.domain_min[i]).max(1e-6);
+            let x = ((rgb[i] - self.domain_min[i]) / span).clamp(0., 1.) * last as f32;
+            pos[i] = (x as usize).min(last);
+            frac[i] = x - pos[i] as f32;
+        }
+        let mut axes = [0, 1, 2];
+        axes.sort_unstable_by(|&a, &b| frac[b].total_cmp(&frac[a]));
+        let mut prev = self.at(pos[0], pos[1], pos[2]);
+        let mut out = prev;
+        for i in axes {
+            pos[i] = (pos[i] + 1).min(last);
+            let next = self.at(pos[0], pos[1], pos[2]);
+            for ch in 0..3 {
+                out[ch] += frac[i] * (next[ch] - prev[ch]);
+            }
+            prev = next;
+        }
+        out.map(|v| v.clamp(0., 1.))
+    }
+
     /// Resamples this 3D LUT to another cube size (e.g., `CAMERA_LUT_GRID_SIZE` = 9).
     pub fn resample(&self, new_size: usize) -> Self {
         Self::from_transform(self.title.clone(), new_size, |rgb| {
@@ -472,7 +512,7 @@ impl Lut3D {
     ) -> NlutRecord {
         let k = strength.clamp(0., 100.) / 100.;
         Self::sample_nlut_grid(name, group, |rgb| {
-            let out = self.sample_trilinear(base.preview_input(rgb));
+            let out = self.sample_tetrahedral(base.preview_input(rgb));
             if k == 1. {
                 return out;
             }
@@ -601,6 +641,51 @@ pub struct FilmColorProfile {
     pub monochrome: bool,
 }
 
+/// Two signed 3-bit tones and two 2-bit still effects. Zero is neutral.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PhotoTune {
+    pub shadows: i8,
+    pub highlights: i8,
+    pub diffusion: u8,
+    pub halation: u8,
+}
+
+impl PhotoTune {
+    pub fn pack(self) -> u16 {
+        let tone = |v: i8| u16::from(v.clamp(-3, 3) as u8 & 7);
+        tone(self.shadows)
+            | (tone(self.highlights) << 3)
+            | (u16::from(self.diffusion.min(3)) << 6)
+            | (u16::from(self.halation.min(3)) << 8)
+    }
+    pub fn unpack(bits: u16) -> Option<Self> {
+        let tone = |v: u16| ((v as u8 & 7) as i8 ^ 4) - 4;
+        let shadows = tone(bits);
+        let highlights = tone(bits >> 3);
+        (bits < 1024 && shadows != -4 && highlights != -4).then_some(Self {
+            shadows,
+            highlights,
+            diffusion: ((bits >> 6) & 3) as u8,
+            halation: (bits >> 8) as u8,
+        })
+    }
+
+    fn tone(self, rgb: [i32; 3]) -> [i32; 3] {
+        let y = (77 * rgb[0] + 150 * rgb[1] + 29 * rgb[2] + 128) >> 8;
+        let distance = (y - 128).abs();
+        let amount = if y < 128 {
+            self.shadows
+        } else {
+            self.highlights
+        };
+        let delta = i32::from(amount) * distance * (128 - distance) / 512;
+        rgb.map(|c| (c + delta).clamp(0, 255))
+    }
+}
+
+/// NLUT group 11 with the high bit set stores a custom LUT in its native log domain.
+pub const LOG_CUSTOM: u8 = 0x8b;
+
 /// Optional per-slot fine-tuning parameters matching LUMIX G100D hardware controls.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FilmTuneParams {
@@ -614,6 +699,7 @@ pub struct FilmTuneParams {
     pub contrast: f32,
     /// Applied only by the camera’s still JPEG processor.
     pub grain: GrainLevel,
+    pub photo: PhotoTune,
 }
 
 impl Default for FilmTuneParams {
@@ -624,6 +710,7 @@ impl Default for FilmTuneParams {
             wb_tint: 0.0,
             contrast: 0.0,
             grain: GrainLevel::Low,
+            photo: PhotoTune::default(),
         }
     }
 }
@@ -636,7 +723,15 @@ impl NlutRecord {
         let warm = params.wb_warm.round().clamp(-12., 12.) as i32;
         let tint = params.wb_tint.round().clamp(-12., 12.) as i32;
         let contrast = params.contrast.round().clamp(-20., 20.) as i32;
-        if strength == 100 && warm == 0 && tint == 0 && contrast == 0 {
+        let log = self.group == LOG_CUSTOM;
+        if strength == 100
+            && warm == 0
+            && tint == 0
+            && contrast == 0
+            && params.photo.shadows == 0
+            && params.photo.highlights == 0
+            && !log
+        {
             return self.clone();
         }
         Lut3D::sample_nlut_grid(&self.name, self.group, |rgb| {
@@ -651,12 +746,17 @@ impl NlutRecord {
                 (b * 40 - 51 * warm) / 40,
             ]
             .map(|v| v.clamp(0, 255) as u8);
-            let graded = self.sample_rgb(balanced);
-            std::array::from_fn(|i| {
+            let graded = self.sample_rgb(if log {
+                balanced.map(|c| vlog_code(c))
+            } else {
+                balanced
+            });
+            let adjusted = std::array::from_fn(|i| {
                 let mixed = (input[i] - 128) * 100 + (graded[i] as i32 - input[i]) * strength;
                 let adjusted = (mixed * (50 + contrast) + 128 * 5000 + 2500) / 5000;
-                adjusted.clamp(0, 255) as f32 / 255.
-            })
+                adjusted.clamp(0, 255)
+            });
+            params.photo.tone(adjusted).map(|c| c as f32 / 255.)
         })
     }
 }
@@ -810,7 +910,7 @@ pub fn apply_lut_to_bgra(
         let og = src_rgb[s + 1] as f32 / 255.0;
         let ob = src_rgb[s + 2] as f32 / 255.0;
 
-        // If the LUT expects V-Log L input, gently compress linear/sRGB preview into log-like range.
+        // Match the camera input transform.
         let sample_in = input_base.preview_input([or, og, ob]);
 
         let graded = active_lut.sample_trilinear(sample_in);
@@ -828,6 +928,59 @@ pub fn apply_lut_to_bgra(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn photo_tone_preserves_endpoints_and_midpoint() {
+        let tune = PhotoTune {
+            shadows: 3,
+            highlights: -3,
+            ..Default::default()
+        };
+        assert_eq!(tune.tone([0; 3]), [0; 3]);
+        assert_eq!(tune.tone([64; 3]), [88; 3]);
+        assert_eq!(tune.tone([128; 3]), [128; 3]);
+        assert_eq!(tune.tone([192; 3]), [168; 3]);
+        assert_eq!(tune.tone([255; 3]), [255; 3]);
+        for bits in 0..1024 {
+            let valid = bits & 7 != 4 && bits >> 3 & 7 != 4;
+            assert_eq!(
+                PhotoTune::unpack(bits).map(PhotoTune::pack),
+                valid.then_some(bits)
+            );
+        }
+        assert_eq!(PhotoTune::unpack(1024), None);
+    }
+
+    #[test]
+    fn source_sampling_preserves_neutrals_and_honours_domains() {
+        let lut = Lut3D::from_transform("cross", 2, |[r, g, b]| [r * g, g * b, b * r]);
+        assert_eq!(lut.sample_tetrahedral([0.5; 3]), [0.5; 3]);
+        let mut identity = Lut3D::identity(4);
+        identity.domain_min = [-1.; 3];
+        for input in [[-1., 0., 1.], [1., -1., 0.], [0., 1., -1.]] {
+            assert_eq!(
+                identity.sample_tetrahedral(input),
+                input.map(|v| (v + 1.) * 0.5)
+            );
+        }
+    }
+
+    #[test]
+    fn custom_log_input_uses_the_camera_curve() {
+        let record = Lut3D::identity(9).to_nlut_record("Log", LOG_CUSTOM);
+        let tuned = record.with_tuning(FilmTuneParams {
+            strength: 100.,
+            ..Default::default()
+        });
+        for v in [0, 64, 128, 192, 255] {
+            let rgb = tuned.sample_rgb([v; 3]);
+            assert!(
+                rgb.iter()
+                    .all(|&c| (c as i32 - i32::from(vlog_code(v))).abs() < 10)
+            );
+        }
+        assert!(vlog_code(0) == 32 && vlog_code(255) == 153);
+    }
 
     #[test]
     fn camera_jpeg_grain_does_not_change_live_preview() {

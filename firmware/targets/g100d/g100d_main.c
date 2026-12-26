@@ -9,6 +9,7 @@
 #include "g100d_events.h"
 #include "g100d_font.h"
 #include "g100d_jpeg.h"
+#include "prismanta_photo.h"
 #include "g100d_reload.h"
 #include "prismanta_core.h"
 #include "prismanta_library.h"
@@ -92,6 +93,7 @@ FW_THUMB_FN(void,     fw_irq_restore, 0x2FA68Cu, uint32_t state);
 #define PRISM_HOOK_FONT          0x20u
 #define PRISM_HOOK_JPEG_A        0x40u
 #define PRISM_HOOK_JPEG_B        0x80u
+#define PRISM_HOOK_STILL         0x100u
 
 /* Linker-provided NOLOAD region bounds */
 extern uint32_t __bss_start[];
@@ -136,6 +138,7 @@ typedef struct {
     uint32_t serial;
     uint32_t staged_lut_index;
     uint32_t staged_tuning;
+    uint32_t staged_tone;
     int32_t  cfg_applied;
     int32_t  last_file_rc;
     uint32_t task_id;
@@ -172,6 +175,7 @@ static uint8_t g_cfg_buf[512]
 /* The menu borrows this data for its lifetime. Keep it off the task stack. */
 static prismanta_library_t g_library
     __attribute__((section(".far"), aligned(64)));
+static pm_swatch_table_t g_swatches __attribute__((section(".osd"), aligned(64)));
 
 /* =========================================================================
  * Minimal freestanding memory & SD helpers
@@ -449,12 +453,70 @@ static bool movie_recording(void) {
                             *(const volatile uint8_t *)0x06D0A3E2u);
 }
 
+/* MC3231 still filter queue ABI from nova-on-g100d's task_port.py.
+ * Keep the stock worker thread and completion protocol. Only consume
+ * requests armed by our own selector, never apply to an OEM filter. */
+FW_THUMB_FN(int, fw_still_submit, 0x3D03E0u, uint32_t *, void (*)(void));
+FW_THUMB_FN(int, fw_still_copy, 0x3D0666u, uint32_t *);
+FW_THUMB_FN(int, fw_still_wait, 0x3B6620u, void);
+FW_THUMB_FN(void, fw_still_flush, 0x3C78EAu, void *, uint32_t);
+static pm_photo_work_t photo_work;
+static atomic_uint photo_pending;
+static atomic_bool photo_busy;
+
 int prismanta_jpeg_select(uint32_t *effects, uint32_t *out) {
     const unsigned level = atomic_load(&g_jpeg_level);
-    if (level && out && effects != out)
-        (void)g100d_request_grain(effects, level, &g_events, movie_recording());
+    const unsigned grain = level & 3u;
+    atomic_store(&photo_pending, 0u);
+    if (level && out && effects != out &&
+        g100d_request_grain(effects, grain ? grain : 1u, &g_events, movie_recording()) &&
+        (level >> 2))
+        atomic_store(&photo_pending, level);
     return fw_jpeg_select(effects, out);
 }
+
+static int still_submit(uint32_t *q, void (*complete)(void)) {
+    const unsigned level = atomic_exchange(&photo_pending, 0u);
+    if (!level || !q || !complete || atomic_exchange(&photo_busy, true))
+        return fw_still_submit(q, complete);
+    g100d_planes_t p = {0};
+    const bool valid = g100d_photo_planes(q, &p) && !movie_recording();
+    int rc = 0;
+    if (!(level & 3u)) {
+        /* The selector routes through the grain queue. Without actual grain
+         * perform just its DMA copy, even for an unsupported output format. */
+        if (q[5] != q[12] || q[6] != q[13]) rc = fw_still_copy(q);
+        if (rc) {
+            rc = fw_still_submit(q, complete);
+            goto finish;
+        }
+    } else {
+        rc = fw_still_submit(q, complete);
+        if (rc || !valid) goto finish;
+        /* Consume the wakeup from stock grain before editing its output.
+         * On a failed wait the stock completion still belongs to the caller. */
+        if (fw_still_wait() != 0) goto finish;
+    }
+    if (valid) {
+        uint8_t *y = (uint8_t *)(uintptr_t)p.y;
+        int8_t *uv = (int8_t *)(uintptr_t)p.uv;
+        fw_still_flush(y, p.y_len);
+        fw_still_flush(uv, p.uv_len);
+        (void)pm_photo_process(y, uv, q[8], q[9], q[10], q[11], q[0],
+                               (level >> 2) & 3u, (level >> 4) & 3u, &photo_work);
+        fw_still_flush(y, p.y_len);
+        fw_still_flush(uv, p.uv_len);
+    }
+    complete();
+finish:
+    atomic_store(&photo_busy, false);
+    return rc;
+}
+
+static const g100d_hook_desc_t g_still_hook = {
+    G100D_PROG_BASE + 0x33D87Eu, 0xF092u, 0xFDAFu,
+    (uint32_t)(uintptr_t)&still_submit, PRISM_HOOK_STILL
+};
 
 static void restore_jpeg_hooks(void) {
     atomic_store(&g_jpeg_level, 0u);
@@ -488,6 +550,7 @@ static void restore_hook_if_ours(const g100d_hook_desc_t *h) {
  * when the app deliberately falls back (safe-start key bypass or failure). */
 static void restore_runtime_hooks(void) {
     restore_jpeg_hooks();
+    restore_hook_if_ours(&g_still_hook);
     for (size_t i = 0u; i < 4u; ++i) {
         restore_hook_if_ours(&g_runtime_hooks[i]);
     }
@@ -536,6 +599,9 @@ static bool install_verified_hooks(void) {
  * 9x9x9 LUT Staging (packs into inactive double-buffer slot via HAL packer)
  * ========================================================================= */
 static void stage_active_lut_if_changed(void) {
+    /* Native Photo Style, including the four custom Photo Style slots. */
+    g_app.native_log = g100d_native_log(*(const volatile uint8_t *)0x0865F434u,
+                                        *(const volatile uint8_t *)0x0865F43Eu);
     if (!prismanta_app_is_lut_active(&g_app)) {
         g_state.lut_enabled = 0u;
         g_state.staged_lut_index = 0u;
@@ -544,7 +610,10 @@ static void stage_active_lut_if_changed(void) {
     const uint32_t resource = g_library.cached[g_library.current];
     const uint32_t tuning = g_app.lut_strength | ((uint32_t)(uint8_t)g_app.wb_warm << 8) |
                             ((uint32_t)(uint8_t)g_app.wb_tint << 16) | ((uint32_t)(uint8_t)g_app.contrast << 24);
+    const uint32_t tone = (uint8_t)g_app.shadows | ((uint32_t)(uint8_t)g_app.highlights << 8) |
+                          ((uint32_t)g_app.native_log << 16);
     if (resource == g_state.staged_lut_index && tuning == g_state.staged_tuning &&
+        tone == g_state.staged_tone &&
         g_state.lut_enabled && g_state.lut_ready) return;
     const uint8_t *table = prismanta_output_table(&g_app, g_library.scratch, sizeof(g_library.scratch));
     if (!table) {
@@ -558,6 +627,7 @@ static void stage_active_lut_if_changed(void) {
     g_state.serial++;
     g_state.staged_lut_index = resource;
     g_state.staged_tuning = tuning;
+    g_state.staged_tone = tone;
     g_state.lut_ready = 1u;
     g_state.lut_enabled = 1u;
 }
@@ -692,6 +762,33 @@ static bool ensure_aligned_hook(const g100d_hook_desc_t *hook) {
     return (g_state.hooks_mask & hook->mask_bit) != 0u;
 }
 
+static bool install_still_hook(void) {
+    const g100d_hook_desc_t *h = &g_still_hook;
+    uint16_t patch[2];
+    uint32_t target;
+    if (!decode_t2_bl_target(h->orig_hw0, h->orig_hw1, h->site_ram, &target) ||
+        target != ((uint32_t)(uintptr_t)fw_still_submit & ~1u) || !hook_patch_word(h, patch))
+        return false;
+    /* This BL is only halfword aligned. Check both halves under the same
+     * lock used to publish the replacement. Never replace an unknown BL. */
+    const uint32_t irq = fw_irq_lock();
+    if (verify_hook_site(h)) {
+        volatile uint16_t *site = (volatile uint16_t *)(uintptr_t)h->site_ram;
+        site[0] = patch[0];
+        site[1] = patch[1];
+        if (!hook_site_is_current_patch(h)) {
+            site[0] = h->orig_hw0;
+            site[1] = h->orig_hw1;
+        }
+        g100d_dcache_clean_range((const void *)site, 4u);
+        g100d_icache_inv_all();
+    }
+    const bool installed = hook_site_is_current_patch(h);
+    if (installed) g_state.hooks_mask |= h->mask_bit;
+    fw_irq_restore(irq);
+    return installed;
+}
+
 static bool install_jpeg_hooks(void) {
     if (movie_recording()) return false;
     for (unsigned i = 0; i < 2u; ++i) {
@@ -701,8 +798,10 @@ static bool install_jpeg_hooks(void) {
             target != ((uint32_t)(uintptr_t)fw_jpeg_select & ~1u) ||
             (!verify_hook_site(h) && !hook_site_is_ours(h))) return false;
     }
-    return ensure_aligned_hook(&g_jpeg_hooks[0]) &&
-           ensure_aligned_hook(&g_jpeg_hooks[1]);
+    if (!ensure_aligned_hook(&g_jpeg_hooks[0]) || !ensure_aligned_hook(&g_jpeg_hooks[1]))
+        return false;
+    g_app.texture_unavailable = !install_still_hook();
+    return true;
 }
 
 static bool lcd_current(const uint32_t *front, const uint32_t *back) {
@@ -763,6 +862,9 @@ static bool stage_update_image(uint32_t *out_len) {
 
     g100d_update_marker_t marker;
     const bool have_marker = read_update_marker(&marker);
+    /* Staging borrows the OSD pool, including the resident color strips.
+     * On rejection, use cached LUTs until the library is mounted again. */
+    g_library.swatches = NULL;
     const int n = sd_read_file(G100D_UPDATE_STAGE_PATH, __osd_start, cap);
     if (n < 8 || (uint32_t)n >= cap) return false;
     const uint32_t magic = (uint32_t)__osd_start[0] |
@@ -804,7 +906,7 @@ static bool install_reload_stub(uint32_t src, uint32_t len, uint32_t task_id) {
 
 /* Returns only when the candidate image was rejected before teardown. */
 static bool start_reload(g100d_lcd_t *lcd) {
-    if (!lcd || movie_recording()) return false;
+    if (!lcd || movie_recording() || atomic_load(&photo_busy) || atomic_load(&photo_pending)) return false;
     if (g_state.task_id < 1u || g_state.task_id > 511u) return false;
 
     if (g_app.menu_open) prismanta_app_close_menu(&g_app);
@@ -816,7 +918,8 @@ static bool start_reload(g100d_lcd_t *lcd) {
 
     uint32_t len = 0u;
     /* Recording may have started while reading the candidate from the SD card. */
-    if (!stage_update_image(&len) || movie_recording()) {
+    if (!stage_update_image(&len) || movie_recording() || atomic_load(&photo_busy) ||
+        atomic_load(&photo_pending)) {
         g100d_events_enable(&g_events, true);
         return false;
     }
@@ -826,7 +929,7 @@ static bool start_reload(g100d_lcd_t *lcd) {
      * the old image before the reloader starts overwriting it. */
     (void)ui_delay(150u);
 
-    if (!install_reload_stub((uint32_t)(uintptr_t)__osd_start, len,
+    if (atomic_load(&photo_busy) || !install_reload_stub((uint32_t)(uintptr_t)__osd_start, len,
                              g_state.task_id)) {
         (void)install_verified_hooks();
         (void)install_jpeg_hooks();
@@ -860,7 +963,7 @@ static bool boot_initialize(void) {
     g_app.trigger_mode = g_boot_cfg.trigger_mode;
     g_app.auto_apply = g_boot_cfg.auto_apply;
     g_app.half_shutter_exit = g_boot_cfg.half_shutter_exit;
-    (void)prismanta_library_mount(&g_app, &g_library, profile_read, layout_write);
+    (void)prismanta_library_mount(&g_app, &g_library, profile_read, layout_write, &g_swatches);
 
     if (!install_verified_hooks()) {
         restore_runtime_hooks();
@@ -960,10 +1063,8 @@ static void ui_task(uint32_t argument) {
             restore_hook_if_ours(&g_font_hook);
             g_state.hooks_mask &= ~PRISM_HOOK_FONT;
         }
-        if (changed) {
-            last_input = now;
-            stage_active_lut_if_changed();
-        }
+        if (changed) last_input = now;
+        stage_active_lut_if_changed();
         /* Grain can change without altering a single color-table node. */
         atomic_store(&g_jpeg_level, g100d_still_level(&g_app));
         /* Only the running UI task can announce a successful load. Wait for

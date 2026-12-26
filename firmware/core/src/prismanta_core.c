@@ -1,35 +1,28 @@
 #include "prismanta_core.h"
 #include "prismanta_library.h"
 #include "prismanta_ui_font.h"
-#include "canister.h"
 
 _Static_assert(sizeof(prismanta_app_t) <= 72u, "prismanta_app_t must stay <= 72 bytes");
 
 /* =========================================================================
- * Static layout constants for 960x640 G100D OSD (Leica / Lumix S9 darkroom)
+ * Static layout constants for 960x640 G100D OSD (Q.MENU-style overlay)
  * ========================================================================= */
 
-#define TOPBAR_H       PRISMANTA_BAR_HEIGHT
-#define TOPBAR_BACK_X  834
-#define TOPBAR_BACK_W  106
-#define TOPBAR_PEEK_W  100
-#define TOPBAR_TUNE_X  564
-#define TOPBAR_TUNE_W  154
-#define TOPBAR_PEEK_X  (TOPBAR_BACK_X - TOPBAR_PEEK_W - 8)
-
-#define DECK_X         20
-#define DECK_Y         422
-#define DECK_W         920
-#define DECK_H         202
-#define DECK_R         12
-
-#define TAB_BAR_X      36
-#define TAB_BAR_Y      (DECK_Y + 3)
-#define TAB_BAR_W      888
-#define TAB_BAR_H      38
-
+/* The two edge bands frame the live image. Only the lower status line
+ * and the two selection borders change when moving within a film page. */
+#define STATUS_Y       ((int)PRISMANTA_STATUS_Y)
+#define STATUS_H       (640 - STATUS_Y)
+#define STATUS_BACK_X  822
+#define STATUS_BACK_W  132
+#define STATUS_PEEK_W  156
+#define STATUS_TUNE_X  514
+#define STATUS_TUNE_W  152
+#define STATUS_PEEK_X  (STATUS_BACK_X - STATUS_PEEK_W)
+#define TAB_BAR_Y      5
+#define TAB_BAR_H      52
+#define HEADER_H       66
 #define CONTENT_X      36
-#define CONTENT_Y      (DECK_Y + 50)
+#define CONTENT_Y      411
 #define CONTENT_W      888
 #define CONTENT_H      144
 
@@ -42,37 +35,13 @@ _Static_assert(sizeof(prismanta_app_t) <= 72u, "prismanta_app_t must stay <= 72 
 #define FILM_SHELF_X   (CONTENT_X + (CONTENT_W - FILM_SHELF_W) / 2)
 #define FILM_SHELF_Y   (CONTENT_Y + 3)
 
-/* TUNE rows */
-#define TUNE_VISIBLE   3
-#define TUNE_ROW_H     36
-#define TUNE_ROW_GAP   4
-#define TUNE_STEP      (TUNE_ROW_H + TUNE_ROW_GAP)
-#define TUNE_H         (TUNE_VISIBLE * TUNE_STEP - TUNE_ROW_GAP)
-#define TUNE_Y         (CONTENT_Y + CONTENT_H - TUNE_H)
-#define TUNE_ROW_W     (CONTENT_W - 32)
-#define TUNE_SCROLL_X  (CONTENT_X + TUNE_ROW_W)
-#define TUNE_SLIDER_X  226
-#define TUNE_SLIDER_W  560
-#define TUNE_GRAIN_STEP ((TUNE_SCROLL_X - 12 - TUNE_SLIDER_X) / 4)
+
 
 /* PREFS */
 #define PREFS_ROWS     6
-#define PREFS_VISIBLE  4
-#define PREFS_ROW_H    33
-#define PREFS_ROW_GAP  4
-#define PREFS_OPTION_W 204
-#define PREFS_STEP     (PREFS_OPTION_W + 8)
-#define PREFS_PICKER_W (PREFS_STEP + PREFS_OPTION_W)
-#define PREFS_PICKER_X (CONTENT_X + CONTENT_W - 16 - PREFS_PICKER_W)
+#define PREFS_W (CONTENT_W / PREFS_ROWS)
 
-/* Touch drag targets */
-#define TOUCH_NONE          0u
-#define TOUCH_TUNE_STRENGTH 2u
-#define TOUCH_TUNE_WARM     3u
-#define TOUCH_TUNE_TINT     4u
-#define TOUCH_TUNE_CONTRAST 5u
-/* Higher values encode the finger's offset in the scrollbar thumb. */
-#define TOUCH_TUNE_SCROLL   6u
+
 
 /* Neutral darkroom palette */
 #define COL_TEXT_R     245u
@@ -246,7 +215,7 @@ typedef struct {
 
 static pm_theme_t pm_get_theme(uint8_t accent_mode) {
     static const pm_theme_t THEMES[PRISMANTA_ACCENT_COUNT] = {
-        {229u, 169u,  76u,  18u,  16u,  12u}, /* Amber */
+        {255u, 191u,   0u,  12u,  12u,  12u}, /* Q.MENU yellow */
         {236u,  54u,  60u, 252u, 252u, 254u}, /* Leica Red */
         { 56u, 189u, 182u,  10u,  22u,  22u}, /* Teal */
         {232u, 235u, 240u,  16u,  17u,  20u}, /* Mono */
@@ -678,21 +647,15 @@ static void pm_draw_text_center(
  * Crisp Geometric Icons (vector/pixel-exact, zero heap)
  * ========================================================================= */
 
-static void pm_icon_chevron_l(pm_layer_t *fb, int32_t x, int32_t y, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
-    for (int32_t i = 0; i < 5; ++i) {
-        pm_blend_px(fb, x + 4 - i, y + i, r, g, b, a);
-        pm_blend_px(fb, x + 5 - i, y + i, r, g, b, a);
-        pm_blend_px(fb, x + i, y + 4 + i, r, g, b, a);
-        pm_blend_px(fb, x + 1 + i, y + 4 + i, r, g, b, a);
-    }
-}
-
-static void pm_icon_chevron_r(pm_layer_t *fb, int32_t x, int32_t y, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
-    for (int32_t i = 0; i < 5; ++i) {
-        pm_blend_px(fb, x + i, y + i, r, g, b, a);
-        pm_blend_px(fb, x + 1 + i, y + i, r, g, b, a);
-        pm_blend_px(fb, x + 4 - i, y + 4 + i, r, g, b, a);
-        pm_blend_px(fb, x + 5 - i, y + 4 + i, r, g, b, a);
+static void pm_chevron(pm_layer_t *fb, int x, int y, int dir, bool accent) {
+    if (fb->first > y+10 || fb->end <= y-10) return;
+    const uint8_t g = accent ? 191u : 255u, b = accent ? 0u : 255u;
+    for (int i = -10; i <= 10; ++i) {
+        const int dx = 5 - (i < 0 ? -i : i);
+        const int left = x + dir*dx - 2;
+        pm_fill_rect(fb, left, y+i, 4, 1, 255,g,b,255);
+        pm_blend_px(fb, left-1,y+i,255,g,b,76);
+        pm_blend_px(fb, left+4,y+i,255,g,b,76);
     }
 }
 
@@ -824,13 +787,11 @@ static inline void pm_lut9_apply_rgb(
 
 #include "library.inc"
 
-const uint8_t *prismanta_active_table(const prismanta_app_t *app) {
-    const prismanta_library_t *l=pm_lib(app);
-    if (l) return app->lut_index ? l->cache[l->current]+PRISMANTA_NLUT_HEADER_LEN+PRISMANTA_NLUT_TBL_OFFSET : NULL;
-    if (app == NULL || app->lut_pack_data == NULL || app->lut_index == 0u) {
+static const uint8_t *pm_pack_table(const prismanta_app_t *app, uint16_t idx) {
+    if (!app->lut_pack_data || !idx) {
         return NULL;
     }
-    const uint32_t rec_idx = (uint32_t)app->lut_index - 1u;
+    const uint32_t rec_idx = (uint32_t)idx - 1u;
     if (rec_idx >= (uint32_t)app->lut_count ||
         app->lut_rec_size < PRISMANTA_NLUT_TBL_OFFSET + PRISMANTA_NLUT_TBL_BYTES) {
         return NULL;
@@ -840,6 +801,13 @@ const uint8_t *prismanta_active_table(const prismanta_app_t *app) {
         return NULL;
     }
     return app->lut_pack_data + off + PRISMANTA_NLUT_TBL_OFFSET;
+}
+
+const uint8_t *prismanta_active_table(const prismanta_app_t *app) {
+    if (!app || !app->lut_index) return NULL;
+    const prismanta_library_t *l = pm_lib(app);
+    if (l) return l->cache[l->current]+PRISMANTA_NLUT_HEADER_LEN+PRISMANTA_NLUT_TBL_OFFSET;
+    return pm_pack_table(app, app->lut_index);
 }
 
 static uint8_t pm_quantize_node(int32_t c) {
@@ -859,7 +827,8 @@ const uint8_t *prismanta_output_table(const prismanta_app_t *app, uint8_t *dst, 
     if (!src || !app->lut_strength) return NULL;
     const int32_t strength = app->lut_strength, con = app->contrast;
     const int32_t warm = app->wb_warm, tint = app->wb_tint;
-    if (strength == 100 && !con && !warm && !tint) return src;
+    const bool log = !app->native_log && (src - PRISMANTA_NLUT_TBL_OFFSET)[20] == 0x8bu;
+    if (strength == 100 && !con && !warm && !tint && !app->shadows && !app->highlights && !log) return src;
     if (!dst || capacity < PRISMANTA_NLUT_TBL_BYTES || dst == src) return NULL;
     static const uint8_t nodes[9] = {0,32,64,96,128,160,192,224,255};
     uint8_t *p = dst;
@@ -871,12 +840,26 @@ const uint8_t *prismanta_output_table(const prismanta_app_t *app, uint8_t *dst, 
         const int32_t g = pm_clamp_i32(y - ((22554 * cb + 46802 * cr) >> 16), 0, 255);
         const int32_t b = pm_clamp_i32(y + ((116130 * cb) >> 16), 0, 255);
         int32_t ro, go, bo;
-        pm_lut9_apply_rgb(src, pm_clamp_u8((r * 2 + 3 * warm) / 2),
-                         pm_clamp_u8((g * 100 + 77 * tint) / 100),
-                         pm_clamp_u8((b * 40 - 51 * warm) / 40), &ro, &go, &bo);
+        uint8_t rgb[3] = {pm_clamp_u8((r * 2 + 3 * warm) / 2), pm_clamp_u8((g * 100 + 77 * tint) / 100),
+                          pm_clamp_u8((b * 40 - 51 * warm) / 40)};
+        if (log) {
+            /* Same standard-style approximation as prismanta_lut::vlog_code. */
+            static const uint8_t curve[] = {32,35,39,45,52,59,65,71,77,83,88,93,97,101,105,109,113,116,119,122,125,128,131,133,136,138,141,143,145,147,149,151,153};
+            for (unsigned ch = 0; ch < 3u; ++ch) {
+                const unsigned k = rgb[ch] >> 3, t = rgb[ch] & 7u;
+                rgb[ch] = (uint8_t)((curve[k]*(8u-t) + curve[k+1]*t + 4u)>>3);
+            }
+        }
+        pm_lut9_apply_rgb(src, rgb[0], rgb[1], rgb[2], &ro, &go, &bo);
         ro = pm_mix_node(r, ro, strength, con);
         go = pm_mix_node(g, go, strength, con);
         bo = pm_mix_node(b, bo, strength, con);
+        const int lum = (77*ro + 150*go + 29*bo + 128) >> 8;
+        const int d = lum < 128 ? 128-lum : lum-128;
+        const int delta = (lum < 128 ? app->shadows : app->highlights) * d * (128-d) / 512;
+        ro = pm_clamp_i32(ro+delta,0,255);
+        go = pm_clamp_i32(go+delta,0,255);
+        bo = pm_clamp_i32(bo+delta,0,255);
         *p++ = pm_quantize_node((19595 * ro + 38470 * go + 7471 * bo + 32768) >> 16);
         *p++ = pm_quantize_node(128 + ((-11059 * ro - 21709 * go + 32768 * bo) >> 16));
         *p++ = pm_quantize_node(128 + ((32768 * ro - 27439 * go - 5329 * bo) >> 16));
@@ -1002,14 +985,9 @@ static void pm_truncate_to_width(char *text, int32_t max_w, int32_t bold) {
 /* Preserve whole words where possible. Never split a UTF-8 sequence. */
 static void pm_card_title(pm_layer_t *fb, int32_t x, int32_t y, int32_t w, const char *name, bool film) {
     if (fb->end <= y - 5 || fb->first >= y + 55) return;
-    /* The full name stays in the header and identifies the sprite. */
-    const bool kodachrome = film && pm_strlen(name) == sizeof("Kodak Kodachrome 64") - 1u &&
-                            pm_str_contains_ci(name, "Kodak Kodachrome 64");
-    if (film && pm_str_contains_ci(name, "GR Hi-Contrast B&W")) name = "GR HC B&W";
-    if (kodachrome) name += sizeof("Kodak ") - 1u;
     char title[32];
     pm_str_copy(title, sizeof(title), name);
-    const int32_t tight = kodachrome ? -2 : -1;
+    const int32_t tight = -1;
     int32_t width = 0, compact = 0;
     const char *p = title, *end = title, *space = NULL;
     while (*p) {
@@ -1177,9 +1155,7 @@ static void pm_step_update_mode(prismanta_app_t *app, int32_t dir) {
     app->update_mode = pm_update_order[next];
 }
 
-static int32_t pm_prefs_start(const prismanta_app_t *app) {
-    return app->row_index <= PREFS_VISIBLE ? 0 : PREFS_ROWS - PREFS_VISIBLE;
-}
+
 
 /* =========================================================================
  * Frame Guides & Viewfinder HUD
@@ -1315,11 +1291,21 @@ static void pm_heading_center(pm_layer_t *fb, int32_t x, int32_t y, int32_t w, i
     pm_heading(fb, x + (w - pm_heading_width(text, bold)) / 2, y + h / 2, text, bold, r, g, b, a);
 }
 
+#include "film_icon.inc"
+
+static void pm_active_display_name(const prismanta_app_t *app, char *name, size_t size) {
+    pm_lut_name_at(app, app->lut_index, name, size);
+    if (app->lut_index && !pm_quick_active(app)) {
+        const char *display = pm_stock_display_name(name);
+        if (display != name) pm_str_copy(name, size, display);
+    }
+}
+
 static void pm_draw_active_film(const prismanta_app_t *app, pm_layer_t *fb, pm_theme_t th) {
     /* Active Film / LUT name + strength */
     char lut_name[28];
     char pct[12];
-    pm_lut_name_at(app, app->lut_index, lut_name, sizeof(lut_name));
+    pm_active_display_name(app, lut_name, sizeof(lut_name));
     const uint32_t plen = pm_u32_to_str(app->lut_strength, pct, sizeof(pct));
     if (plen + 1u < sizeof(pct)) {
         pct[plen] = '%';
@@ -1327,84 +1313,76 @@ static void pm_draw_active_film(const prismanta_app_t *app, pm_layer_t *fb, pm_t
     }
     const int lut_on = prismanta_app_is_lut_active(app);
     pm_fill_rounded_rect(
-        fb, 20, TOPBAR_H / 2 - 4, 8, 8, 4,
+        fb, 20, STATUS_Y + STATUS_H / 2 - 4, 8, 8, 4,
         lut_on ? COL_GREEN_R : COL_DIM_R,
         lut_on ? COL_GREEN_G : COL_DIM_G,
         lut_on ? COL_GREEN_B : COL_DIM_B,
         255u
     );
-    int32_t name_x = 34;
+    const int32_t name_x = 38;
     if (app->lut_index) {
-        const char *category = pm_quick_active(app) ? "LUT" : pm_tr(app->lang_id, "胶片", "Film");
-        pm_heading(fb, name_x, TOPBAR_H / 2, category, 0, COL_MUTED_R, COL_MUTED_G, COL_MUTED_B, 255u);
-        name_x += pm_heading_width(category, 0) + 12;
-        const int32_t reserve = app->guide_mode || (!app->home && app->tab_index <= PRISMANTA_TAB_LUTS) ? 292 : 136;
-        pm_truncate_to_width(lut_name, (TOPBAR_PEEK_X - name_x - reserve) * 4 / 5, 1);
+        const int32_t reserve = pm_heading_width(pct, 0) + 32;
+        pm_truncate_to_width(lut_name, (STATUS_TUNE_X - name_x - reserve) * 4 / 5, 1);
     }
-    pm_heading(fb, name_x, TOPBAR_H / 2, lut_name, 1, COL_TEXT_R, COL_TEXT_G, COL_TEXT_B, 255u);
+    pm_heading(fb, name_x, STATUS_Y + STATUS_H / 2, lut_name, 1, COL_TEXT_R, COL_TEXT_G, COL_TEXT_B, 255u);
     if (app->lut_index != 0u) {
         const int32_t after_x = name_x + pm_heading_width(lut_name, 1) + 8;
-        pm_fill_rect(fb, after_x, TOPBAR_H / 2 - 1, 2, 2, COL_DIM_R, COL_DIM_G, COL_DIM_B, 255u);
-        pm_heading(fb, after_x + 9, TOPBAR_H / 2, pct, 0, th.r, th.g, th.b, 255u);
+        pm_heading(fb, after_x + 9, STATUS_Y + STATUS_H / 2, pct, 0, th.r, th.g, th.b, 255u);
     }
 
 }
 
-static void pm_draw_top_bar(const prismanta_app_t *app, pm_layer_t *fb) {
+/* Outlined keycaps distinguish the physical button from its action.
+ * A null key denotes the return arrow on the camera's delete/back key. */
+static void pm_key_hint(pm_layer_t *fb, int cx, int cy, const char *key, const char *label, bool accent) {
+    if (cy-17 >= fb->end || cy+18 <= fb->first) return;
+    const int w = key ? pm_text_w(key,0)+14 : 40;
+    const int x = cx-(w+8+pm_text_w(label,0))/2;
+    const uint8_t r = accent ? 255u : 242u, g = accent ? 191u : 242u, b = accent ? 0u : 242u;
+    for (int i=0; i<2; ++i)
+        pm_stroke_rounded_rect(fb,x+i,cy-16+i,w-2*i,32-2*i,5-i,r,g,b,255);
+    if (key) {
+        pm_draw_text_center(fb,x,cy-16,w,32,key,0,r,g,b,255);
+    } else {
+        pm_fill_rect(fb,x+10,cy-6,19,3,r,g,b,255);
+        pm_fill_rect(fb,x+12,cy+5,17,3,r,g,b,255);
+        pm_fill_rect(fb,x+28,cy-4,3,10,r,g,b,255);
+        for (int j=-5; j<=5; ++j)
+            pm_fill_rect(fb,x+8+(j<0?-j:j),cy-5+j,4,1,r,g,b,255);
+    }
+    pm_draw_text(fb,x+w+8,cy-5,label,0,245,245,245,255);
+}
+
+static void pm_draw_status(const prismanta_app_t *app, pm_layer_t *fb) {
     const pm_theme_t th = pm_get_theme(app->accent_mode);
     const uint8_t lang = app->lang_id;
-
-    pm_fill_rect(fb, 0, 0, (int32_t)fb->width, TOPBAR_H, 10u, 11u, 14u, app->peek_mode ? 168u : 204u);
-    pm_fill_rect(fb, 0, TOPBAR_H - 1, (int32_t)fb->width, 1, 255u, 255u, 255u, app->peek_mode ? 16u : 20u);
+    pm_fill_rect(fb, 0, STATUS_Y, 960, STATUS_H, 10,11,13,212);
+    pm_fill_rect(fb, 0, STATUS_Y, 960, 2, 255,191,0,255);
     if (!app->home && app->tab_index == PRISMANTA_TAB_PREFS && !app->peek_mode) {
         /* Studio reads this same NUL-terminated label from the loader. */
-        pm_heading(fb, 20, TOPBAR_H / 2, "Prismanta v" PRISMANTA_FIRMWARE_VERSION "\0PRISM:LIB3", 1,
-                     COL_TEXT_R, COL_TEXT_G, COL_TEXT_B, 255u);
+        pm_heading(fb, 20, STATUS_Y+STATUS_H/2, "Prismanta v" PRISMANTA_FIRMWARE_VERSION "\0PRISM:LIB3",
+                   0, 244,245,248,255);
     } else {
         pm_draw_active_film(app, fb, th);
     }
-
-    /* DISP Peek badge (clickable to toggle full-bleed preview) */
-    const char *peek_lbl = app->peek_mode
-        ? pm_tr(lang, "菜单", "Menu")
-        : pm_tr(lang, "取景", "View");
-    pm_fill_rounded_rect(
-        fb, TOPBAR_PEEK_X, 4, TOPBAR_PEEK_W, 36, 6,
-        app->peek_mode ? th.r : 28u,
-        app->peek_mode ? th.g : 31u,
-        app->peek_mode ? th.b : 38u,
-        app->peek_mode ? 240u : 218u
-    );
-    pm_heading_center(
-        fb, TOPBAR_PEEK_X, 4, TOPBAR_PEEK_W, 36, peek_lbl,
-        app->peek_mode ? 1 : 0,
-        app->peek_mode ? th.fg_r : COL_TEXT_R,
-        app->peek_mode ? th.fg_g : COL_TEXT_G,
-        app->peek_mode ? th.fg_b : COL_TEXT_B,
-        app->peek_mode ? 255u : 220u
-    );
-
-    /* A simulator guide is optional. The camera does not report a crop ratio. */
-    if (!app->home && !app->peek_mode && app->tab_index <= PRISMANTA_TAB_LUTS &&
-        app->lut_index && !pm_other_category_active(app)) {
-        pm_fill_rounded_rect(fb, TOPBAR_TUNE_X, 4, TOPBAR_TUNE_W, 36, 6, 28, 31, 38, 218);
-        pm_heading_center(fb, TOPBAR_TUNE_X, 4, TOPBAR_TUNE_W, 36,
-                          pm_tr(lang, "Fn1 微调", "Fn1 Tune"), 0, th.r, th.g, th.b, 255);
-    } else if (app->guide_mode != PRISMANTA_GUIDE_OFF) {
-        const char *glabel = pm_guide_label(lang, app->guide_mode);
-        const int32_t gw = pm_heading_width(glabel, 0) + 18;
-        const int32_t gx = TOPBAR_PEEK_X - gw - 8;
-        pm_fill_rounded_rect(fb, gx, 4, gw, 36, 6, 22u, 24u, 30u, 190u);
-        pm_heading_center(fb, gx, 4, gw, 36, glabel, 0, th.r, th.g, th.b, 255u);
+    const char *action = NULL, *key = "SET";
+    if (!app->peek_mode) {
+        if (app->home) action = pm_tr(lang,"进入","Open");
+        else if (app->tab_index <= PRISMANTA_TAB_LUTS) {
+            if (app->lut_index && !pm_other_category_active(app)) {
+                key = "Fn1";
+                action = pm_tr(lang,"微调","Tune");
+            }
+        } else if (app->tab_index != PRISMANTA_TAB_PREFS || app->row_index != PREFS_ROWS) {
+            action = pm_tr(lang,"确认","Apply");
+        }
     }
-
-    /* Close the menu from any tab. */
-    pm_fill_rounded_rect(fb, TOPBAR_BACK_X, 4, TOPBAR_BACK_W, 36, 6, 28u, 31u, 38u, 218u);
-    pm_heading_center(
-        fb, TOPBAR_BACK_X, 4, TOPBAR_BACK_W, 36,
-        app->home && !app->peek_mode ? pm_tr(lang, "关闭", "Close") : pm_tr(lang, "返回", "Back"), 0,
-        COL_TEXT_R, COL_TEXT_G, COL_TEXT_B, 238u
-    );
+    const int cy = STATUS_Y+STATUS_H/2;
+    if (action) pm_key_hint(fb, STATUS_TUNE_X+STATUS_TUNE_W/2, cy, key, action, true);
+    pm_key_hint(fb, STATUS_PEEK_X+STATUS_PEEK_W/2, cy, "DISP",
+                app->peek_mode ? pm_tr(lang,"菜单","Menu") : pm_tr(lang,"取景","View"), false);
+    pm_key_hint(fb, STATUS_BACK_X+STATUS_BACK_W/2, cy, NULL,
+                app->home && !app->peek_mode ? pm_tr(lang,"关闭","Close") : pm_tr(lang,"返回","Back"), false);
 }
 
 /* A self-contained, small notification surface. No full-screen clear or
@@ -1431,7 +1409,7 @@ static void pm_draw_live_view_hud(const prismanta_app_t *app, pm_layer_t *fb) {
     /* Super-clean minimal bottom-left status chip: "● Classic Neg · 90%" */
     char lut_name[28];
     char pct[12];
-    pm_lut_name_at(app, app->lut_index, lut_name, sizeof(lut_name));
+    pm_active_display_name(app, lut_name, sizeof(lut_name));
     const uint32_t plen = pm_u32_to_str(app->lut_strength, pct, sizeof(pct));
     if (plen + 1u < sizeof(pct)) {
         pct[plen] = '%';
@@ -1475,93 +1453,25 @@ static void pm_draw_live_view_hud(const prismanta_app_t *app, pm_layer_t *fb) {
 }
 
 /* =========================================================================
- * Reusable UI widgets (darkroom minimal style — tonal restraint)
+ * Quick menu controls
  * ========================================================================= */
 
-static void pm_draw_pill(
-    pm_layer_t *fb,
-    const pm_theme_t *th,
-    int32_t x,
-    int32_t y,
-    int32_t w,
-    int32_t h,
-    const char *label,
-    int active
-) {
-    if (active) {
-        pm_fill_rounded_rect(fb, x, y, w, h, 6, th->r, th->g, th->b, 246u);
-        pm_draw_text_center(fb, x, y, w, h, label, 1, th->fg_r, th->fg_g, th->fg_b, 255u);
-    } else {
-        pm_fill_rounded_rect(fb, x, y, w, h, 6, 28u, 31u, 39u, 208u);
-        pm_draw_text_center(fb, x, y, w, h, label, 0, COL_TEXT_R, COL_TEXT_G, COL_TEXT_B, 210u);
-    }
+/* Common quick-menu surfaces. Keep the line and pointer fixed while only
+ * the film cursor changes so the LCD can still publish just two borders. */
+static void pm_q_label(pm_layer_t *fb, int x, int y, int w, int h, const char *label, bool selected) {
+    if (selected) pm_fill_rect(fb, x+1, y, w-2, h, 255,191,0,255);
+    const uint8_t c = selected ? 12u : 245u;
+    if (pm_heading_width(label, 0) > w-6)
+        pm_draw_text_center(fb, x, y, w, h, label, 0, c,c,c,255);
+    else
+        pm_heading_center(fb, x, y, w, h, label, 0, c,c,c,255);
 }
 
-static void pm_draw_slider_linear(
-    pm_layer_t *fb,
-    const pm_theme_t *th,
-    int32_t x,
-    int32_t y,
-    int32_t w,
-    int32_t val,
-    int32_t min_v,
-    int32_t max_v,
-    int focused
-) {
-    const int32_t h = 6;
-    pm_fill_rounded_rect(fb, x, y, w, h, 3, 46u, 50u, 62u, 255u);
-    const int32_t span = (max_v > min_v) ? (max_v - min_v) : 1;
-    const int32_t fill_w = (w * pm_clamp_i32(val - min_v, 0, span)) / span;
-    if (fill_w > 0) {
-        pm_fill_rounded_rect(fb, x, y, fill_w, h, 3, th->r, th->g, th->b, 255u);
-    }
-    const int32_t kx = x + fill_w;
-    pm_fill_rounded_rect(fb, kx - 6, y - 4, 12, 14, 4, COL_TEXT_R, COL_TEXT_G, COL_TEXT_B, 255u);
-    if (focused) {
-        pm_stroke_rounded_rect(fb, kx - 7, y - 5, 14, 16, 4, th->r, th->g, th->b, 230u);
-    }
+static void pm_q_pointer(pm_layer_t *fb, int mid) {
+    for (int i = 0; i < 8; ++i)
+        pm_fill_rect(fb, mid-i, HEADER_H+7-i, 1+2*i, 1, 255,191,0,255);
 }
 
-static void pm_draw_slider_bipolar(
-    pm_layer_t *fb,
-    const pm_theme_t *th,
-    int32_t x,
-    int32_t y,
-    int32_t w,
-    int32_t val,
-    int32_t abs_max,
-    uint8_t lo_r, uint8_t lo_g, uint8_t lo_b,
-    uint8_t hi_r, uint8_t hi_g, uint8_t hi_b,
-    int focused
-) {
-    const int32_t h = 6;
-    const int32_t mid = x + w / 2;
-    pm_fill_rounded_rect(fb, x, y, w, h, 3, 44u, 48u, 58u, 255u);
-    /* Subtle end-tint hints */
-    pm_fill_rounded_rect(fb, x, y, 28, h, 3, lo_r, lo_g, lo_b, 92u);
-    pm_fill_rounded_rect(fb, x + w - 28, y, 28, h, 3, hi_r, hi_g, hi_b, 92u);
-    /* Center zero tick */
-    pm_fill_rect(fb, mid, y - 3, 1, h + 6, 255u, 255u, 255u, 90u);
-
-    const int32_t clamped = pm_clamp_i32(val, -abs_max, abs_max);
-    const int32_t off = ((w / 2) * clamped) / (abs_max > 0 ? abs_max : 1);
-    if (off > 0) {
-        pm_fill_rounded_rect(fb, mid, y, off, h, 3, hi_r, hi_g, hi_b, 235u);
-    } else if (off < 0) {
-        pm_fill_rounded_rect(fb, mid + off, y, -off, h, 3, lo_r, lo_g, lo_b, 235u);
-    }
-    const int32_t kx = mid + off;
-    pm_fill_rounded_rect(fb, kx - 6, y - 4, 12, 14, 4, COL_TEXT_R, COL_TEXT_G, COL_TEXT_B, 255u);
-    if (focused) {
-        pm_stroke_rounded_rect(fb, kx - 7, y - 5, 14, 16, 4, th->r, th->g, th->b, 230u);
-    }
-}
-
-/* =========================================================================
- * Tab 1: FILMS — Visual 35mm Canister Shelf
- * ========================================================================= */
-
-/* Slot zero participates in paging like every other slot. */
 static uint16_t pm_shelf_start(uint16_t cursor, uint16_t count) {
     const int32_t page = cursor / FILM_VIS_COUNT;
     const int32_t last = (int32_t)count + 1 - FILM_VIS_COUNT;
@@ -1578,22 +1488,6 @@ static int32_t pm_film_visible(const prismanta_app_t *app) {
 
 static uint16_t pm_shelf_at(uint16_t start, int32_t column) {
     return (uint16_t)((int32_t)start + column);
-}
-
-/* Hollow cartridge with a minus in place of the stock label. */
-static void pm_icon_no_film(pm_layer_t *fb, int32_t x, int32_t y,
-                            uint8_t r, uint8_t g, uint8_t b) {
-    pm_stroke_rect(fb, x + 12, y, 14, 8, 2, r, g, b, 230u);
-    pm_stroke_rect(fb, x + 36, y + 16, 19, 36, 2, r, g, b, 185u);
-    for (int32_t i = 0; i < 2; ++i) {
-        pm_fill_rect(fb, x + 41 + i * 6, y + 20, 3, 3, r, g, b, 185u);
-        pm_fill_rect(fb, x + 41 + i * 6, y + 45, 3, 3, r, g, b, 185u);
-        pm_stroke_rounded_rect(fb, x + i, y + 6 + i, 38 - 2 * i, 56 - 2 * i,
-                               5 - i, r, g, b, 230u);
-    }
-    pm_fill_rect(fb, x + 2, y + 12, 34, 2, r, g, b, 185u);
-    pm_fill_rect(fb, x + 2, y + 54, 34, 2, r, g, b, 185u);
-    pm_fill_rounded_rect(fb, x + 11, y + 33, 16, 3, 1, r, g, b, 255u);
 }
 
 static uint32_t pm_border_rgb(const prismanta_app_t *app, const pm_theme_t *th, uint16_t idx) {
@@ -1633,6 +1527,12 @@ bool prismanta_film_strip(const prismanta_app_t *app, prismanta_film_strip_t *st
     return true;
 }
 
+static void pm_page_arrows(pm_layer_t *fb, int height) {
+    const int y = FILM_SHELF_Y + height/2;
+    pm_chevron(fb, FILM_SHELF_X-11, y, -1, true);
+    pm_chevron(fb, FILM_SHELF_X+FILM_SHELF_W+11, y, 1, true);
+}
+
 static void pm_draw_tab_films(const prismanta_app_t *app, const pm_theme_t *th, pm_layer_t *fb) {
     if (pm_visible(app) == 0u) {
         pm_draw_text_center(fb, CONTENT_X, CONTENT_Y, CONTENT_W, CONTENT_H,
@@ -1642,17 +1542,8 @@ static void pm_draw_tab_films(const prismanta_app_t *app, const pm_theme_t *th, 
     const uint16_t start = pm_film_scroll_start(app);
     const int32_t vis = pm_film_visible(app);
 
-    /* Left/Right scroll edge chevrons */
-    if (start > 0u) {
-        pm_icon_chevron_l(fb, CONTENT_X + 1, CONTENT_Y + 67, th->r, th->g, th->b, 220u);
-    } else {
-        pm_icon_chevron_l(fb, CONTENT_X + 1, CONTENT_Y + 67, COL_DIM_R, COL_DIM_G, COL_DIM_B, 90u);
-    }
-    if ((uint32_t)start + FILM_VIS_COUNT <= (uint32_t)pm_visible(app)) {
-        pm_icon_chevron_r(fb, CONTENT_X + CONTENT_W - 7, CONTENT_Y + 67, th->r, th->g, th->b, 220u);
-    } else {
-        pm_icon_chevron_r(fb, CONTENT_X + CONTENT_W - 7, CONTENT_Y + 67, COL_DIM_R, COL_DIM_G, COL_DIM_B, 90u);
-    }
+    /* Fn2/Fn3 and the edge targets wrap in both directions. */
+    if (pm_visible(app) >= FILM_VIS_COUNT) pm_page_arrows(fb, FILM_CARD_H);
 
     for (int32_t i = 0; i < vis; ++i) {
         const uint16_t idx = pm_position(app, pm_shelf_at(start, i));
@@ -1663,25 +1554,24 @@ static void pm_draw_tab_films(const prismanta_app_t *app, const pm_theme_t *th, 
         pm_stroke_rect(fb, cx, cy, FILM_CARD_W, FILM_CARD_H, FILM_BORDER,
                        (uint8_t)(border >> 16), (uint8_t)(border >> 8), (uint8_t)border, 255);
 
-        /* Anchor the barrel to the title centre, excluding the protruding leader. */
-        const int32_t body_x = cx + FILM_CARD_W / 2;
-        const int32_t icon_bottom = cy + 72;
         char name[24];
-        if (idx == 0u) {
-            pm_str_copy(name, sizeof(name), pm_tr(app->lang_id, "无胶片模拟", "No Film Simulation"));
-            pm_icon_no_film(fb, body_x - 19, icon_bottom - 62,
-                            COL_MUTED_R, COL_MUTED_G, COL_MUTED_B);
-        } else {
-            pm_lut_name_at(app, idx, name, sizeof(name));
-            (void)pm_film_draw_shelf_rows(name, fb->rgba, fb->width, fb->height,
-                                          body_x - 23, icon_bottom - 65, fb->first, fb->end);
-        }
+        if (idx) pm_lut_name_at(app, idx, name, sizeof(name));
+        else pm_str_copy(name, sizeof(name), pm_tr(app->lang_id, "无胶片模拟", "No Film Simulation"));
+        const pm_stock_t *stock = idx ? pm_stock_style(name) : NULL;
+        const char *model = stock ? pm_stock_model(name, stock) : name;
+        const int32_t center = cx + FILM_CARD_W / 2;
+        pm_stock_icon(fb, center, cy + 6, idx ? model : NULL, stock);
 
         /* Keep descenders inside the border-only cursor refresh area. */
         pm_layer_t inner = *fb;
         const int32_t bottom = cy + FILM_CARD_H - FILM_BORDER;
         if (inner.end > bottom) inner.end = bottom;
-        pm_card_title(&inner, cx + 5, cy + 78, FILM_CARD_W - 10, name, true);
+        if (stock) {
+            pm_print_stock(&inner, center, cy + 96, stock->brand, FILM_CARD_W - 12, 3, 184);
+            pm_print_stock(&inner, center, cy + 124, model, FILM_CARD_W - 18, 4, 250);
+        } else {
+            pm_card_title(&inner, cx + 5, cy + 78, FILM_CARD_W - 10, name, true);
+        }
     }
 }
 
@@ -1689,11 +1579,52 @@ static void pm_draw_tab_films(const prismanta_app_t *app, const pm_theme_t *th, 
  * Tab 2: LUTs — one page holds Off and all five default quick LUTs.
  * ========================================================================= */
 
+#include "quick_icons.inc"
 #include "library_menu.inc"
 
 #define LUT_HINT_Y (CONTENT_Y + 110)
-#define LUT_ADD_W  300
+#define LUT_ADD_W  390
 #define LUT_ADD_X  (CONTENT_X + (CONTENT_W - LUT_ADD_W) / 2)
+
+/* One color strip per recipe. On cards without PMW1 use only resident
+ * tables. Opening a picker must never evict the user's current effect. */
+static void pm_lut_strip(const prismanta_app_t *a, pm_layer_t *fb, uint16_t idx, int cx, int y) {
+    if (fb->first >= y+24 || fb->end <= y) return;
+    static const uint8_t samples[][3] = {
+        {39,46,65}, {76,145,174}, {123,151,96}, {212,140,95}, {235,224,202}
+    };
+    prismanta_library_t *l = pm_lib(a);
+    const uint8_t *palette = NULL, *table = NULL;
+    if (l) {
+        const uint8_t *row = lib_row(l, idx);
+        const unsigned k = pm_read_le16(row+10) & 4095u;
+        if (l->swatches && k < l->items) {
+            palette = l->swatches->bytes + 12u + 10u*k;
+        } else {
+            for (unsigned i=0; i<PM_CACHE_SIZE; ++i)
+                if (l->cached[i] == lib_u32(row))
+                    table = l->cache[i]+PRISMANTA_NLUT_HEADER_LEN+PRISMANTA_NLUT_TBL_OFFSET;
+        }
+    } else table = pm_pack_table(a, idx);
+    if (!palette && !table) {
+        pm_stroke_rect(fb,cx-50,y,100,24,2,138,143,151,230);
+        for (int i=1; i<5; ++i) pm_fill_rect(fb,cx-51+20*i,y,2,24,138,143,151,230);
+        return;
+    }
+    for (int i=0; i<5; ++i) {
+        int32_t r,g,b;
+        if (palette) {
+            const unsigned p = pm_read_le16(palette+2*i);
+            r = (int32_t)((p>>11)*255u/31u);
+            g = (int32_t)(((p>>5)&63u)*255u/63u);
+            b = (int32_t)((p&31u)*255u/31u);
+        } else {
+            pm_lut9_apply_rgb(table,samples[i][0],samples[i][1],samples[i][2],&r,&g,&b);
+        }
+        pm_fill_rect(fb,cx-50+20*i,y,20,24,(uint8_t)r,(uint8_t)g,(uint8_t)b,255);
+    }
+    pm_stroke_rect(fb,cx-50,y,100,24,1,255,255,255,62);
+}
 
 static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, pm_layer_t *fb) {
     const uint16_t count = pm_visible(app);
@@ -1709,10 +1640,7 @@ static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, p
 
     const uint16_t start = pm_shelf_start(pm_cursor(app), count);
     const int32_t h = pm_lib(app) ? LUT_HINT_Y - FILM_SHELF_Y - 3 : FILM_CARD_H;
-    if (count >= FILM_VIS_COUNT) {
-        pm_icon_chevron_l(fb, CONTENT_X + 1, FILM_SHELF_Y + h / 2 - 5, th->r, th->g, th->b, 220u);
-        pm_icon_chevron_r(fb, CONTENT_X + CONTENT_W - 7, FILM_SHELF_Y + h / 2 - 5, th->r, th->g, th->b, 220u);
-    }
+    if (count >= FILM_VIS_COUNT) pm_page_arrows(fb, h);
     for (int32_t col = 0; col < FILM_VIS_COUNT; ++col) {
         const uint16_t row = pm_shelf_at(start, col);
         if (row > count) break;
@@ -1724,10 +1652,9 @@ static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, p
         }
         char name[24];
         if (row) {
-            char num[8];
-            (void)pm_u32_to_str(row, num, sizeof(num));
-            pm_draw_text_center(fb, x, FILM_SHELF_Y + 5, FILM_CARD_W, 30, num, 0, 164, 168, 180, 255);
-            pm_lut_name_at(app, pm_position(app, row), name, sizeof(name));
+            const uint16_t idx = pm_position(app, row);
+            pm_lut_strip(app, fb, idx, x + FILM_CARD_W/2, FILM_SHELF_Y+12);
+            pm_lut_name_at(app, idx, name, sizeof(name));
         } else {
             pm_fill_rect(fb, x + FILM_CARD_W / 2 - 10, FILM_SHELF_Y + 19, 20, 3, 164, 168, 180, 255);
             pm_str_copy(name, sizeof(name), pm_tr(lang, "无 LUT", "No LUT"));
@@ -1735,9 +1662,14 @@ static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, p
         pm_card_title(fb, x + 5, FILM_SHELF_Y + (h - 20) / 2, FILM_CARD_W - 10, name, false);
     }
     if (pm_lib(app) && pm_cursor(app)) {
-        const uint8_t *s = lib_row(pm_lib(app), app->lut_index);
-        const char *hint = pm_listed(s) ? pm_tr(lang, "长按 SET 移出快捷列表", "Hold SET to unpin")
-                                        : pm_tr(lang, "长按 SET 添加到快捷列表", "Hold SET to pin");
+        const uint8_t *s = lib_row(pm_lib(app), pm_position(app, pm_cursor(app)));
+        const char *hint;
+        if (s[9] & PM_TOGGLE)
+            hint = pm_listed(s) ? pm_tr(lang, "已添加到快捷列表   长按 SET 恢复", "Pinned    Hold SET to undo")
+                                : pm_tr(lang, "已移出快捷列表   长按 SET 恢复", "Unpinned    Hold SET to undo");
+        else
+            hint = pm_listed(s) ? pm_tr(lang, "长按 SET 移出快捷列表", "Hold SET to unpin")
+                                : pm_tr(lang, "长按 SET 添加到快捷列表", "Hold SET to pin");
         pm_draw_text_center(fb, CONTENT_X, LUT_HINT_Y, CONTENT_W, CONTENT_Y + CONTENT_H - LUT_HINT_Y,
                             hint, 0, COL_MUTED_R, COL_MUTED_G, COL_MUTED_B, 255);
     }
@@ -1747,252 +1679,251 @@ static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, p
  * Tab 3: TUNE — Real-time Strength, WB Warm/Cool, Tint, Contrast, Grain
  * ========================================================================= */
 
-static int32_t pm_tune_count(const prismanta_app_t *app) {
-    prismanta_library_t *l = pm_lib(app);
-    const bool variants = l && app->lut_index && app->lut_index <= l->films && lib_scan(l, app->lut_index, 1u);
-    return (app->grain_unavailable ? 4 : 5) + (variants ? 1 : 0);
+/* Q.MENU: the front wheel selects a parameter, the rear wheel its value.
+ * Use the same item descriptors for touch, key adjustment and rendering. */
+enum { Q_STRENGTH, Q_WARM, Q_TINT, Q_CONTRAST, Q_SHADOW, Q_HIGHLIGHT,
+       Q_DIFFUSE, Q_HALATION, Q_GRAIN, Q_SCAN };
+#define Q_TOP (TAB_BAR_Y-4)
+#define Q_STEP 156
+#define Q_LEFT 90
+#define Q_VALUES 478
+#define Q_RESET_Y (Q_VALUES+64)
+#define Q_RESET_W 184
+#define Q_VISIBLE 5
+typedef struct { int lo, hi, step, value; } pm_range_t;
+
+static int pm_q_item(const prismanta_app_t *a, int index) {
+    if (index >= Q_DIFFUSE && (a->grain_unavailable || a->texture_unavailable)) index += 2;
+    if (index >= Q_GRAIN && a->grain_unavailable) ++index;
+    return index;
 }
 
-static int32_t pm_deck_inset(const prismanta_app_t *app) {
-    return app->tab_index == PRISMANTA_TAB_TUNE ? CONTENT_H - TUNE_H : 0;
+static int32_t pm_tune_count(const prismanta_app_t *a) {
+    prismanta_library_t *l = pm_lib(a);
+    const bool scans = l && a->lut_index && a->lut_index <= l->films && lib_scan(l, a->lut_index, 1u);
+    return 6 + (a->grain_unavailable ? 0 : (a->texture_unavailable ? 1 : 3)) + (scans ? 1 : 0);
 }
 
-/* Keep the viewport stationary until the cursor crosses a visible edge. */
-static void pm_follow_tune_row(prismanta_app_t *app) {
-    if (!app) return;
-    if (app->tab_index == PRISMANTA_TAB_TUNE && !app->lut_index) {
-        app->row_index = 0u;
+
+
+static void pm_follow_tune_row(prismanta_app_t *a) {
+    if (!a) return;
+    if (a->tab_index == PRISMANTA_TAB_TUNE && !a->lut_index) a->row_index = 0u;
+    if (a->tab_index != PRISMANTA_TAB_TUNE || !a->row_index) { a->tune_first = 0; return; }
+    const int count = pm_tune_count(a);
+    if (a->row_index > count) a->row_index = 1u;
+    a->tune_first = (uint8_t)pm_clamp_i32((int)a->row_index - 3, 0, count - Q_VISIBLE) & 15u;
+}
+
+static pm_range_t pm_range(const prismanta_app_t *a, int item) {
+    switch (item) {
+        case Q_STRENGTH: return (pm_range_t){0,100,5,a->lut_strength};
+        case Q_WARM: return (pm_range_t){-12,12,1,a->wb_warm};
+        case Q_TINT: return (pm_range_t){-12,12,1,a->wb_tint};
+        case Q_CONTRAST: return (pm_range_t){-20,20,2,a->contrast};
+        case Q_SHADOW: return (pm_range_t){-3,3,1,a->shadows};
+        case Q_HIGHLIGHT: return (pm_range_t){-3,3,1,a->highlights};
+        case Q_DIFFUSE: return (pm_range_t){0,3,1,a->diffusion};
+        case Q_HALATION: return (pm_range_t){0,3,1,a->halation};
+        case Q_GRAIN: return (pm_range_t){0,3,1,a->grain_level};
+        default: return (pm_range_t){0,0,1,0};
     }
-    if (app->tab_index != PRISMANTA_TAB_TUNE || !app->row_index) {
-        app->tune_first = 0;
-        return;
+}
+
+static uint8_t pm_q_defaults(const prismanta_app_t *a) {
+    prismanta_library_t *l = pm_lib(a);
+    return l && a->lut_index ? lib_scan(l,a->lut_index,0u)[6] : 0u;
+}
+
+/* Studio may supply non-zero white balance and grain for a film. Compare
+ * with the same base scan and settings that PLAY restores. */
+static bool pm_q_modified(const prismanta_app_t *a, int item, uint8_t defaults) {
+    if (item == Q_SCAN) {
+        prismanta_library_t *l = pm_lib(a);
+        return l && a->lut_index && (lib_row(l,a->lut_index)[9] >> 3) != 0;
     }
-    const int32_t row = app->row_index - 1;
-    const int32_t first = pm_clamp_i32(app->tune_first, row + 1 - TUNE_VISIBLE, row);
-    app->tune_first = (uint8_t)pm_clamp_i32(first, 0, pm_tune_count(app) - TUNE_VISIBLE) & 3u;
+    int base = 0;
+    if (item == Q_STRENGTH) base = 100;
+    if (item == Q_WARM) base = lib_tone(defaults >> 2);
+    if (item == Q_TINT) base = lib_tone(defaults >> 5);
+    if (item == Q_GRAIN) base = defaults & 3u;
+    return pm_range(a,item).value != base;
 }
 
-static int32_t pm_tune_thumb_h(const prismanta_app_t *app) {
-    return TUNE_H * TUNE_VISIBLE / pm_tune_count(app);
+static bool pm_q_can_reset(const prismanta_app_t *a, int count, uint8_t defaults) {
+    for (int i=0; i<count; ++i)
+        if (pm_q_modified(a, pm_q_item(a,i), defaults)) return true;
+    return false;
 }
 
-static int32_t pm_tune_thumb_y(const prismanta_app_t *app) {
-    return TUNE_Y + (TUNE_H - pm_tune_thumb_h(app)) * app->tune_first /
-                    (pm_tune_count(app) - TUNE_VISIBLE);
-}
-
-static void pm_draw_tab_tune(const prismanta_app_t *app, const pm_theme_t *th, pm_layer_t *fb) {
-    const uint8_t lang = app->lang_id;
-    if (!app->lut_index) {
-        pm_draw_text_center(fb, CONTENT_X, TUNE_Y, CONTENT_W, TUNE_H,
-            pm_tr(lang, "请选择胶片或 LUT", "Select a film or LUT to adjust"), 0,
-            COL_MUTED_R, COL_MUTED_G, COL_MUTED_B, 255u);
-        return;
+static void pm_q_adjust(prismanta_app_t *a, int dir) {
+    const int item = pm_q_item(a, (int)a->row_index - 1);
+    const pm_range_t r = pm_range(a,item);
+    const int n = pm_clamp_i32(r.value + dir*r.step, r.lo, r.hi);
+    switch (item) {
+        case Q_STRENGTH: a->lut_strength = (uint8_t)n; break;
+        case Q_WARM: a->wb_warm = (int8_t)n; break;
+        case Q_TINT: a->wb_tint = (int8_t)n; break;
+        case Q_CONTRAST: a->contrast = (int8_t)n; break;
+        case Q_SHADOW: a->shadows = (int8_t)n; break;
+        case Q_HIGHLIGHT: a->highlights = (int8_t)n; break;
+        case Q_DIFFUSE: a->diffusion = (uint8_t)n; break;
+        case Q_HALATION: a->halation = (uint8_t)n; break;
+        case Q_GRAIN: a->grain_level = (uint8_t)n; break;
+        case Q_SCAN: lib_step_scan(a,dir); break;
+        default: break;
     }
-    static const char *const LABELS_ZH[5] = {
-        "强度", "色温", "色调", "对比", "JPEG 颗粒",
+}
+
+static const char *pm_q_value(int item, int n, uint8_t lang, char buf[16]) {
+    if (item >= Q_DIFFUSE) return pm_grain_label(lang,(uint8_t)n);
+    if (item == Q_STRENGTH) {
+        const uint32_t len = pm_u32_to_str((uint32_t)n,buf,16);
+        buf[len] = '%'; buf[len+1u] = 0;
+    } else (void)pm_i32_to_str_signed(n,buf,16);
+    return buf;
+}
+
+static void pm_draw_tab_tune(const prismanta_app_t *a, pm_layer_t *fb) {
+    static const char *const zh[] = {"强度","色温","色调","对比","阴影","高光","黑柔","光晕","颗粒","版本"};
+    static const char *const en[] = {"Strength","Warmth","Tint","Contrast","Shadows","Highlights","Diffusion","Halation","Grain","Version"};
+    if (!a->lut_index || !a->row_index) return;
+    static const pm_symbol_t icons[] = {
+        ICON_LEVEL, ICON_TEMP, ICON_TINT, ICON_CONTRAST, ICON_SHADOW,
+        ICON_SUN, ICON_MIST, ICON_HALO, ICON_GRAIN, ICON_SCAN
     };
-    static const char *const LABELS_EN[5] = {
-        "Strength", "Temperature", "Tint", "Contrast", "JPEG grain",
-    };
-    const char *const *labels = (lang == 0u) ? LABELS_ZH : LABELS_EN;
-
-    const int32_t track_x = TUNE_SCROLL_X + 17;
-    pm_fill_rounded_rect(fb, track_x, TUNE_Y, 6, TUNE_H, 3, 69, 73, 84, 200);
-    pm_fill_rounded_rect(fb, track_x, pm_tune_thumb_y(app), 6, pm_tune_thumb_h(app), 3,
-                         th->r, th->g, th->b, 255);
-    for (int32_t i = 0; i < TUNE_VISIBLE; ++i) {
-        const int32_t r = app->tune_first + i;
-        const int32_t ry = TUNE_Y + i * TUNE_STEP;
-        if (ry >= fb->end || ry + TUNE_ROW_H <= fb->first) continue;
-        const int focused = (app->row_index == (uint8_t)(r + 1));
-
-        if (focused) {
-            pm_fill_rounded_rect(fb, CONTENT_X, ry, TUNE_ROW_W, TUNE_ROW_H, 6, COL_SEL_R, COL_SEL_G, COL_SEL_B, 232u);
-            pm_fill_rounded_rect(fb, CONTENT_X + 2, ry + 6, 3, TUNE_ROW_H - 12, 1, th->r, th->g, th->b, 255u);
-        } else {
-            pm_fill_rounded_rect(fb, CONTENT_X, ry, TUNE_ROW_W, TUNE_ROW_H, 6, COL_CARD_R, COL_CARD_G, COL_CARD_B, 176u);
-        }
-
-        if (r == (app->grain_unavailable ? 4 : 5)) {
-            prismanta_library_t *l = pm_lib(app);
-            const uint8_t variant = lib_row(l, app->lut_index)[9] >> 3;
-            const uint8_t *scan = lib_scan(l, app->lut_index, variant);
-            char label[21];
-            label[0] = label[20] = 0;
-            if (scan && variant) lib_copy((uint8_t *)label, scan + 8, 20u);
-            pm_heading_center(fb, CONTENT_X, ry, 190, TUNE_ROW_H, pm_tr(lang,"版本","Version"),0,230,230,230,255);
-            pm_icon_chevron_l(fb, TUNE_SLIDER_X, ry + 12, th->r,th->g,th->b,255);
-            pm_icon_chevron_r(fb, TUNE_SCROLL_X - 32, ry + 12, th->r,th->g,th->b,255);
-            pm_heading_center(fb,TUNE_SLIDER_X,ry,TUNE_SCROLL_X-TUNE_SLIDER_X-32,TUNE_ROW_H,
-                              variant ? label : pm_tr(lang,"标准","Standard"),0,th->r,th->g,th->b,255);
-            continue;
-        }
-        pm_draw_text(
-            fb, CONTENT_X + 16, ry + (TUNE_ROW_H - 10) / 2, labels[r], focused ? 1 : 0,
-            focused ? COL_TEXT_R : COL_MUTED_R,
-            focused ? COL_TEXT_G : COL_MUTED_G,
-            focused ? COL_TEXT_B : COL_MUTED_B,
-            255u
-        );
-
-        char val_buf[16];
-        if (r == 0) {
-            pm_draw_slider_linear(fb, th, TUNE_SLIDER_X, ry + (TUNE_ROW_H - 6) / 2, TUNE_SLIDER_W, (int32_t)app->lut_strength, 0, 100, focused);
-            const uint32_t n = pm_u32_to_str(app->lut_strength, val_buf, sizeof(val_buf));
-            if (n + 1u < sizeof(val_buf)) { val_buf[n] = '%'; val_buf[n + 1u] = '\0'; }
-            pm_draw_text_center(fb, TUNE_SLIDER_X + TUNE_SLIDER_W + 10, ry, 84, TUNE_ROW_H, val_buf, 1, th->r, th->g, th->b, 255u);
-        } else if (r == 1) {
-            pm_draw_slider_bipolar(
-                fb, th, TUNE_SLIDER_X, ry + (TUNE_ROW_H - 6) / 2, TUNE_SLIDER_W, (int32_t)app->wb_warm, 12,
-                88u, 152u, 236u, 238u, 168u, 72u, focused
-            );
-            (void)pm_i32_to_str_signed((int32_t)app->wb_warm, val_buf, sizeof(val_buf));
-            pm_draw_text_center(fb, TUNE_SLIDER_X + TUNE_SLIDER_W + 10, ry, 84, TUNE_ROW_H, val_buf, 1,
-                app->wb_warm != 0 ? th->r : COL_MUTED_R,
-                app->wb_warm != 0 ? th->g : COL_MUTED_G,
-                app->wb_warm != 0 ? th->b : COL_MUTED_B, 255u);
-        } else if (r == 2) {
-            pm_draw_slider_bipolar(
-                fb, th, TUNE_SLIDER_X, ry + (TUNE_ROW_H - 6) / 2, TUNE_SLIDER_W, (int32_t)app->wb_tint, 12,
-                74u, 206u, 124u, 224u, 96u, 186u, focused
-            );
-            (void)pm_i32_to_str_signed((int32_t)app->wb_tint, val_buf, sizeof(val_buf));
-            pm_draw_text_center(fb, TUNE_SLIDER_X + TUNE_SLIDER_W + 10, ry, 84, TUNE_ROW_H, val_buf, 1,
-                app->wb_tint != 0 ? th->r : COL_MUTED_R,
-                app->wb_tint != 0 ? th->g : COL_MUTED_G,
-                app->wb_tint != 0 ? th->b : COL_MUTED_B, 255u);
-        } else if (r == 3) {
-            pm_draw_slider_bipolar(
-                fb, th, TUNE_SLIDER_X, ry + (TUNE_ROW_H - 6) / 2, TUNE_SLIDER_W, (int32_t)app->contrast, 20,
-                140u, 148u, 166u, th->r, th->g, th->b, focused
-            );
-            (void)pm_i32_to_str_signed((int32_t)app->contrast, val_buf, sizeof(val_buf));
-            pm_draw_text_center(fb, TUNE_SLIDER_X + TUNE_SLIDER_W + 10, ry, 84, TUNE_ROW_H, val_buf, 1,
-                app->contrast != 0 ? th->r : COL_MUTED_R,
-                app->contrast != 0 ? th->g : COL_MUTED_G,
-                app->contrast != 0 ? th->b : COL_MUTED_B, 255u);
-        } else {
-            for (uint8_t g = 0u; g < 4u; ++g) {
-                pm_draw_pill(fb, th, TUNE_SLIDER_X + g * TUNE_GRAIN_STEP, ry + 2,
-                             TUNE_GRAIN_STEP - 6, TUNE_ROW_H - 4, pm_grain_label(lang, g),
-                             app->grain_level == g);
-            }
+    const int lang = a->lang_id, focus = (int)a->row_index - 1;
+    const int count = pm_tune_count(a);
+    if (focus >= count) return;
+    const int first = pm_clamp_i32(a->tune_first, 0, count-Q_VISIBLE);
+    const int item = pm_q_item(a,focus);
+    const uint8_t defaults = pm_q_defaults(a);
+    pm_fill_rect(fb, 80, Q_VALUES-6, 800, 70, 10,11,13,213);
+    if (fb->end > Q_RESET_Y && fb->first < STATUS_Y && pm_q_can_reset(a,count,defaults)) {
+        const char *label = pm_tr(a->lang_id,"重置微调","Reset all");
+        const int x = (960-pm_text_w(label,0)-44)/2;
+        pm_fill_rect(fb,480-Q_RESET_W/2,Q_RESET_Y,Q_RESET_W,STATUS_Y-Q_RESET_Y,10,11,13,213);
+        pm_stroke_rounded_rect(fb,x,Q_RESET_Y+7,34,27,4,242,242,242,255);
+        for (int j=-8; j<=8; ++j)
+            pm_fill_rect(fb,x+12,Q_RESET_Y+20+j,14-(j<0?-j:j)*3/2,1,242,242,242,255);
+        pm_draw_text(fb,x+44,Q_RESET_Y+15,label,0,242,242,242,255);
+    }
+    if (first) pm_chevron(fb, 46, TAB_BAR_Y+TAB_BAR_H/2, -1, false);
+    if (first+Q_VISIBLE < count) pm_chevron(fb, 914, TAB_BAR_Y+TAB_BAR_H/2, 1, false);
+    for (int i=0; i<Q_VISIBLE; ++i) {
+        const int x=Q_LEFT+i*Q_STEP;
+        const int id=pm_q_item(a,first+i);
+        const bool active=first+i==focus;
+        pm_q_tab(fb, x, Q_STEP, icons[id], lang ? en[id] : zh[id], active);
+        if (pm_q_modified(a,id,defaults))
+            pm_fill_rounded_rect(fb,x+Q_STEP-14,TAB_BAR_Y+4,8,8,4,
+                                 active ? 12u : 255u,active ? 12u : 191u,0,255);
+    }
+    pm_q_pointer(fb, Q_LEFT+(focus-first)*Q_STEP+Q_STEP/2);
+    if (item==Q_SCAN) {
+        prismanta_library_t *l=pm_lib(a);
+        const unsigned v=lib_row(l,a->lut_index)[9]>>3;
+        const uint8_t *scan=lib_scan(l,a->lut_index,v);
+        char name[21];
+        name[0] = name[20] = 0;
+        if (scan && v) lib_copy((uint8_t *)name,scan+8,20u);
+        pm_chevron(fb,170,Q_VALUES+29,-1,true);
+        pm_chevron(fb,790,Q_VALUES+29,1,true);
+        pm_heading_center(fb,200,Q_VALUES,560,57,v ? name : pm_tr(a->lang_id,"标准","Standard"),0,255,191,0,255);
+    } else {
+        const pm_range_t range=pm_range(a,item);
+        for (int i=-3;i<=3;i++) {
+            const int n=range.value+i*range.step, x=480+112*i-54;
+            if (n<range.lo || n>range.hi) continue;
+            char label[16];
+            pm_q_label(fb, x-1, Q_VALUES+3, 110, 52, pm_q_value(item,n,a->lang_id,label), i == 0);
         }
     }
 }
 
 /* Camera preferences */
-static void pm_draw_tab_prefs(const prismanta_app_t *app, const pm_theme_t *th, pm_layer_t *fb) {
-    const uint8_t lang = app->lang_id;
-    static const char *const LABELS_ZH[PREFS_ROWS] = {
-        "唤起菜单的按键", "按键方式", "开机时恢复上次使用的胶片或 LUT", "半按快门退出菜单",
-        "打开菜单时检查固件更新", "重新加载固件",
-    };
-    static const char *const LABELS_EN[PREFS_ROWS] = {
-        "Menu shortcut", "Press type", "Restore last film or LUT on startup", "Half-press shutter to close menu",
-        "Check firmware updates on menu open", "Reload firmware",
-    };
-    const char *const *labels = (lang == 0u) ? LABELS_ZH : LABELS_EN;
-    const int32_t px0 = PREFS_PICKER_X;
-    const int32_t first = pm_prefs_start(app);
-
-    for (int32_t slot = 0; slot < PREFS_VISIBLE; ++slot) {
-        const int32_t r = first + slot;
-        if (r >= PREFS_ROWS) continue;
-        const int32_t ry = CONTENT_Y + slot * (PREFS_ROW_H + PREFS_ROW_GAP);
-        const int focused = (app->row_index == (uint8_t)(r + 1));
-
-        pm_fill_rounded_rect(fb, CONTENT_X, ry, CONTENT_W, PREFS_ROW_H, 7, focused ? COL_SEL_R : COL_CARD_R, focused ? COL_SEL_G : COL_CARD_G, focused ? COL_SEL_B : COL_CARD_B, focused ? 230u : 182u);
-        if (focused) {
-            pm_fill_rounded_rect(fb, CONTENT_X + 2, ry + 7, 3, PREFS_ROW_H - 14, 1, th->r, th->g, th->b, 255u);
-        }
-        pm_draw_text(
-            fb, CONTENT_X + 16, ry + (PREFS_ROW_H - 10) / 2, labels[r], focused ? 1 : 0,
-            focused ? COL_TEXT_R : COL_MUTED_R,
-            focused ? COL_TEXT_G : COL_MUTED_G,
-            focused ? COL_TEXT_B : COL_MUTED_B,
-            255u
-        );
-
-        const int32_t py = ry + 3, ph = PREFS_ROW_H - 6;
-        if (r == 0) {
-            static const char *const keys[PRISMANTA_TRIGGER_KEYS] = {
-                "Fn1", "Fn2", "Fn3", "Fn4", "MENU/SET", "DISP"
-            };
-            pm_draw_pill(fb, th, px0, py, PREFS_PICKER_W, ph, keys[prismanta_trigger_index(app->trigger_mode)], 1);
-            pm_icon_chevron_l(fb, px0 + 15, ry + 12, th->fg_r, th->fg_g, th->fg_b, 255u);
-            pm_icon_chevron_r(fb, px0 + PREFS_PICKER_W - 21, ry + 12, th->fg_r, th->fg_g, th->fg_b, 255u);
-        } else if (r == 4) {
-            pm_draw_pill(fb, th, px0, py, PREFS_PICKER_W, ph, pm_update_label(lang, app->update_mode), 1);
-            pm_icon_chevron_l(fb, px0 + 15, ry + 12, th->fg_r, th->fg_g, th->fg_b, 255u);
-            pm_icon_chevron_r(fb, px0 + PREFS_PICKER_W - 21, ry + 12, th->fg_r, th->fg_g, th->fg_b, 255u);
-        } else if (r == 5) {
-            pm_draw_pill(fb, th, px0, py, PREFS_PICKER_W, ph,
-                         app->update_available ? pm_tr(lang, "发现新固件  MENU/SET", "Update ready  MENU/SET")
-                                               : pm_tr(lang, "重新加载  MENU/SET", "Reload  MENU/SET"), 1);
-        } else {
-            const bool enabled = r == 1 ? pm_trigger_hold(app->trigger_mode) :
-                                 r == 2 ? app->auto_apply : app->half_shutter_exit;
-            pm_draw_pill(fb, th, px0, py, PREFS_OPTION_W, ph,
-                         r == 1 ? pm_tr(lang, "短按", "Short") : pm_tr(lang, "关", "OFF"), !enabled);
-            pm_draw_pill(fb, th, px0 + PREFS_STEP, py, PREFS_OPTION_W, ph,
-                         r == 1 ? pm_tr(lang, "长按", "Long") : pm_tr(lang, "开", "ON"), enabled);
-        }
-    }
+static int pm_pref_count(int row) {
+    if (row == 0) return PRISMANTA_TRIGGER_KEYS;
+    if (row == 4) return PRISMANTA_UPDATE_COUNT;
+    return row == 5 ? 1 : 2;
 }
 
-/* =========================================================================
- * Bottom Darkroom Deck Frame & Tab Bar
- * ========================================================================= */
+static void pm_draw_tab_prefs(const prismanta_app_t *a, pm_layer_t *fb) {
+    static const char *const zh[] = {"快捷键","按键方式","开机恢复","半按快门","更新检查","重载固件"};
+    static const char *const en[] = {"Shortcut","Press","Startup","Shutter","Updates","Reload"};
+    static const char *const keys[] = {"Fn1", "Fn2", "Fn3", "Fn4", "SET", "DISP"};
+    const int row = pm_clamp_i32((int)a->row_index - 1, 0, PREFS_ROWS-1);
+    const uint8_t lang = a->lang_id;
+    const char *detail = NULL;
+    if (row == 2) detail = pm_tr(lang, "开机时恢复上次使用的胶片或 LUT", "Restore last film or LUT on startup");
+    if (row == 3) detail = pm_tr(lang, "半按快门退出菜单", "Half-press shutter to close menu");
+    if (row == 4) detail = pm_tr(lang, "打开菜单时检查固件更新", "Check firmware updates on menu open");
+    pm_fill_rect(fb, CONTENT_X, detail ? Q_VALUES-60 : Q_VALUES-6, CONTENT_W,
+                 detail ? 124 : 70, 10,11,13,213);
+    if (detail) pm_heading_center(fb, CONTENT_X, Q_VALUES-57, CONTENT_W, 54, detail, 0, 240,240,240,255);
+    for (int i = 0; i < PREFS_ROWS; ++i)
+        pm_q_label(fb, CONTENT_X+i*PREFS_W, Q_TOP+4, PREFS_W, 52, lang ? en[i] : zh[i], i == row);
+    pm_q_pointer(fb, CONTENT_X+row*PREFS_W+PREFS_W/2);
+    const int n = pm_pref_count(row);
+    const int w = CONTENT_W/n;
+    for (int i = 0; i < n; ++i) {
+        const char *label;
+        bool selected;
+        if (row == 0) {
+            label = keys[i];
+            selected = prismanta_trigger_index(a->trigger_mode) == i;
+        } else if (row == 4) {
+            label = pm_update_label(lang, pm_update_order[i]);
+            selected = a->update_mode == pm_update_order[i];
+        } else if (row == 5) {
+            label = a->update_available ? pm_tr(lang, "发现新固件  MENU/SET", "Update ready  MENU/SET")
+                                        : pm_tr(lang, "重新加载  MENU/SET", "Reload  MENU/SET");
+            selected = true;
+        } else {
+            const bool enabled = row == 1 ? pm_trigger_hold(a->trigger_mode) :
+                                 row == 2 ? a->auto_apply : a->half_shutter_exit;
+            label = row == 1 ? (i ? pm_tr(lang,"长按","Long") : pm_tr(lang,"短按","Short"))
+                             : (i ? pm_tr(lang,"开","ON") : pm_tr(lang,"关","OFF"));
+            selected = enabled == (i != 0);
+        }
+        const int width = n == 1 ? 460 : pm_clamp_i32(w-4, 0, 220);
+        pm_q_label(fb, CONTENT_X+i*w+(w-width)/2, Q_VALUES+3, width, 52, label, selected);
+    }
+}
 
 static void pm_draw_menu_deck(const prismanta_app_t *app, pm_layer_t *fb) {
     const pm_theme_t th = pm_get_theme(app->accent_mode);
     const uint8_t lang = app->lang_id;
 
-    const int32_t inset = pm_deck_inset(app);
-    const int32_t deck_y = DECK_Y + inset;
-    const int32_t tab_y = TAB_BAR_Y + inset;
-    pm_fill_rounded_rect(fb, DECK_X, deck_y, DECK_W, DECK_H - inset, DECK_R, COL_GLASS_R, COL_GLASS_G, COL_GLASS_B, 214u);
-    pm_stroke_rounded_rect(fb, DECK_X, deck_y, DECK_W, DECK_H - inset, DECK_R, 255u, 255u, 255u, 22u);
-    pm_fill_rect(fb, DECK_X + 18, deck_y + 1, DECK_W - 36, 1, 255u, 255u, 255u, 24u);
-
+    if (fb->first < HEADER_H) {
+        pm_fill_rect(fb, 0, 0, 960, HEADER_H, 10,11,13,212);
+        pm_fill_rect(fb, 0, HEADER_H-2, 960, 2, 255,191,0,255);
+    }
     if (pm_lib(app) && pm_lib(app)->error) {
-        pm_fill_rounded_rect(fb,360,382,240,31,6,28,29,34,245);
-        pm_draw_text_center(fb,360,382,240,31,pm_lib(app)->error==1u?pm_tr(lang,"读取失败","Read failed"):pm_tr(lang,"保存失败","Save failed"),0,255,195,126,255);
+        pm_fill_rounded_rect(fb,360,355,240,31,6,28,29,34,245);
+        pm_draw_text_center(fb,360,355,240,31,pm_lib(app)->error==1u?pm_tr(lang,"读取失败","Read failed"):pm_tr(lang,"保存失败","Save failed"),0,255,195,126,255);
     }
     if (app->update_available) {
-        pm_fill_rounded_rect(fb,270,382,420,31,6,28,29,34,245);
-        pm_draw_text_center(fb,270,382,420,31,
+        pm_fill_rounded_rect(fb,270,355,420,31,6,28,29,34,245);
+        pm_draw_text_center(fb,270,355,420,31,
                             pm_tr(lang,"发现新固件 / 可在设置中重载","Update ready, reload in Settings"),
                             0,th.r,th.g,th.b,255);
     }
     if (app->home) {
-        pm_draw_home(app, &th, fb);
+        pm_draw_home(app, fb);
         return;
     }
     if (pm_picker(app)) {
-        pm_draw_groups(app, &th, fb);
-    } else {
-        const char *title = app->tab_index == PRISMANTA_TAB_TUNE ?
-            pm_tr(lang, "微调", "Fine tuning") : pm_tr(lang, "设置", "Settings");
-        pm_heading(fb, CONTENT_X + 16, tab_y + TAB_BAR_H / 2, title, 0, th.r, th.g, th.b, 255);
-        pm_draw_text(fb, CONTENT_X + CONTENT_W - 144, tab_y + 12,
-                     pm_tr(lang, "SET 确认", "SET Apply"), 0, 218, 221, 226, 255);
+        if (fb->first < HEADER_H+8) pm_draw_groups(app, fb);
+        if (fb->end <= CONTENT_Y-4) return;
+        pm_fill_rect(fb, CONTENT_X-12, CONTENT_Y-4, CONTENT_W+24, CONTENT_H+8, 10,11,13,188);
     }
-
-    /* Hairline divider beneath tabs */
-    pm_fill_rect(fb, DECK_X + 18, tab_y + TAB_BAR_H + 5, DECK_W - 36, 1, 255u, 255u, 255u, 16u);
-
-    /* Active tab content */
     switch (app->tab_index) {
-        case PRISMANTA_TAB_FILMS:  pm_draw_tab_films(app, &th, fb); break;
-        case PRISMANTA_TAB_LUTS:   pm_draw_tab_luts(app, &th, fb); break;
-        case PRISMANTA_TAB_TUNE:   pm_draw_tab_tune(app, &th, fb); break;
-        default:                   pm_draw_tab_prefs(app, &th, fb); break;
+        case PRISMANTA_TAB_FILMS: pm_draw_tab_films(app, &th, fb); break;
+        case PRISMANTA_TAB_LUTS: pm_draw_tab_luts(app, &th, fb); break;
+        case PRISMANTA_TAB_TUNE: pm_draw_tab_tune(app, fb); break;
+        default: pm_draw_tab_prefs(app, fb); break;
     }
-
-
 }
 
 /* =========================================================================
@@ -2035,19 +1966,7 @@ static void pm_adjust_current(prismanta_app_t *app, int32_t dir) {
             pm_step_lut(app, dir);
             break;
         case PRISMANTA_TAB_TUNE:
-            if (app->row_index == (app->grain_unavailable ? 5u : 6u)) {
-                lib_step_scan(app, dir);
-            } else if (app->row_index == 1u) {
-                app->lut_strength = (uint8_t)pm_clamp_i32((int32_t)app->lut_strength + dir * 5, 0, 100);
-            } else if (app->row_index == 2u) {
-                app->wb_warm = (int8_t)pm_clamp_i32((int32_t)app->wb_warm + dir, -12, 12);
-            } else if (app->row_index == 3u) {
-                app->wb_tint = (int8_t)pm_clamp_i32((int32_t)app->wb_tint + dir, -12, 12);
-            } else if (app->row_index == 4u) {
-                app->contrast = (int8_t)pm_clamp_i32((int32_t)app->contrast + dir * 2, -20, 20);
-            } else if (app->row_index == 5u && !app->grain_unavailable) {
-                app->grain_level = (uint8_t)pm_clamp_i32((int32_t)app->grain_level + dir, 0, 3);
-            }
+            pm_q_adjust(app,dir);
             break;
         case PRISMANTA_TAB_PREFS:
             if (app->row_index == 1u) {
@@ -2068,23 +1987,7 @@ static void pm_adjust_current(prismanta_app_t *app, int32_t dir) {
     }
 }
 
-static void pm_apply_touch_slider(prismanta_app_t *app, uint8_t target, int32_t x) {
-    const int32_t rel = pm_clamp_i32(x - TUNE_SLIDER_X, 0, TUNE_SLIDER_W);
-    if (target == TOUCH_TUNE_STRENGTH) {
-        app->lut_strength = (uint8_t)pm_clamp_i32(((rel * 100 + TUNE_SLIDER_W / 2) / TUNE_SLIDER_W + 2) / 5 * 5, 0, 100);
-    } else if (target == TOUCH_TUNE_WARM) {
-        app->wb_warm = (int8_t)pm_clamp_i32((rel * 24 + TUNE_SLIDER_W / 2) / TUNE_SLIDER_W - 12, -12, 12);
-    } else if (target == TOUCH_TUNE_TINT) {
-        app->wb_tint = (int8_t)pm_clamp_i32((rel * 24 + TUNE_SLIDER_W / 2) / TUNE_SLIDER_W - 12, -12, 12);
-    } else if (target == TOUCH_TUNE_CONTRAST) {
-        const int32_t raw = (rel * 40 + TUNE_SLIDER_W / 2) / TUNE_SLIDER_W - 20;
-        app->contrast = (int8_t)pm_clamp_i32((raw / 2) * 2, -20, 20);
-    }
-}
 
-/* =========================================================================
- * Public API
- * ========================================================================= */
 
 void prismanta_app_init(prismanta_app_t *app, const prismanta_hal_t *hal) {
     if (app == NULL) {
@@ -2204,6 +2107,7 @@ static void pm_tune(prismanta_app_t *a) {
         l->tune_pin = l->current;
         l->original_variant = lib_row(l, a->lut_index)[9];
     }
+    lib_put(a->original+5,lib_photo(a),2u);
     a->original[0] = a->lut_strength;
     a->original[1] = (uint8_t)a->wb_warm;
     a->original[2] = (uint8_t)a->wb_tint;
@@ -2244,7 +2148,6 @@ void prismanta_app_close_menu(prismanta_app_t *a) {
     }
     a->menu_open = 0u;
     a->peek_mode = false;
-    a->touch_target = TOUCH_NONE;
 }
 
 static void pm_back(prismanta_app_t *a) {
@@ -2264,6 +2167,7 @@ static void pm_back(prismanta_app_t *a) {
         a->wb_tint = (int8_t)a->original[2];
         a->contrast = (int8_t)a->original[3];
         a->grain_level = a->original[4] >> 1;
+        lib_set_photo(a,pm_read_le16(a->original+5));
         a->tab_index = pm_quick_active(a) ? PRISMANTA_TAB_LUTS : PRISMANTA_TAB_FILMS;
     } else {
         if (a->tab_index == PRISMANTA_TAB_PREFS) {
@@ -2282,7 +2186,6 @@ static void pm_back(prismanta_app_t *a) {
         a->home = true;
     }
     a->row_index = 1u;
-    a->touch_target = TOUCH_NONE;
 }
 
 void prismanta_app_cancel_menu(prismanta_app_t *a) {
@@ -2316,7 +2219,6 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
     if (key == PRISMANTA_KEY_BACK) { pm_back(a); return; }
     if (key == PRISMANTA_KEY_DISP) {
         a->peek_mode = !a->peek_mode;
-        a->touch_target = TOUCH_NONE;
         return;
     }
     const bool front = key == PRISMANTA_KEY_FRONT_PREV || key == PRISMANTA_KEY_FRONT_NEXT ||
@@ -2359,10 +2261,17 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
                pm_lib(a)->cursor && a->lut_index > pm_lib(a)->films) {
         lib_row(pm_lib(a), a->lut_index)[9] ^= PM_TOGGLE;
     } else if (key == PRISMANTA_KEY_PLAY && a->tab_index == PRISMANTA_TAB_TUNE) {
-        lib_step_scan(a, 0);
+        if (pm_q_modified(a,Q_SCAN,0u) && !pm_quick_active(a)) {
+            lib_step_scan(a, 0);
+            if (pm_q_modified(a,Q_SCAN,0u)) return;
+        }
         a->lut_strength = 100u;
-        a->wb_warm = a->wb_tint = a->contrast = 0;
-        if (!a->grain_unavailable) a->grain_level = PRISMANTA_GRAIN_OFF;
+        a->contrast = 0;
+        const uint8_t defaults = pm_q_defaults(a);
+        a->wb_warm = lib_tone(defaults >> 2);
+        a->wb_tint = lib_tone(defaults >> 5);
+        lib_set_photo(a,0u);
+        if (!a->grain_unavailable) a->grain_level = defaults & 3u;
     }
 }
 
@@ -2383,31 +2292,16 @@ void prismanta_app_on_key(prismanta_app_t *app, prismanta_key_t key) {
     pm_follow_tune_row(app);
 }
 
-static void pm_scroll_tune(prismanta_app_t *app, int32_t y) {
-    const int32_t travel = TUNE_H - pm_tune_thumb_h(app);
-    const int32_t grab = (int32_t)app->touch_target - (int32_t)TOUCH_TUNE_SCROLL;
-    const int32_t offset = pm_clamp_i32(y - TUNE_Y - grab, 0, travel);
-    const int32_t first = (offset * (pm_tune_count(app) - TUNE_VISIBLE) + travel / 2) / travel;
-    app->tune_first = (uint8_t)first & 3u;
-    app->row_index = (uint8_t)pm_clamp_i32(app->row_index, first + 1, first + TUNE_VISIBLE);
-}
+
 
 static void pm_touch_impl(prismanta_app_t *app, int32_t x, int32_t y, prismanta_touch_phase_t phase) {
     if (app == NULL) {
         return;
     }
     if (phase == PRISMANTA_TOUCH_UP) {
-        app->touch_target = TOUCH_NONE;
         return;
     }
-    if (phase == PRISMANTA_TOUCH_MOVE) {
-        if (app->touch_target >= TOUCH_TUNE_SCROLL) {
-            pm_scroll_tune(app, y);
-        } else if (app->touch_target != TOUCH_NONE) {
-            pm_apply_touch_slider(app, app->touch_target, x);
-        }
-        return;
-    }
+
     if (phase != PRISMANTA_TOUCH_DOWN) {
         return;
     }
@@ -2419,38 +2313,22 @@ static void pm_touch_impl(prismanta_app_t *app, int32_t x, int32_t y, prismanta_
         return;
     }
 
-    /* Top bar back button */
-    if (y >= 0 && y <= TOPBAR_H && x >= TOPBAR_BACK_X - 8 && x <= 952) {
-        pm_key_impl(app, PRISMANTA_KEY_BACK);
+    if (y >= STATUS_Y && y < 640) {
+        if (x >= STATUS_BACK_X && x < 960) pm_key_impl(app, PRISMANTA_KEY_BACK);
+        else if (x >= STATUS_PEEK_X) pm_key_impl(app, PRISMANTA_KEY_DISP);
+        else if (!app->peek_mode && x >= STATUS_TUNE_X && x < STATUS_TUNE_X+STATUS_TUNE_W) {
+            if (pm_picker(app)) pm_tune(app);
+            else if (app->home || app->tab_index != PRISMANTA_TAB_PREFS || app->row_index != PREFS_ROWS)
+                pm_key_impl(app, PRISMANTA_KEY_SET);
+        }
         return;
     }
-
-    /* Top bar DISP peek toggle */
-    if (y >= 0 && y <= TOPBAR_H && x >= TOPBAR_PEEK_X - 4 && x <= TOPBAR_PEEK_X + TOPBAR_PEEK_W + 4) {
-        app->peek_mode = (uint8_t)(app->peek_mode ? 0u : 1u);
-        app->touch_target = TOUCH_NONE;
-        return;
-    }
-
-    /* In Peek mode, ignore deck taps while viewfinder is full-bleed */
-    if (app->peek_mode) {
-        return;
-    }
-
+    if (app->peek_mode) return;
     if (app->home) {
         if (y >= HOME_Y && y < HOME_Y + HOME_H && x >= CONTENT_X && x < CONTENT_X + CONTENT_W) {
             app->tab_index = pm_home_tab((x - CONTENT_X) / HOME_W);
             pm_enter(app);
         }
-        return;
-    }
-    if (!pm_picker(app) && x >= CONTENT_X + CONTENT_W - 160 && x < CONTENT_X + CONTENT_W &&
-        y >= TAB_BAR_Y + pm_deck_inset(app) && y < TAB_BAR_Y + pm_deck_inset(app) + TAB_BAR_H) {
-        pm_key_impl(app, PRISMANTA_KEY_SET);
-        return;
-    }
-    if (pm_picker(app) && y >= 0 && y < TOPBAR_H && x >= TOPBAR_TUNE_X && x < TOPBAR_TUNE_X + TOPBAR_TUNE_W) {
-        pm_tune(app);
         return;
     }
     if (pm_picker(app) && y >= TAB_BAR_Y && y < TAB_BAR_Y + TAB_BAR_H &&
@@ -2462,19 +2340,19 @@ static void pm_touch_impl(prismanta_app_t *app, int32_t x, int32_t y, prismanta_
         return;
     }
 
-    if (y < CONTENT_Y || y >= CONTENT_Y + CONTENT_H) {
+    if (pm_picker(app) && (y < CONTENT_Y || y >= CONTENT_Y + CONTENT_H)) {
         return;
     }
 
     if (app->tab_index == PRISMANTA_TAB_FILMS && app->lut_count > 0u) {
         app->row_index = 1u;
         /* Left/right scroll arrows */
-        if (x >= CONTENT_X && x < FILM_SHELF_X) {
+        if (x >= CONTENT_X-12 && x < FILM_SHELF_X) {
             pm_page(app, false);
             return;
         }
         if (x >= FILM_SHELF_X + FILM_SHELF_W &&
-            x <= CONTENT_X + CONTENT_W) {
+            x < CONTENT_X + CONTENT_W + 12) {
             pm_page(app, true);
             return;
         }
@@ -2498,7 +2376,7 @@ static void pm_touch_impl(prismanta_app_t *app, int32_t x, int32_t y, prismanta_
                 pm_key_impl(app, PRISMANTA_KEY_MANAGE);
             return;
         }
-        if (x < CONTENT_X || x >= CONTENT_X + CONTENT_W) return;
+        if (x < CONTENT_X-12 || x >= CONTENT_X + CONTENT_W+12) return;
         if (x < FILM_SHELF_X || x >= FILM_SHELF_X + FILM_SHELF_W) {
             pm_page(app, x >= FILM_SHELF_X);
             return;
@@ -2509,47 +2387,44 @@ static void pm_touch_impl(prismanta_app_t *app, int32_t x, int32_t y, prismanta_
         const uint16_t row = pm_shelf_at(start, dx / (FILM_CARD_W + FILM_CARD_GAP));
         pm_choose(app, row);
     } else if (app->tab_index == PRISMANTA_TAB_TUNE) {
-        if (!app->lut_index || y < TUNE_Y || x < CONTENT_X || x >= DECK_X + DECK_W) return;
-        if (x >= TUNE_SCROLL_X) {
-            const int32_t grab = y - pm_tune_thumb_y(app);
-            const int32_t h = pm_tune_thumb_h(app);
-            app->touch_target = (uint8_t)((int32_t)TOUCH_TUNE_SCROLL +
-                                          (grab >= 0 && grab < h ? grab : h / 2));
-            pm_scroll_tune(app, y);
-            return;
-        }
-        if ((y - TUNE_Y) % TUNE_STEP >= TUNE_ROW_H) return;
-        const int32_t r = app->tune_first + (y - TUNE_Y) / TUNE_STEP;
-        app->row_index = (uint8_t)(r + 1);
-        if (r == (app->grain_unavailable ? 4 : 5) && x >= TUNE_SLIDER_X) {
-            lib_step_scan(app, x < (TUNE_SLIDER_X + TUNE_SCROLL_X) / 2 ? -1 : 1);
-        } else if (r < 4 && x >= TUNE_SLIDER_X - 8 && x <= TUNE_SLIDER_X + TUNE_SLIDER_W + 8) {
-            app->touch_target = (uint8_t)(TOUCH_TUNE_STRENGTH + (uint8_t)r);
-            pm_apply_touch_slider(app, app->touch_target, x);
-        } else if (r == 4 && !app->grain_unavailable && x >= TUNE_SLIDER_X) {
-            const int32_t dx = x - TUNE_SLIDER_X;
-            if (dx < TUNE_GRAIN_STEP * 4 && dx % TUNE_GRAIN_STEP < TUNE_GRAIN_STEP - 6)
-                app->grain_level = (uint8_t)(dx / TUNE_GRAIN_STEP);
+        if (!app->lut_index || y < Q_TOP || x < 0 || x >= 960) return;
+        if (y < HEADER_H) {
+            if (x < Q_LEFT) pm_key_impl(app,PRISMANTA_KEY_FRONT_PREV);
+            else if (x >= Q_LEFT+Q_VISIBLE*Q_STEP) pm_key_impl(app,PRISMANTA_KEY_FRONT_NEXT);
+            else app->row_index=(uint8_t)(app->tune_first+1+(x-Q_LEFT)/Q_STEP);
+        } else if (y >= Q_RESET_Y && y < STATUS_Y) {
+            if (x >= 480-Q_RESET_W/2 && x < 480+Q_RESET_W/2 &&
+                pm_q_can_reset(app,pm_tune_count(app),pm_q_defaults(app)))
+                pm_key_impl(app,PRISMANTA_KEY_PLAY);
+        } else if (y < Q_VALUES || y >= Q_VALUES+58) return;
+        else if (pm_q_item(app,(int)app->row_index-1)==Q_SCAN) {
+            if (x<300 || x>660) lib_step_scan(app,x<480?-1:1);
+            else prismanta_app_close_menu(app);
+        } else if (x>=88 && x<872) {
+            const int dir=(x-88)/112-3;
+            const pm_range_t r=pm_range(app,pm_q_item(app,(int)app->row_index-1));
+            if (!dir) prismanta_app_close_menu(app);
+            else if (r.value+dir*r.step>=r.lo && r.value+dir*r.step<=r.hi) pm_q_adjust(app,dir);
         }
     } else if (app->tab_index == PRISMANTA_TAB_PREFS) {
-        const int32_t dx = x - PREFS_PICKER_X;
-        const int32_t dy = y - CONTENT_Y;
-        if (dx < 0 || dy < 0 || dx >= PREFS_PICKER_W) return;
-        const int32_t slot = dy / (PREFS_ROW_H + PREFS_ROW_GAP);
-        if (slot >= PREFS_VISIBLE || dy % (PREFS_ROW_H + PREFS_ROW_GAP) >= PREFS_ROW_H) return;
-        const int32_t r = pm_prefs_start(app) + slot;
-        if (r >= PREFS_ROWS || (r != 0 && r < 4 && dx % PREFS_STEP >= PREFS_OPTION_W)) return;
-        const int32_t col = dx / PREFS_STEP;
-        app->row_index = (uint8_t)(r + 1);
-        if (r == 0) pm_step_trigger(app, dx < PREFS_PICKER_W / 2 ? -1 : 1);
-        else if (r == 1) app->trigger_mode = prismanta_trigger_pairs[prismanta_trigger_index(app->trigger_mode)][col];
-        else if (r == 2) app->auto_apply = (uint8_t)col;
-        else if (r == 3) app->half_shutter_exit = (uint8_t)col;
-        else if (r == 4) pm_step_update_mode(app, dx < PREFS_PICKER_W / 2 ? -1 : 1);
-        else {
-            app->reload_requested = 1;
-            prismanta_app_close_menu(app);
+        if (x < CONTENT_X || x >= CONTENT_X+CONTENT_W || y < Q_TOP) return;
+        if (y < HEADER_H) {
+            app->row_index = (uint8_t)(1+(x-CONTENT_X)/PREFS_W);
+            return;
         }
+        const int row = (int)app->row_index-1;
+        const int n = pm_pref_count(row);
+        const int w = CONTENT_W/n;
+        const int col = (x-CONTENT_X)/w;
+        const int width = n == 1 ? 460 : pm_clamp_i32(w-4, 0, 220);
+        const int offset = (x-CONTENT_X)%w - (w-width)/2;
+        if (col >= n || offset < 0 || offset >= width || y < Q_VALUES+3 || y >= Q_VALUES+55) return;
+        if (row == 0) app->trigger_mode = prismanta_trigger_pairs[col][pm_trigger_hold(app->trigger_mode)];
+        else if (row == 1) app->trigger_mode = prismanta_trigger_pairs[prismanta_trigger_index(app->trigger_mode)][col];
+        else if (row == 2) app->auto_apply = (uint8_t)col;
+        else if (row == 3) app->half_shutter_exit = (uint8_t)col;
+        else if (row == 4) app->update_mode = pm_update_order[col];
+        else if (row == 5) pm_key_impl(app, PRISMANTA_KEY_SET);
     }
 }
 
@@ -2576,7 +2451,7 @@ void prismanta_app_render_scene(
 
     const uint32_t w = (uint32_t)fb->width;
     const uint32_t h = (uint32_t)fb->height;
-    /* The host renderer is serialized, as is the canister painter. */
+    /* The host renderer is serialized. */
     static uint8_t preview_table[PRISMANTA_NLUT_TBL_BYTES];
     const uint8_t *lut_tbl = prismanta_output_table(app, preview_table, sizeof(preview_table));
     /* Grain belongs to the camera JPEG encoder, not live view. */
@@ -2646,8 +2521,8 @@ bool prismanta_app_draw_osd_rows(const prismanta_app_t *app, uint8_t *rgba, size
     pm_draw_frame_guides(app, fb);
 
     if (app->menu_open) {
-        if (first < TOPBAR_H) pm_draw_top_bar(app, fb);
-        if (!app->peek_mode && fb->end > 380 && first < DECK_Y + DECK_H) {
+        if (fb->end > STATUS_Y) pm_draw_status(app, fb);
+        if (!app->peek_mode && (first < HEADER_H+8 || (fb->end > 350 && first < STATUS_Y))) {
             pm_draw_menu_deck(app, fb);
         }
     } else {

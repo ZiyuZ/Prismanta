@@ -8,7 +8,11 @@
 #define PM_INDEX_BYTES (12u + 28u * PM_LIB_ITEMS)
 #define PM_LAYOUT_BYTES (24u + 12u * PM_LIB_ITEMS)
 #define PM_RESOURCE_BYTES (PRISMANTA_NLUT_HEADER_LEN + PRISMANTA_NLUT_REC_SIZE)
+/* Current table and four neighbors. This is not the Quick list capacity. */
 #define PM_CACHE_SIZE 5u
+typedef struct {
+    _Alignas(64) uint8_t bytes[12u + 10u * PM_LIB_ITEMS];
+} pm_swatch_table_t;
 
 typedef int (*pm_library_read_t)(const char *leaf, void *dst, size_t cap);
 typedef int (*pm_library_write_t)(const char *leaf, const void *src, size_t len);
@@ -21,6 +25,7 @@ typedef struct prismanta_library {
     uint32_t cached[PM_CACHE_SIZE];
     uint16_t view[PM_LIB_ITEMS];
     uint16_t items, films, visible, cursor;
+    const pm_swatch_table_t *swatches;
     uint8_t current, hand, pinned, filter, dirty, error, prefetch;
     uint8_t groups[2]; /* Last film and LUT categories for this session. */
     uint16_t remembered[2][7]; /* Last chosen position in each category. */
@@ -32,7 +37,7 @@ typedef struct prismanta_library {
 } prismanta_library_t;
 
 int prismanta_library_mount(prismanta_app_t *app, prismanta_library_t *lib, pm_library_read_t read,
-                            pm_library_write_t write);
+                            pm_library_write_t write, pm_swatch_table_t *swatches);
 int prismanta_library_save(prismanta_app_t *app);
 /* Combine adjacent picker turns already queued for a single display frame. */
 void prismanta_library_input_batch(prismanta_app_t *app, bool begin);
