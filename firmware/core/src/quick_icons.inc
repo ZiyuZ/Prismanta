@@ -4,7 +4,7 @@ typedef enum {
     ICON_ALL, ICON_NEGATIVE, ICON_SLIDE, ICON_CINEMA, ICON_MONO, ICON_INSTANT,
     ICON_SPARK, ICON_QUICK, ICON_CONVERT, ICON_CUSTOM, ICON_LEVEL, ICON_TEMP,
     ICON_TINT, ICON_CONTRAST, ICON_SHADOW, ICON_SUN, ICON_MIST, ICON_HALO,
-    ICON_GRAIN, ICON_SCAN
+    ICON_GRAIN, ICON_SCAN, ICON_DIGITAL
 } pm_symbol_t;
 
 /* 36 px main menu symbols, with a shared 3 px stroke and optical center. */
@@ -57,6 +57,13 @@ static void pm_symbol(pm_layer_t *fb, pm_symbol_t id, int x, int y, uint8_t c) {
     case ICON_INSTANT:
         pm_stroke_rect(fb,x+2,y,24,28,3,c,c,c,255);
         pm_fill_rect(fb,x+2,y+19,24,6,c,c,c,255);
+        break;
+    case ICON_DIGITAL:
+        pm_stroke_rect(fb,x,y+6,28,20,3,c,c,c,255);
+        pm_fill_rect(fb,x+8,y+2,12,5,c,c,c,255);
+        for (int i=0; i<3; ++i)
+            pm_stroke_rounded_rect(fb,x+7+i,y+9+i,14-2*i,14-2*i,7-i,c,c,c,255);
+        pm_fill_rect(fb,x+21,y+10,3,2,c,c,c,255);
         break;
     case ICON_SPARK:
         for (int j=-12; j<=12; ++j) {

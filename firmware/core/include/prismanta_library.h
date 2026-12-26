@@ -4,6 +4,7 @@
 
 /* Mirrors prismanta-lut/src/library.rs. All reads are relative to PRISM/. */
 #define PM_LIB_ITEMS 4096u
+#define PM_MENU_GROUPS 8u
 
 #define PM_INDEX_BYTES (12u + 28u * PM_LIB_ITEMS)
 #define PM_LAYOUT_BYTES (24u + 12u * PM_LIB_ITEMS)
@@ -28,8 +29,8 @@ typedef struct prismanta_library {
     const pm_swatch_table_t *swatches;
     uint8_t current, hand, pinned, filter, dirty, error, prefetch;
     uint8_t groups[2]; /* Last film and LUT categories for this session. */
-    uint16_t remembered[2][7]; /* Last chosen position in each category. */
-    uint8_t headings[7], heading_count, tune_pin, original_variant;
+    uint16_t remembered[2][PM_MENU_GROUPS]; /* Last chosen position in each category. */
+    uint8_t headings[PM_MENU_GROUPS], heading_count, tune_pin, original_variant;
     uint8_t batching;
     int32_t pending_steps;
     pm_library_read_t read;

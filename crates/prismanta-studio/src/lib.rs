@@ -30,7 +30,7 @@ use prismanta_flash::{
     usb_watch::{Observation, Progress, ProgressState, UsbLog, UsbWatch},
     write_nlut_pack,
 };
-use prismanta_lut::{FilmTuneParams, GrainLevel, Lut3D, LutInputBase, NlutPack};
+use prismanta_lut::FilmTuneParams;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AfterSdPick {
@@ -41,7 +41,7 @@ enum AfterSdPick {
 use palette::StudioPalette;
 use prefs_store::{StudioPrefs, load_prefs, save_prefs};
 use preview::{ReferencePhoto, builtin_reference_photos, load_g100d_hero_image};
-use state::{LutEntry, LutSource, StudioScreen, StudioState};
+use state::{StudioScreen, StudioState};
 use views::firmware::StoragePhase;
 
 const STUDIO_ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.png"));
@@ -1199,8 +1199,8 @@ impl PrismantaStudio {
     pub fn open_import_cube_dialog(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let prompt = i18n::t(
             self.state.lang,
-            "导入 LUT (.cube / .nlut / NOVALUTS.BIN)",
-            "Import LUT (.cube / .nlut / NOVALUTS.BIN)",
+            "导入 LUT (.cube / .zip / .nlut / NOVALUTS.BIN)",
+            "Import LUT (.cube / .zip / .nlut / NOVALUTS.BIN)",
         );
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
@@ -1212,105 +1212,12 @@ impl PrismantaStudio {
             let Ok(Ok(Some(paths))) = rx.await else {
                 return;
             };
-            let mut imported = Vec::new();
-            let mut first_err: Option<String> = None;
-            for path in paths {
-                let file_stem = path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("Custom LUT")
-                    .to_string();
-                let ext = path
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-
-                if ext == "bin" || ext == "nlut" {
-                    match std::fs::read(&path) {
-                        Ok(bytes) => match NlutPack::parse(&bytes) {
-                            Ok(pack) => {
-                                for (idx, rec) in pack.records.into_iter().enumerate() {
-                                    let name = if rec.name.is_empty() {
-                                        format!("{file_stem} #{idx}")
-                                    } else {
-                                        rec.name.clone()
-                                    };
-                                    let log = rec.group == prismanta_lut::LOG_CUSTOM;
-                                    let grp = if log { 11 } else { rec.group };
-                                    imported.push(LutEntry {
-                                        id: format!("nlut-{file_stem}-{idx}"),
-                                        name,
-                                        group: grp,
-                                        source: LutSource::Nlut(rec),
-                                        input_base: if log {
-                                            LutInputBase::VLogL
-                                        } else {
-                                            LutInputBase::Standard
-                                        },
-                                        strength: 100.0,
-                                        grain: GrainLevel::Off,
-                                        photo: Default::default(),
-                                        in_camera: true,
-                                    });
-                                }
-                            }
-                            Err(e) => {
-                                if first_err.is_none() {
-                                    first_err = Some(format!("{file_stem}: {e}"));
-                                }
-                            }
-                        },
-                        Err(e) => {
-                            if first_err.is_none() {
-                                first_err = Some(format!("读取失败: {e}"));
-                            }
-                        }
-                    }
-                    continue;
-                }
-
-                match std::fs::read_to_string(&path) {
-                    Ok(content) => match Lut3D::parse_cube(&content) {
-                        Ok(lut) => {
-                            let name = if lut.title.is_empty() || lut.title.starts_with("Custom ") {
-                                file_stem.clone()
-                            } else {
-                                lut.title.clone()
-                            };
-                            imported.push(LutEntry {
-                                id: format!("cube-{file_stem}"),
-                                name,
-                                group: 11,
-                                source: LutSource::Cube(Arc::new(lut)),
-                                input_base: LutInputBase::Standard,
-                                strength: 100.0,
-                                grain: GrainLevel::Off,
-                                photo: Default::default(),
-                                in_camera: true,
-                            });
-                        }
-                        Err(e) => {
-                            if first_err.is_none() {
-                                first_err = Some(format!("{file_stem}: {e}"));
-                            }
-                        }
-                    },
-                    Err(e) => {
-                        if first_err.is_none() {
-                            first_err = Some(format!("读取失败: {e}"));
-                        }
-                    }
-                }
-            }
-
+            let batch = cx.background_executor()
+                .spawn(async move { state::load_luts(paths) })
+                .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.state.lut_import_error = first_err;
-                if !imported.is_empty() {
-                    // A replacement .cube can have the same filename and strength.
+                if let Some(new_idx) = this.state.import_luts(batch) {
                     this.home_previews.invalidate(cx);
-                    let new_idx = this.state.luts.len();
-                    this.state.luts.extend(imported);
                     this.state.luts_dirty = true;
                     this.state.lut_group_filter = state::LutGroupFilter::All;
                     this.lut_search_input

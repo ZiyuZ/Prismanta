@@ -10,7 +10,15 @@ static int pm_group_columns(const prismanta_app_t *a) {
     return pm_clamp_i32(pm_group_count(a), 1, 5);
 }
 static uint8_t pm_group_for_lut(uint8_t type) {
-    return type == 11u ? 4u : type == 12u ? 3u : 2u;
+    /* Index categories from prismanta-lut/catalog.rs. Keep Quick and All first. */
+    switch (type) {
+    case 13u: return 2u; /* Everyday */
+    case 14u: return 3u; /* Cinematic */
+    case 15u: return 4u; /* Night */
+    case 12u: return 6u; /* Conversion */
+    case 11u: return 7u; /* Custom */
+    default: return 5u; /* Creative, including uncategorized effects */
+    }
 }
 static int pm_heading_index(const prismanta_library_t *l) {
     if (l) for (unsigned i = 0; i < l->heading_count; ++i)
@@ -20,11 +28,17 @@ static int pm_heading_index(const prismanta_library_t *l) {
 static int pm_group_id(const prismanta_app_t *a, int group) {
     const prismanta_library_t *l = pm_lib(a);
     if (!l || !l->heading_count) return 0;
-    return l->headings[group] + (a->tab_index == PRISMANTA_TAB_FILMS ? 0 : 7);
+    return l->headings[group] + (a->tab_index == PRISMANTA_TAB_FILMS ? 0 : (int)PM_MENU_GROUPS);
 }
 static const char *pm_group_label(const prismanta_app_t *a, int id) {
-    static const char *const zh[] = {"全部","负片","反转片","电影","黑白","拍立得","创意","快捷","全部","创意","色彩转换","自定义"};
-    static const char *const en[] = {"All","Negative","Slide","Cinema","Mono","Instant","Creative","Quick","All","Creative","Conversion","Custom"};
+    static const char *const zh[] = {
+        "全部","负片","反转片","电影","黑白","即时成像","数码风格","特殊胶片",
+        "快捷","全部","日常","电影感","夜景","创意","色彩转换","自定义"
+    };
+    static const char *const en[] = {
+        "All","Negative","Slide","Cinema","Mono","Instant","Digital","Special",
+        "Quick","All","Everyday","Cinematic","Night","Creative","Conversion","Custom"
+    };
     return pm_tr(a->lang_id, zh[id], en[id]);
 }
 static int32_t pm_group_start(const prismanta_app_t *a) {
@@ -46,10 +60,10 @@ static void pm_headings(prismanta_app_t *a) {
         if (type == 255u) continue;
         if (!films && pm_listed(row)) mask |= 1u;
         const unsigned id = films ? type : pm_group_for_lut(type);
-        if (id < 7u) mask |= 1u << id;
+        if (id < PM_MENU_GROUPS) mask |= 1u << id;
     }
     l->heading_count = 0;
-    for (uint8_t i = 0; i < 7u; ++i)
+    for (uint8_t i = 0; i < PM_MENU_GROUPS; ++i)
         if (mask & (1u << i)) l->headings[l->heading_count++] = i;
 }
 static void pm_filter(prismanta_app_t *a, uint8_t group) {
@@ -108,8 +122,8 @@ static void pm_change_group(prismanta_app_t *a, int dir, int requested) {
 
 static void pm_draw_groups(const prismanta_app_t *a, pm_layer_t *fb) {
     static const pm_symbol_t icons[] = {
-        ICON_ALL, ICON_NEGATIVE, ICON_SLIDE, ICON_CINEMA, ICON_MONO, ICON_INSTANT, ICON_SPARK,
-        ICON_QUICK, ICON_ALL, ICON_SPARK, ICON_CONVERT, ICON_CUSTOM
+        ICON_ALL, ICON_NEGATIVE, ICON_SLIDE, ICON_CINEMA, ICON_MONO, ICON_INSTANT, ICON_DIGITAL, ICON_SPARK,
+        ICON_QUICK, ICON_ALL, ICON_SUN, ICON_CINEMA, ICON_SHADOW, ICON_SPARK, ICON_CONVERT, ICON_CUSTOM
     };
     const int n = pm_group_columns(a), start = pm_group_start(a);
     const int w = CONTENT_W / n;

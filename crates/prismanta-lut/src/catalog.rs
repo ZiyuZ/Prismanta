@@ -3,7 +3,25 @@
 pub const ORIGINAL: usize = 24;
 pub const FEATURED: [usize; 16] = [0, 2, 13, 18, 1, 5, 10, 14, 21, 22, 23, 4, 7, 19, 83, 88];
 
-// (pack index, category, brand, stock, ISO, alternate pack indices)
+// The first 24 films have a separate source pack. UI categories are also
+// the on-card index codes. Keep processing defaults independent of browsing.
+const ORIGINAL_GROUPS: [u8; ORIGINAL] = [
+    6, 6, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 6, 6, 6,
+];
+
+pub fn film_category(index: usize) -> u8 {
+    if index < ORIGINAL {
+        return ORIGINAL_GROUPS[index];
+    }
+    let (pack, process, ..) = STOCKS[index - ORIGINAL];
+    match pack {
+        281 | 277 | 284 => 6,                       // X-T3 ProNeg, Mono and Sepia
+        27 | 120 | 22 | 133 | 299 | 307 | 320 => 7, // Redscale, cross-process and infrared
+        _ => process,
+    }
+}
+
+// (pack index, process group, brand, stock, ISO, alternate pack indices)
 pub const STOCKS: &[(usize, u8, &str, &str, &str, &[usize])] = &[
     (
         25,
@@ -295,6 +313,25 @@ pub fn scans(index: usize) -> &'static [usize] {
 // Grading effects and conversion tables only. Exposure aids and tests aren't looks.
 pub const LUTS: &[usize] = &[3, 4, 5, 6, 7, 8, 9, 14, 319, 321, 322];
 pub const FEATURED_LUTS: usize = 6;
+
+// Index metadata only. The NLUT group is part of the resource ID.
+pub const CUSTOM: u8 = 11;
+pub const CONVERSION: u8 = 12;
+pub const DAILY: u8 = 13;
+pub const CINEMATIC: u8 = 14;
+pub const NIGHT: u8 = 15;
+pub const CREATIVE: u8 = 16;
+
+pub fn lut_category(pack_index: usize) -> u8 {
+    match pack_index {
+        5 | 6 => DAILY,
+        3 | 4 | 319 => CINEMATIC,
+        8 | 322 => NIGHT,
+        7 | 9 => CREATIVE,
+        14 | 321 => CONVERSION,
+        _ => CUSTOM,
+    }
+}
 
 pub const fn order() -> [usize; ORIGINAL + STOCKS.len()] {
     let mut order = [0; ORIGINAL + STOCKS.len()];

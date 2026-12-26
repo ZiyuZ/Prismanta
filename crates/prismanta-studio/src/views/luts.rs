@@ -225,7 +225,22 @@ pub fn render_luts_view(
     let lang = studio.state.lang;
     let selected_idx = studio.state.selected_lut_idx;
     let selected = studio.state.selected_lut();
-    let active_group = studio.state.lut_group_filter;
+    let groups: Vec<_> = LutGroupFilter::ALL
+        .into_iter()
+        .filter(|group| {
+            *group == LutGroupFilter::All
+                || studio
+                    .state
+                    .luts
+                    .iter()
+                    .any(|entry| entry.visible() && group.matches(entry))
+        })
+        .collect();
+    let active_group = if groups.contains(&studio.state.lut_group_filter) {
+        studio.state.lut_group_filter
+    } else {
+        LutGroupFilter::All
+    };
     let query = studio.state.lut_search_query.trim().to_lowercase();
     let mut enabled = Vec::new();
     let mut matching = Vec::new();
@@ -361,18 +376,23 @@ pub fn render_luts_view(
                                             })),
                                     )
                                 })
-                                .when(selected.as_ref().is_some_and(|l| l.group == 11), |el| {
-                                    el.child(
-                                        Button::new("remove-custom-lut")
-                                            .ghost()
-                                            .small()
-                                            .icon(super::trash_icon())
-                                            .label(t(lang, "移除", "Remove"))
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.remove_selected_custom_lut(window, cx);
-                                            })),
-                                    )
-                                })
+                                .when(
+                                    selected
+                                        .as_ref()
+                                        .is_some_and(|l| l.group == prismanta_lut::catalog::CUSTOM),
+                                    |el| {
+                                        el.child(
+                                            Button::new("remove-custom-lut")
+                                                .ghost()
+                                                .small()
+                                                .icon(super::trash_icon())
+                                                .label(t(lang, "移除", "Remove"))
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.remove_selected_custom_lut(window, cx);
+                                                })),
+                                        )
+                                    },
+                                )
                                 .child(
                                     Button::new("export-lut-pack")
                                         .outline()
@@ -482,7 +502,7 @@ pub fn render_luts_view(
                                         .flex_wrap()
                                         .gap_x_3()
                                         .gap_y_1()
-                                        .children(LutGroupFilter::ALL.iter().enumerate().map(
+                                        .children(groups.iter().enumerate().map(
                                             |(idx, &group)| {
                                                 let active = group == active_group;
                                                 div()

@@ -2,6 +2,7 @@
 //! and Film Simulation preview math for Prismanta Studio.
 
 pub mod catalog;
+pub mod import;
 pub mod library;
 use std::fmt;
 
@@ -337,7 +338,7 @@ impl Lut3D {
         let mut domain_max = [1.0_f32; 3];
         let mut data: Vec<[f32; 3]> = Vec::new();
 
-        for (idx, raw_line) in input.lines().enumerate() {
+        for (idx, raw_line) in input.trim_start_matches('\u{feff}').lines().enumerate() {
             let line_no = idx + 1;
             let line = raw_line.split('#').next().unwrap_or("").trim();
             if line.is_empty() {
@@ -357,7 +358,7 @@ impl Lut3D {
                     return Err(LutError::InvalidSize(parsed));
                 }
                 size = Some(parsed);
-                data.reserve(parsed * parsed * parsed);
+                // Grow with actual rows, not an untrusted size declaration.
                 continue;
             }
             if let Some(rest) = line.strip_prefix("DOMAIN_MIN") {
@@ -376,6 +377,12 @@ impl Lut3D {
                 continue;
             }
 
+            if data.len() >= 129 * 129 * 129 {
+                return Err(LutError::InvalidLine {
+                    line: line_no,
+                    detail: "色表数据超出上限".into(),
+                });
+            }
             data.push(parse_triple(line, line_no)?);
         }
 

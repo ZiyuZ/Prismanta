@@ -24,14 +24,16 @@ fn jpeg_preview_respects_bounds_and_uses_highlight_spill() {
 
 #[test]
 #[ignore = "requires PRISMANTA_TEST_DLL"]
-fn gr_films_are_reachable_by_dial_in_their_categories() {
+fn digital_and_special_films_are_reachable_by_dial() {
     let dll = std::path::PathBuf::from(std::env::var_os("PRISMANTA_TEST_DLL").unwrap());
     let mut camera = SimEngine::load(&dll, None).unwrap();
     let items = library::builtin_resources();
     for (group, name) in [
-        (1, "GR Negative"),
-        (2, "GR Positive"),
-        (4, "GR Hi-Contrast B&W"),
+        (6, "GR Negative"),
+        (6, "GR Positive"),
+        (6, "GR Hi-Contrast B&W"),
+        (6, "X-T3 ProNeg Hi"),
+        (7, "Aerochrome IR"),
     ] {
         let stock = items
             .iter()
@@ -74,17 +76,20 @@ fn film_group_memory_and_scan_confirmation() {
     library::save(&dir, &items, &layout).unwrap();
     camera.mount_card(&dir).unwrap();
     for key in [
-        Set, FrontNext, RearNext, FrontNext, FrontPrev, Fn1, Up, RearNext, FrontNext, FrontNext,
-        FrontNext, FrontNext, FrontNext, RearPrev, FrontNext, RearNext, FrontNext, RearNext,
-        FrontNext, RearNext, Set,
+        Set, FrontNext, RearNext, RearNext, FrontNext, FrontPrev, Fn1, Up, RearNext, FrontNext,
+        FrontNext, FrontNext, FrontNext, FrontNext, RearPrev, FrontNext, RearNext, FrontNext,
+        RearNext, FrontNext, RearNext, Set,
     ] {
         camera.send_key(key);
     }
     let saved = Layout::read(&dir).unwrap().unwrap();
-    assert_eq!(saved.active, 2);
-    assert_eq!(saved.films[1].variant, 1);
+    // Portra 400, Gold 200, then Ektar 100. Returning must remember Ektar.
+    let ektar_id = library::builtin_resources()[4].id;
+    let ektar = saved.films.iter().position(|s| s.id == ektar_id).unwrap();
+    assert_eq!(saved.active as usize, ektar + 1);
+    assert_eq!(saved.films[ektar].variant, 1);
     assert_eq!(
-        saved.films[1].params.photo,
+        saved.films[ektar].params.photo,
         prismanta_lut::PhotoTune {
             shadows: -1,
             highlights: 1,
@@ -157,7 +162,7 @@ fn shoot_resume_and_cancel_without_touch() {
         .mount_preview(library::preview_card(&items, &layout).unwrap())
         .unwrap();
 
-    // First entry: Films > Negative. The first stock is Classic Neg.
+    // First entry: Films > Negative. The first stock is Portra 400.
     for key in [Set, FrontNext, Left, HalfPress] {
         camera.send_key(key);
     }
@@ -202,7 +207,9 @@ fn shoot_resume_and_cancel_without_touch() {
     }
     assert!(camera.is_lut_active(), "empty Custom is skipped");
     camera.send_key(RearNext);
-    assert!(!camera.is_lut_active(), "Conversion has one LUT");
+    assert!(camera.is_lut_active(), "Conversion includes Linear");
+    camera.send_key(RearNext);
+    assert!(!camera.is_lut_active(), "Conversion has two LUTs");
     camera.send_key(FrontPrev);
     assert!(camera.is_lut_active(), "Creative precedes Conversion");
 

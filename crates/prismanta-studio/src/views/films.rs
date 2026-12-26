@@ -514,9 +514,11 @@ pub fn render_films_view(
                         .child(
                             h_flex()
                                 .items_center()
-                                .h(px(32.))
+                                .min_h(px(32.))
                                 .flex_none()
-                                .gap_4()
+                                .flex_wrap()
+                                .gap_x_3()
+                                .gap_y_1()
                                 .children(FilmCategory::ALL.iter().enumerate().map(
                                     |(cat_idx, &cat)| {
                                         let active = cat == active_cat;

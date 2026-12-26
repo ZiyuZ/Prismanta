@@ -31,18 +31,20 @@ pub enum FilmCategory {
     Cinema,
     Monochrome,
     Instant,
-    Creative,
+    Digital,
+    Special,
 }
 
 impl FilmCategory {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::All,
         Self::Negative,
         Self::Slide,
         Self::Cinema,
         Self::Monochrome,
         Self::Instant,
-        Self::Creative,
+        Self::Digital,
+        Self::Special,
     ];
 
     pub fn label(self, lang: UiLang) -> &'static str {
@@ -52,8 +54,9 @@ impl FilmCategory {
             Self::Slide => t(lang, "反转片", "Slide"),
             Self::Cinema => t(lang, "电影", "Cinema"),
             Self::Monochrome => t(lang, "黑白", "Mono"),
-            Self::Instant => t(lang, "拍立得", "Instant"),
-            Self::Creative => t(lang, "创意", "Creative"),
+            Self::Instant => t(lang, "即时成像", "Instant"),
+            Self::Digital => t(lang, "数码风格", "Digital"),
+            Self::Special => t(lang, "特殊胶片", "Special"),
         }
     }
 }
@@ -62,53 +65,42 @@ impl FilmCategory {
 pub enum LutGroupFilter {
     All,
     Synced,
-    Creative,
-    Conversion,
-    Custom,
+    Category(u8),
 }
 impl LutGroupFilter {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::All,
         Self::Synced,
-        Self::Creative,
-        Self::Conversion,
-        Self::Custom,
+        Self::Category(catalog::DAILY),
+        Self::Category(catalog::CINEMATIC),
+        Self::Category(catalog::NIGHT),
+        Self::Category(catalog::CREATIVE),
+        Self::Category(catalog::CONVERSION),
+        Self::Category(catalog::CUSTOM),
     ];
     pub fn label(self, lang: UiLang) -> &'static str {
         match self {
             Self::All => t(lang, "全部", "All"),
             Self::Synced => t(lang, "快捷", "Quick"),
-            Self::Creative => t(lang, "创意", "Creative"),
-            Self::Conversion => t(lang, "色彩转换", "Conversion"),
-            Self::Custom => t(lang, "自定义", "Custom"),
+            Self::Category(group) => lut_group_name(group, lang),
         }
     }
     pub fn matches(self, entry: &LutEntry) -> bool {
-        let conversion = entry.group != 11 && entry.name == "V-Log to 709";
         match self {
             Self::All => true,
             Self::Synced => entry.in_camera,
-            Self::Creative => entry.group != 11 && !conversion,
-            Self::Conversion => conversion,
-            Self::Custom => entry.group == 11,
+            Self::Category(group) => entry.group == group,
         }
     }
 }
 
 pub fn lut_group_name(group: u8, lang: UiLang) -> &'static str {
     match group {
-        0 => "Prismanta",
-        12 => t(lang, "色彩转换", "Conversion"),
-        1 => t(lang, "曝光辅助", "Exposure"),
-        2 => t(lang, "彩色负片", "Negative"),
-        3 => t(lang, "现代负片", "New Neg"),
-        4 => t(lang, "复古负片", "Classic Neg"),
-        5 => t(lang, "反转片", "Slide"),
-        6 => t(lang, "电影印片", "Print Film"),
-        7 => t(lang, "拍立得", "Instant"),
-        8 => t(lang, "富士 X-Trans", "Fuji X-Trans"),
-        9 => t(lang, "黑白", "B&W"),
-        10 => t(lang, "特色配方", "Special"),
+        catalog::DAILY => t(lang, "日常", "Everyday"),
+        catalog::CINEMATIC => t(lang, "电影感", "Cinematic"),
+        catalog::NIGHT => t(lang, "夜景", "Night"),
+        catalog::CREATIVE => t(lang, "创意", "Creative"),
+        catalog::CONVERSION => t(lang, "色彩转换", "Conversion"),
         _ => t(lang, "自定义", "Custom"),
     }
 }
@@ -189,9 +181,12 @@ pub struct LutEntry {
     pub photo: prismanta_lut::PhotoTune,
 }
 
+mod import;
+pub(crate) use import::load_luts;
+
 impl LutEntry {
     pub fn visible(&self) -> bool {
-        self.group == 11 || !library::is_diagnostic(&self.name)
+        !matches!(&self.source, LutSource::Nlut(r) if !matches!(r.group, catalog::CUSTOM | prismanta_lut::LOG_CUSTOM) && library::is_diagnostic(&r.name))
     }
 
     /// The camera may have tuned WB and contrast independently for this LUT.
@@ -284,7 +279,6 @@ struct FilmMeta {
     iso: &'static str,
     desc_zh: &'static str,
     desc_en: &'static str,
-    category: FilmCategory,
     grain: GrainLevel,
 }
 
@@ -296,7 +290,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "400",
         desc_zh: "青绿暗部 · 暖调高光",
         desc_en: "Cool teal shadows · warm highlights",
-        category: FilmCategory::Negative,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -306,7 +299,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "200",
         desc_zh: "低饱和度 · 纪实摄影",
         desc_en: "Low saturation · documentary",
-        category: FilmCategory::Slide,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -316,7 +308,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "400",
         desc_zh: "肤色偏暖 · 色调过渡柔和",
         desc_en: "Warm skin tones · soft roll-off",
-        category: FilmCategory::Negative,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -326,7 +317,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "160",
         desc_zh: "柔和色调 · 人像摄影",
         desc_en: "Soft tones · portraits",
-        category: FilmCategory::Negative,
         grain: GrainLevel::Off,
     },
     FilmMeta {
@@ -336,7 +326,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "100",
         desc_zh: "高饱和度 · 彩色负片",
         desc_en: "High saturation · colour negative",
-        category: FilmCategory::Negative,
         grain: GrainLevel::Off,
     },
     FilmMeta {
@@ -346,7 +335,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "200",
         desc_zh: "暖黄色调 · 日光拍摄",
         desc_en: "Warm yellow tones · daylight",
-        category: FilmCategory::Negative,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -356,7 +344,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "400",
         desc_zh: "蓝色饱和度较高",
         desc_en: "Saturated blues",
-        category: FilmCategory::Negative,
         grain: GrainLevel::Standard,
     },
     FilmMeta {
@@ -366,7 +353,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "400",
         desc_zh: "浅色调 · 柔和反差",
         desc_en: "Light tones · soft contrast",
-        category: FilmCategory::Negative,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -376,7 +362,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "400",
         desc_zh: "暗部偏青绿 · 街头摄影",
         desc_en: "Green shadows · street photography",
-        category: FilmCategory::Negative,
         grain: GrainLevel::Standard,
     },
     FilmMeta {
@@ -386,7 +371,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "200",
         desc_zh: "红色偏暖 · 饱和度较高",
         desc_en: "Warm reds · higher saturation",
-        category: FilmCategory::Negative,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -396,7 +380,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "50",
         desc_zh: "高反差 · 高饱和度",
         desc_en: "High contrast · high saturation",
-        category: FilmCategory::Slide,
         grain: GrainLevel::Off,
     },
     FilmMeta {
@@ -406,7 +389,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "100",
         desc_zh: "中性色调 · 彩色正片",
         desc_en: "Neutral tones · colour slide",
-        category: FilmCategory::Slide,
         grain: GrainLevel::Off,
     },
     FilmMeta {
@@ -416,7 +398,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "64",
         desc_zh: "红色较深 · 彩色正片",
         desc_en: "Deep reds · colour slide",
-        category: FilmCategory::Slide,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -426,7 +407,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "500",
         desc_zh: "青橙色调 · 电影正片",
         desc_en: "Teal and orange · cinema print",
-        category: FilmCategory::Cinema,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -436,7 +416,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "800",
         desc_zh: "冷色调 · 夜景拍摄",
         desc_en: "Cool tones · night scenes",
-        category: FilmCategory::Cinema,
         grain: GrainLevel::Standard,
     },
     FilmMeta {
@@ -446,7 +425,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "50",
         desc_zh: "柔和色调 · 日光型电影负片",
         desc_en: "Soft tones · daylight cinema negative",
-        category: FilmCategory::Cinema,
         grain: GrainLevel::Off,
     },
     FilmMeta {
@@ -456,7 +434,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "250",
         desc_zh: "高光过渡柔和 · 日光拍摄",
         desc_en: "Soft highlight roll-off · daylight",
-        category: FilmCategory::Cinema,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -466,7 +443,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "250",
         desc_zh: "低饱和度 · 暗部过渡柔和",
         desc_en: "Low saturation · soft shadows",
-        category: FilmCategory::Cinema,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -476,7 +452,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "100",
         desc_zh: "黑白 · 暗部较深",
         desc_en: "Monochrome · deep shadows",
-        category: FilmCategory::Monochrome,
         grain: GrainLevel::Low,
     },
     FilmMeta {
@@ -486,7 +461,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "400",
         desc_zh: "黑白 · 高反差",
         desc_en: "Monochrome · high contrast",
-        category: FilmCategory::Monochrome,
         grain: GrainLevel::High,
     },
     FilmMeta {
@@ -496,7 +470,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "400",
         desc_zh: "黑白 · 柔和反差",
         desc_en: "Monochrome · soft contrast",
-        category: FilmCategory::Monochrome,
         grain: GrainLevel::Standard,
     },
     FilmMeta {
@@ -506,7 +479,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "",
         desc_zh: "GR 正片 · 色彩饱和度较高",
         desc_en: "GR positive film · higher saturation",
-        category: FilmCategory::Slide,
         grain: GrainLevel::Off,
     },
     FilmMeta {
@@ -516,7 +488,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "",
         desc_zh: "GR 负片 · 柔和反差",
         desc_en: "GR negative film · soft contrast",
-        category: FilmCategory::Negative,
         grain: GrainLevel::Off,
     },
     FilmMeta {
@@ -526,7 +497,6 @@ const BUILTIN_FILM_META: [FilmMeta; catalog::ORIGINAL] = [
         iso: "",
         desc_zh: "GR 黑白 · 高反差",
         desc_en: "GR monochrome · high contrast",
-        category: FilmCategory::Monochrome,
         grain: GrainLevel::Off,
     },
 ];
@@ -542,14 +512,15 @@ impl StudioState {
         let mut film_presets: Vec<FilmPreset> = BUILTIN_FILM_META
             .iter()
             .zip(film_pack.records.into_iter())
-            .map(|(meta, nlut)| FilmPreset {
+            .enumerate()
+            .map(|(index, (meta, nlut))| FilmPreset {
                 id: meta.id,
                 brand: meta.brand,
                 name: meta.name,
                 iso: meta.iso,
                 desc_zh: meta.desc_zh,
                 desc_en: meta.desc_en,
-                category: meta.category,
+                category: FilmCategory::ALL[catalog::film_category(index) as usize],
                 canister: Default::default(),
                 nlut,
                 default_params: FilmTuneParams {
@@ -565,7 +536,7 @@ impl StudioState {
 
         let pack = NlutPack::builtin_luts().records;
         for &(i, group, brand, name, iso, _) in catalog::STOCKS {
-            let category = FilmCategory::ALL[group as usize];
+            let category = FilmCategory::ALL[catalog::film_category(film_presets.len()) as usize];
             film_presets.push(FilmPreset {
                 id: name,
                 brand,
@@ -611,11 +582,7 @@ impl StudioState {
         for (position, &idx) in catalog::LUTS.iter().enumerate() {
             let rec = pack[idx].clone();
             let default_enabled = position < catalog::FEATURED_LUTS;
-            let group = if rec.name == "V-Log to 709" {
-                12
-            } else {
-                rec.group
-            };
+            let group = catalog::lut_category(idx);
             let name = rec.name.clone();
             luts.push(LutEntry {
                 id: format!("nlut-{idx}"),
@@ -886,7 +853,7 @@ impl StudioState {
         let Some(entry) = self.luts.get(idx) else {
             return false;
         };
-        if entry.group != 11 {
+        if entry.group != catalog::CUSTOM {
             return false;
         }
         self.luts.remove(idx);
@@ -1003,7 +970,11 @@ impl StudioState {
             // Spatial JPEG effects are not representable in a 3D table.
             NlutRecord {
                 name: entry.name.clone(),
-                group: entry.group,
+                group: if resource.record.group == prismanta_lut::LOG_CUSTOM {
+                    catalog::CUSTOM
+                } else {
+                    resource.record.group
+                },
                 ..resource.record.with_tuning(slot.params)
             }
         })
@@ -1064,7 +1035,7 @@ impl StudioState {
             if (entry.in_camera
                 || tuned
                 || old.iter().any(|s| s.id == r.id)
-                || entry.group == 11
+                || entry.group == catalog::CUSTOM
                 || self
                     .card_luts
                     .as_ref()
@@ -1390,6 +1361,7 @@ impl StudioState {
         Ok(true)
     }
 
+    // All built-in effects are already in the Studio list. Only imports remain.
     fn import_card_luts(&mut self, items: Vec<Resource>) {
         let mut known: HashSet<_> = self.luts.iter().map(|e| Self::resource(e).id).collect();
         for r in items.into_iter().filter(|r| !r.film) {
@@ -1397,11 +1369,7 @@ impl StudioState {
                 self.luts.push(LutEntry {
                     id: format!("card-{:08x}", r.id),
                     name: r.record.name.clone(),
-                    group: if r.record.group == prismanta_lut::LOG_CUSTOM {
-                        11
-                    } else {
-                        r.record.group
-                    },
+                    group: catalog::CUSTOM,
                     input_base: if r.record.group == prismanta_lut::LOG_CUSTOM {
                         LutInputBase::VLogL
                     } else {
@@ -1616,6 +1584,53 @@ pub fn input_base_label(b: LutInputBase, lang: UiLang) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn studio_categories_match_the_camera_and_imports_stay_separate() {
+        let mut state = StudioState::new();
+        let (items, _) = state.card_contents();
+        for (i, film) in state.film_presets.iter().enumerate() {
+            assert_eq!(film.category as u8, items[i].category, "{}", film.name);
+        }
+        for lut in &state.luts {
+            assert_eq!(
+                lut.group,
+                StudioState::resource(lut).category,
+                "{}",
+                lut.name
+            );
+            assert_eq!(
+                LutGroupFilter::ALL[2..]
+                    .iter()
+                    .filter(|g| g.matches(lut))
+                    .count(),
+                1
+            );
+        }
+        let file = std::env::current_exe()
+            .unwrap()
+            .with_file_name(format!("import-{}.nlut", std::process::id()));
+        let mut custom = library::embedded_luts()[14].record.clone();
+        custom.group = prismanta_lut::LOG_CUSTOM;
+        std::fs::write(
+            &file,
+            NlutPack::encode(&[custom, library::embedded_luts()[25].record.clone()]),
+        )
+        .unwrap();
+        let first = state
+            .import_luts(load_luts(vec![file.clone(), file.clone()]))
+            .unwrap();
+        std::fs::remove_file(file).unwrap();
+        assert_eq!(first, catalog::LUTS.len());
+        assert_eq!(state.luts.len(), first + 1);
+        let lut = &state.luts[first];
+        assert_eq!(lut.group, catalog::CUSTOM);
+        assert_eq!(lut.input_base, LutInputBase::VLogL);
+        assert_eq!(
+            StudioState::resource(lut).record.group,
+            prismanta_lut::LOG_CUSTOM
+        );
+    }
 
     #[test]
     fn existing_card_keeps_favorites_and_imports_without_duplicating_the_pack() -> io::Result<()> {

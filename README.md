@@ -51,7 +51,9 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 
 ## Manage the camera in Studio
 
-Connect the camera via USB and select **PC (Storage)**. In Studio, you can reorder films, import `.cube` files, organize Quick LUTs and set the camera shortcut. Click **Apply to camera** in the title bar and confirm the write.
+Connect the camera via USB and select **PC (Storage)**. In Studio, you can reorder films, organize Quick LUTs and set the camera shortcut. Click **Apply to camera** in the title bar and confirm the write.
+
+In the LUT library, select **Import** to open `.cube` files or ZIP archives containing them, including archives [shared from LUMIX Lab](https://av.jpn.support.panasonic.com/support/global/cs/soft/lumix_lab/en/cts/d0.html). Imported LUTs appear under **Custom**.
 
 <p align="center">
   <picture>

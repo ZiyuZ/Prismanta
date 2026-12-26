@@ -51,7 +51,9 @@
 
 ## 通过 Studio 管理相机
 
-用 USB 连接相机并选择 **PC (Storage)**。在 Studio 中可以调整胶片顺序、导入 `.cube` 文件、整理快捷 LUT 和设置机身快捷键。修改完成后，在标题栏选择「**应用到相机**」并确认写入。
+用 USB 连接相机并选择 **PC (Storage)**。在 Studio 中可以调整胶片顺序、整理快捷 LUT 和设置机身快捷键。修改完成后，在标题栏选择「**应用到相机**」并确认写入。
+
+在「LUT 库」中选择「导入」，可直接打开 `.cube` 文件或包含它们的 ZIP 压缩包，包括从 [LUMIX Lab 分享](https://av.jpn.support.panasonic.com/support/global/cs/soft/lumix_lab/en/cts/d0.html)的压缩包。导入的 LUT 位于「自定义」中。
 
 <p align="center">
   <picture>

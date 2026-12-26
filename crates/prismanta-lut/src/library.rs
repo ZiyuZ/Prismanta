@@ -88,14 +88,15 @@ impl Resource {
         }
     }
     pub fn lut(record: NlutRecord) -> Self {
-        let category = if record.group == crate::LOG_CUSTOM {
-            11
-        } else if record.group != 11 && record.name == "V-Log to 709" {
-            12
-        } else {
-            record.group
-        };
-        Self::new(record, false, category, 0)
+        let mut item = Self::new(record, false, catalog::CUSTOM, 0);
+        // Imports can have the same title as a built-in. Match the actual table.
+        if let Some(&index) = catalog::LUTS
+            .iter()
+            .find(|&&i| embedded_luts()[i].id == item.id)
+        {
+            item.category = catalog::lut_category(index);
+        }
+        item
     }
     fn wb(&self) -> (i8, i8) {
         if self.film && self.family > 0 {
@@ -121,38 +122,14 @@ impl Resource {
 }
 
 fn builtin_films() -> impl Iterator<Item = Resource> {
-    // Category and grain are independent of the upstream NLUT process group.
-    const FILMS: [(u8, u8); catalog::ORIGINAL] = [
-        (1, 1),
-        (2, 1),
-        (1, 1),
-        (1, 0),
-        (1, 0),
-        (1, 1),
-        (1, 2),
-        (1, 1),
-        (1, 2),
-        (1, 1),
-        (2, 0),
-        (2, 0),
-        (2, 1),
-        (3, 1),
-        (3, 2),
-        (3, 0),
-        (3, 1),
-        (3, 1),
-        (4, 1),
-        (4, 3),
-        (4, 2),
-        (2, 0), // GR Positive
-        (1, 0), // GR Negative
-        (4, 0), // GR Hi-Contrast B&W
+    const GRAIN: [u8; catalog::ORIGINAL] = [
+        1, 1, 1, 0, 0, 1, 2, 1, 2, 1, 0, 0, 1, 1, 2, 0, 1, 1, 1, 3, 2, 0, 0, 0,
     ];
     NlutPack::builtin_films()
         .records
         .into_iter()
-        .zip(FILMS)
-        .map(|(record, (group, grain))| Resource::new(record, true, group, grain))
+        .enumerate()
+        .map(|(i, record)| Resource::new(record, true, catalog::film_category(i), GRAIN[i]))
 }
 
 pub fn is_diagnostic(name: &str) -> bool {
@@ -168,7 +145,14 @@ fn pack_records() -> &'static [NlutRecord] {
 /// Match by content ID so imports with similar names stay independent.
 pub fn embedded_luts() -> &'static [Resource] {
     static PACK: std::sync::OnceLock<Vec<Resource>> = std::sync::OnceLock::new();
-    PACK.get_or_init(|| pack_records().iter().cloned().map(Resource::lut).collect())
+    PACK.get_or_init(|| {
+        pack_records()
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, record)| Resource::new(record, false, catalog::lut_category(i), 0))
+            .collect()
+    })
 }
 
 pub fn builtin_resources() -> Vec<Resource> {
@@ -180,15 +164,11 @@ pub fn builtin_resources() -> Vec<Resource> {
         items.push(Resource::new(
             record,
             true,
-            category,
+            catalog::film_category(items.len()),
             u8::from(matches!(category, 1 | 4)),
         ));
     }
-    items.extend(
-        catalog::LUTS
-            .iter()
-            .map(|&i| Resource::lut(pack[i].clone())),
-    );
+    items.extend(catalog::LUTS.iter().map(|&i| embedded_luts()[i].clone()));
     for i in 0..SLOT_COUNT {
         let family = (i + 1) as u8;
         items[i].family = family;
@@ -796,7 +776,11 @@ fn encode_resources(
     for item in items {
         let data = NlutPack::encode(std::slice::from_ref(&item.record));
         idx.extend_from_slice(&item.id.to_le_bytes());
-        let category = if !item.film && item.category != 11 && is_diagnostic(&item.record.name) {
+        let category = if !item.film
+            && item.record.group != crate::LOG_CUSTOM
+            && item.record.group != catalog::CUSTOM
+            && is_diagnostic(&item.record.name)
+        {
             255
         } else {
             item.category
@@ -845,6 +829,28 @@ mod tests {
             bytes[8..12].copy_from_slice(&sum.to_le_bytes());
             assert!(Layout::parse(&bytes).is_none());
         }
+    }
+
+    #[test]
+    fn menu_categories_do_not_change_identity_or_capture_user_imports() {
+        let items = builtin_resources();
+        let mut counts = [0; 8];
+        for r in items.iter().take(SLOT_COUNT) {
+            counts[r.category as usize] += 1;
+        }
+        assert_eq!(counts[0], 0);
+        assert!(counts[1..].iter().all(|&n| n > 0));
+        let mut groups = Vec::new();
+        for r in items.iter().filter(|r| !r.film) {
+            let again = Resource::lut(r.record.clone());
+            assert_eq!((again.id, again.category), (r.id, r.category));
+            groups.push(r.category);
+            let mut imported = r.record.clone();
+            imported.table_ycbcr6[0] ^= 1;
+            assert_eq!(Resource::lut(imported).category, catalog::CUSTOM);
+        }
+        groups.sort();
+        assert_eq!(groups, [12, 12, 13, 13, 14, 14, 14, 15, 15, 16, 16]);
     }
 
     #[test]
@@ -909,7 +915,7 @@ mod tests {
     }
 
     #[test]
-    fn gr_films_use_separate_categories_and_a_neutral_high_contrast_curve() {
+    fn gr_films_share_digital_category_and_keep_a_neutral_high_contrast_curve() {
         let items = builtin_resources();
         let find = |name: &str| {
             items
@@ -922,7 +928,7 @@ mod tests {
         let mono = find("GR Hi-Contrast B&W");
         assert_eq!(
             (positive.category, negative.category, mono.category),
-            (2, 1, 4)
+            (6, 6, 6)
         );
         let sample = [188, 92, 48];
         assert_ne!(

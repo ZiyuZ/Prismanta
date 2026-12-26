@@ -283,7 +283,7 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     l->batching = 0u;
     l->pending_steps = 0;
     for (unsigned tab = 0; tab < 2u; ++tab)
-        for (unsigned g = 0; g < 7u; ++g) l->remembered[tab][g] = 0u;
+        for (unsigned g = 0; g < PM_MENU_GROUPS; ++g) l->remembered[tab][g] = 0u;
     l->dirty = 0u;
     l->error = 0u;
     l->hand = 0u;
