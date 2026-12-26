@@ -671,18 +671,22 @@ void prismanta_lut_hook_pre(uint8_t *sec) {
     *(volatile uint16_t *)(sec + G100D_LUT_SEC_SIG + 6u) = 0x4C33u;
 }
 
-/* Input callbacks only capture samples. The UI thread owns the app, SD and compositor. */
+/* V1.5 stock APP and screen IDs. Q.MENU uses 110/0x10db and the custom
+ * settings page uses 171/0x4056. Only claim keys on the shooting screen. */
+static bool live_view(void) {
+    return g100d_viewfinder(*(const volatile uint32_t *)0x06A41D8Cu,
+                            *(const volatile uint16_t *)0x06A41D5Cu, movie_recording());
+}
+
+/* Filter before stock dispatch. The UI task still owns the app, SD and LCD. */
 void prismanta_key_hook_pre(uint32_t *kbuf) {
     g_state.key_calls++;
     if (!kbuf) return;
-    uint8_t *raw = (uint8_t *)kbuf;
-    const uint32_t dial = (uint32_t)(
-        raw[0x14] & (uint8_t)(G100D_FRONT_DIAL_PREV | G100D_FRONT_DIAL_NEXT));
-    if (g100d_post_keys(&g_events, kbuf[1], dial)) {
-        kbuf[1] = 0u;
-        kbuf[3] = 0u;
-        raw[0x14] &= (uint8_t)~(G100D_FRONT_DIAL_PREV | G100D_FRONT_DIAL_NEXT);
-    }
+    /* REC assignments at 04D1F852. Stock menu item 283 reads bit 24 of
+     * the word at 08662A38 (05460C08 -> 05461806). */
+    const volatile uint8_t *fn = (const volatile uint8_t *)0x06D0D465u;
+    const bool lock_hold = (*(const volatile uint8_t *)0x08662A3Bu & 1u) != 0u;
+    g100d_scan_keys(&g_events, kbuf, live_view(), fn, lock_hold);
 }
 
 uint32_t prismanta_touch_hook_pre(const uint16_t *pkt) {
@@ -974,6 +978,7 @@ static bool boot_initialize(void) {
     g_app.auto_apply = g_boot_cfg.auto_apply;
     g_app.half_shutter_exit = g_boot_cfg.half_shutter_exit;
     (void)prismanta_library_mount(&g_app, &g_library, profile_read, layout_write, &g_swatches);
+    atomic_store(&g_events.mode, g_app.trigger_mode);
 
     if (!install_verified_hooks()) {
         restore_runtime_hooks();
@@ -1050,7 +1055,7 @@ static void ui_task(uint32_t argument) {
                 acknowledge_update_marker();
             }
         }
-        bool changed = g100d_dispatch(&g_events, &g_app, now);
+        bool changed = g100d_dispatch(&g_events, &g_app, now, live_view());
         if (g_app.menu_open && !was_menu_open) {
             const uint8_t before = g_app.update_available;
             check_update_on_menu_open();

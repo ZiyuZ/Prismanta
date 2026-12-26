@@ -3,6 +3,7 @@
 
 #define KEYS 0xffffu
 #define MAX_MISSED_SWAPS 60u
+enum { IDLE, WAIT_HOLD, SHARE_LOCK, OPEN_MENU };
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "Camera input needs lock-free word operations");
 
 void g100d_events_enable(g100d_events_t *events, bool enabled) {
@@ -11,10 +12,8 @@ void g100d_events_enable(g100d_events_t *events, bool enabled) {
         atomic_store(&events->ready, 0u);
         atomic_store(&events->capture, 0u);
         atomic_store(&events->tail, atomic_load(&events->head));
-        events->last_keys = 0u;
-        events->last_dial = 0u;
-        events->input.suppressed_key = 0u;
-        events->input.opening_key = 0u;
+        atomic_store(&events->reset_scan, 1u);
+        atomic_store(&events->gesture, IDLE);
         events->input.held = 0u;
         events->input.wait_release = 1u;
     } else {
@@ -61,20 +60,97 @@ static void post(g100d_events_t *q, uint32_t keys, uint32_t dial,
     atomic_store(&q->writing, 0u);
 }
 
-bool g100d_post_keys(g100d_events_t *q, uint32_t held, uint32_t dial) {
+static bool scan_ready(g100d_events_t *q) {
     if (!atomic_load(&q->ready)) return false;
     if (atomic_fetch_add(&q->missed, 1u) >= G100D_MAX_MISSED_SCANS) {
         g100d_hold_display(q, false);
         atomic_store(&q->capture, 0u);
+        atomic_store(&q->gesture, IDLE);
         atomic_store(&q->overflow, 1u);
         return false;
     }
+    return !atomic_load(&q->overflow);
+}
+
+static void post_keys(g100d_events_t *q, uint32_t held, uint32_t dial) {
     if (held != q->last_keys || dial != q->last_dial) {
         post(q, held, dial, 0u, 0u, KEYS);
         q->last_keys = held;
         q->last_dial = dial;
     }
-    return atomic_load(&q->capture) != 0u;
+}
+
+/* MC3231 dispatch at 04D1FD30 reads press, release and repeat separately.
+ * The last of these also drives Fn assignment at 04D1F754. Never synthesize
+ * repeat or carry a tap over to another scan. */
+void g100d_scan_keys(g100d_events_t *q, uint32_t p[6], bool live,
+                     const volatile uint8_t fn[4], bool lock_hold) {
+    static const uint32_t keys[PRISMANTA_TRIGGER_KEYS] = {
+        G100D_KEY_FN1, G100D_REC_FN2, G100D_REC_FN3, G100D_KEY_FN4,
+        G100D_KEY_CENTER, G100D_KEY_DISP
+    };
+    const uint32_t held = (p[0] | p[1]) & ~p[3];
+    const uint32_t prev = q->physical;
+    q->physical = held;
+    const uint32_t dial = p[5] & (G100D_FRONT_DIAL_PREV | G100D_FRONT_DIAL_NEXT);
+    if (!scan_ready(q) || !live) {
+        atomic_store(&q->gesture, IDLE);
+        atomic_store(&q->capture, 0u);
+        q->blocked = q->released_key = 0u;
+        return;
+    }
+    if (atomic_exchange(&q->reset_scan, 0u)) {
+        q->blocked = q->released_key = 0u;
+        q->last_keys = q->last_dial = 0u;
+    }
+
+    const uint32_t now = atomic_load(&q->clock_ms);
+    const unsigned mode = atomic_load(&q->mode);
+    const uint8_t i = prismanta_trigger_index((uint8_t)mode);
+    const uint32_t key = keys[i];
+    const bool capture = atomic_load(&q->capture) != 0u;
+    unsigned state = atomic_load(&q->gesture);
+    const bool chord = (held & ~key) || dial;
+    bool tap = false, shared_release = false;
+
+    if (state == WAIT_HOLD || state == SHARE_LOCK) {
+        if (chord || !((held | p[3]) & key)) {
+            (void)atomic_compare_exchange_strong(&q->gesture, &state, IDLE);
+        } else if (p[3] & key) {
+            const uint32_t elapsed = now - atomic_load(&q->since_ms);
+            const bool short_press = elapsed < G100D_OPEN_MS;
+            const bool open = state == WAIT_HOLD ? !short_press : short_press;
+            /* Only the winner can give the key to the camera or open the UI. */
+            if (atomic_compare_exchange_strong(&q->gesture, &state, open ? OPEN_MENU : IDLE)) {
+                tap = state == WAIT_HOLD && short_press;
+                shared_release = state == SHARE_LOCK && short_press;
+            }
+        }
+    } else if (!prev && !chord && (p[1] & key) && !(p[3] & key)) {
+        if (q->released_key == key && now - q->released_ms < G100D_DEBOUNCE_MS) {
+            q->blocked = key;
+        } else if (!capture && state == IDLE && mode < PRISMANTA_TRIGGER_COUNT) {
+            const bool hold = mode == prismanta_trigger_pairs[i][1];
+            const bool shared = !hold && i < 4u && fn[i] == G100D_FN_AF_AE_LOCK && !lock_hold;
+            if (!shared) q->blocked = key;
+            atomic_store(&q->since_ms, now);
+            atomic_store(&q->gesture, hold ? WAIT_HOLD : shared ? SHARE_LOCK : OPEN_MENU);
+        }
+    }
+    const uint32_t blocked = q->blocked;
+    if (shared_release || (blocked && !(blocked & held))) {
+        q->released_ms = now;
+        q->released_key = shared_release ? key : blocked;
+        q->blocked = 0u;
+    }
+    post_keys(q, held & ~blocked, dial);
+    const uint32_t mask = capture ? UINT32_MAX : blocked;
+    for (unsigned j = 0; j < 4u; ++j) p[j] &= ~mask;
+    if (capture) p[5] &= ~dial;
+    if (tap) {
+        p[1] |= key;
+        p[3] |= key;
+    }
 }
 
 bool g100d_post_touch(g100d_events_t *q, const uint16_t *packet) {
@@ -83,16 +159,21 @@ bool g100d_post_touch(g100d_events_t *q, const uint16_t *packet) {
     return true;
 }
 
-bool g100d_dispatch(g100d_events_t *q, prismanta_app_t *app, uint32_t now) {
+bool g100d_dispatch(g100d_events_t *q, prismanta_app_t *app, uint32_t now, bool live) {
+    atomic_store(&q->clock_ms, now);
     atomic_store(&q->missed, 0u);
     if (!atomic_load(&q->ready)) return false;
-    if (atomic_exchange(&q->overflow, 0u)) {
+    const bool overflow = atomic_exchange(&q->overflow, 0u) != 0u;
+    if (overflow || !live) {
+        const bool changed = overflow || app->menu_open;
+        atomic_store(&q->gesture, IDLE);
+        atomic_store(&q->reset_scan, 1u);
         atomic_store(&q->tail, atomic_load(&q->head));
         atomic_store(&q->capture, 0u);
         g100d_ui_close(&q->input, app);
         q->input.held = 0u;
         q->input.wait_release = 1u;
-        return true;
+        return changed;
     }
     bool changed = false;
     const unsigned end = atomic_load(&q->head);
@@ -110,7 +191,17 @@ bool g100d_dispatch(g100d_events_t *q, prismanta_app_t *app, uint32_t now) {
         }
     }
     changed |= g100d_input_keys(&q->input, app, q->input.held, now);
+    unsigned state = atomic_load(&q->gesture);
+    if (state == WAIT_HOLD && now - atomic_load(&q->since_ms) >= G100D_OPEN_MS)
+        (void)atomic_compare_exchange_strong(&q->gesture, &state, OPEN_MENU);
+    state = OPEN_MENU;
+    if (!app->menu_open && atomic_compare_exchange_strong(&q->gesture, &state, IDLE)) {
+        q->input.wait_release = (uint8_t)(q->input.held != 0u);
+        prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
+        changed = true;
+    }
     prismanta_library_input_batch(app, false);
+    atomic_store(&q->mode, app->trigger_mode);
     atomic_store(&q->capture, app->menu_open);
     return changed;
 }

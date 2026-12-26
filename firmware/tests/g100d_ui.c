@@ -178,12 +178,26 @@ static void test_lcd(prismanta_app_t *app) {
     puts("LCD: all menu pages, peek and HUD match RGBA, row padding, swap abort and restore verified");
 }
 
+static void begin_scan(g100d_events_t *q, prismanta_app_t *app, uint8_t mode, uint32_t now) {
+    *q = (g100d_events_t){0};
+    prismanta_app_close_menu(app);
+    app->trigger_mode = mode;
+    g100d_events_enable(q, true);
+    assert(!g100d_dispatch(q, app, now, true));
+}
+
+/* Physical state, press, repeat, release, second key bank and front dial. */
+static void scan(g100d_events_t *q, uint32_t held, uint32_t down, uint32_t repeat,
+                 uint32_t up, const uint8_t fn[4], bool lock_hold, uint32_t mask, uint32_t tap) {
+    uint32_t p[] = {held, down, repeat, up, 0x100u, 0x100u};
+    const uint32_t want[] = {held & ~mask, (down & ~mask) | tap,
+                             repeat & ~mask, (up & ~mask) | tap, 0x100u, 0x100u};
+    g100d_scan_keys(q, p, true, fn, lock_hold);
+    assert(!memcmp(p, want, sizeof(p)));
+}
+
 static void test_triggers(prismanta_app_t *app) {
-    static const uint32_t keys[] = {0x80000u, 0x100000u, 0x200000u, 0x400000u, 0x10u, 0x40u};
-    static const prismanta_key_t menu[] = {
-        PRISMANTA_KEY_FN1, PRISMANTA_KEY_FN2, PRISMANTA_KEY_FN3, PRISMANTA_KEY_FN4,
-        PRISMANTA_KEY_SET, PRISMANTA_KEY_DISP
-    };
+    static const uint32_t keys[] = {0x80000u, 0x80u, 0x4000u, 0x400000u, 0x10u, 0x40u};
     static const char *const names[] = {
         "fn4_click", "fn1_hold", "menu_hold", "disp_hold", "fn1_click", "fn2_click",
         "fn3_click", "menu_click", "disp_click", "fn2_hold", "fn3_hold", "fn4_hold"
@@ -192,63 +206,114 @@ static void test_triggers(prismanta_app_t *app) {
     char buf[40];
     const char invalid[] = "trigger=fn1\ntrigger_key=fn2_hold\ntrigger=3\ntrigger=S1";
     assert(!g100d_parse_cfg(invalid, sizeof(invalid)-1u, &cfg));
+    assert(g100d_viewfinder(1, 0x1001, false));
+    assert(!g100d_viewfinder(1, 0x1001, true));
+    assert(!g100d_viewfinder(1, 0x3001, false));
+    assert(!g100d_viewfinder(110, 0x10db, false));
+    assert(!g100d_viewfinder(171, 0x4056, false));
+    assert(!g100d_viewfinder(2, 0x1001, false));
+    assert(g100d_translate_keys(G100D_REC_FN2) == PRISMANTA_KEY_BACK);
+
+    g100d_events_t q;
     for (unsigned i = 0; i < PRISMANTA_TRIGGER_KEYS; ++i) {
-        const uint32_t key = keys[i];
-        assert(g100d_translate_keys(key) == menu[i]);
-        for (unsigned hold = 0; hold < 2; ++hold) {
-            g100d_input_t in = {0};
-            const uint8_t mode = prismanta_trigger_pairs[i][hold];
+        const uint32_t k = keys[i];
+        const uint8_t click = prismanta_trigger_pairs[i][0], hold = prismanta_trigger_pairs[i][1];
+        uint8_t fn[4] = {0, 0x35, 0x33, 0};
+        for (unsigned h = 0; h < 2; ++h) {
+            const uint8_t mode = prismanta_trigger_pairs[i][h];
             snprintf(buf, sizeof(buf), "trigger=%s", names[mode]);
             assert(g100d_parse_cfg(buf, strlen(buf), &cfg) == 1 && cfg.trigger_mode == mode);
-            app->trigger_mode = mode;
-            prismanta_app_close_menu(app);
-            const uint32_t other = keys[(i + 1u) % PRISMANTA_TRIGGER_KEYS];
-            assert(!g100d_input_keys(&in, app, other, 0));
-            assert(!g100d_input_keys(&in, app, other, 550));
-            assert(!g100d_input_keys(&in, app, 0, 600));
-            in = (g100d_input_t){0};
-            assert(!g100d_input_keys(&in, app, G100D_KEY_S1, 0));
-            assert(!g100d_input_keys(&in, app, 0, 100));
-            assert(!g100d_input_keys(&in, app, key, 200));
-            assert(!g100d_input_keys(&in, app, 0, 219));
-            assert(!g100d_input_keys(&in, app, key, 300));
-            assert(!g100d_input_keys(&in, app, key | G100D_KEY_UP, 350));
-            assert(!g100d_input_keys(&in, app, 0, 400));
-            assert(!g100d_input_keys(&in, app, key, 500));
-            assert(!g100d_input_keys(&in, app, 0, hold ? 1049u : 1050u));
-            assert(!app->menu_open);
-            assert(!g100d_input_keys(&in, app, key, 1200));
-            assert(!g100d_input_keys(&in, app, key, 1749));
-            assert(g100d_input_keys(&in, app, hold ? key : 0u, hold ? 1750u : 1749u));
-            assert(app->menu_open);
-            if (hold) assert(!g100d_input_keys(&in, app, key, 2400));
-            const uint32_t up = hold ? 2450u : 1749u;
-            assert(!g100d_input_keys(&in, app, 0, up));
-            assert(!g100d_input_keys(&in, app, key, up + 3u));
-            assert(!g100d_input_keys(&in, app, 0, up + 5u));
-            assert(app->menu_open && !in.pending_set);
-            g100d_ui_close(&in, app);
-            assert(!g100d_input_keys(&in, app, key, 3000));
-            assert(g100d_input_keys(&in, app, 0, hold ? 3550u : 3020u));
-            g100d_ui_close(&in, app);
+            begin_scan(&q, app, mode, 0);
+            scan(&q, k | G100D_KEY_UP, k | G100D_KEY_UP, 0, 0, fn, false, 0, 0);
+            scan(&q, 0, 0, 0, k | G100D_KEY_UP, fn, false, 0, 0);
+            assert(!g100d_dispatch(&q, app, 600, true));
+            uint32_t p[] = {k, k, k, 0, 0, 1};
+            g100d_scan_keys(&q, p, false, fn, false);
+            assert(p[0] == k && p[1] == k && p[2] == k && p[5] == 1);
+            assert(!g100d_dispatch(&q, app, 1200, false) && !app->menu_open);
         }
+
+        /* A click replaces a native toggle immediately, even if held. */
+        begin_scan(&q, app, click, 0);
+        scan(&q, k, k, 0, 0, fn, false, k, 0);
+        assert(g100d_dispatch(&q, app, 1, true) && app->menu_open);
+        scan(&q, k, 0, k, 0, fn, false, k, 0);
+        assert(!g100d_dispatch(&q, app, 850, true));
+        scan(&q, 0, 0, 0, k, fn, false, k, 0);
+        scan(&q, k, k, 0, 0, fn, false, k, 0);
+        scan(&q, 0, 0, 0, k, fn, false, k, 0);
+        assert(!g100d_dispatch(&q, app, 855, true) && !q.input.pending_set && app->menu_open);
+        assert(g100d_dispatch(&q, app, 900, false) && !app->menu_open);
+
+        /* One native tap in the release packet. No repeat or later replay. */
+        begin_scan(&q, app, hold, 0);
+        scan(&q, k, k, 0, 0, fn, false, k, 0);
+        scan(&q, k, 0, k, 0, fn, false, k, 0);
+        assert(!g100d_dispatch(&q, app, 549, true));
+        scan(&q, 0, 0, 0, k, fn, false, k, k);
+        const uint32_t next[] = {G100D_KEY_S1, G100D_KEY_S1, G100D_KEY_S1,
+                                 keys[(i + 1u) % PRISMANTA_TRIGGER_KEYS], G100D_KEY_UP};
+        for (unsigned j = 0; j < sizeof(next)/sizeof(*next); ++j) {
+            scan(&q, next[j], next[j], 0, 0, fn, false, 0, 0);
+            scan(&q, 0, 0, 0, next[j], fn, false, 0, 0);
+        }
+        assert(!g100d_dispatch(&q, app, 700, true) && !app->menu_open);
+
+        begin_scan(&q, app, hold, UINT32_MAX - 199u);
+        scan(&q, k, k, 0, 0, fn, false, k, 0);
+        assert(!g100d_dispatch(&q, app, 349, true));
+        assert(g100d_dispatch(&q, app, 350, true) && app->menu_open);
+        scan(&q, 0, 0, 0, k, fn, false, k, 0);
+        assert(!g100d_dispatch(&q, app, 400, true) && !q.input.pending_set);
+
+        begin_scan(&q, app, hold, 0);
+        scan(&q, k, k, 0, 0, fn, false, k, 0);
+        scan(&q, k | G100D_KEY_UP, G100D_KEY_UP, k, 0, fn, false, k, 0);
+        scan(&q, 0, 0, 0, k | G100D_KEY_UP, fn, false, k, 0);
+        assert(!g100d_dispatch(&q, app, 600, true) && !app->menu_open);
+
+        /* A stale UI or a scene change must never consume the next key. */
+        begin_scan(&q, app, hold, 0);
+        scan(&q, k, k, 0, 0, fn, false, k, 0);
+        assert(!g100d_dispatch(&q, app, 550, false));
+        scan(&q, 0, 0, 0, k, fn, false, 0, 0);
+        assert(!g100d_dispatch(&q, app, 575, true) && !app->menu_open);
+        scan(&q, k, k, 0, 0, fn, false, k, 0);
+        atomic_store(&q.missed, G100D_MAX_MISSED_SCANS);
+        scan(&q, G100D_KEY_S1, G100D_KEY_S1, 0, k, fn, false, 0, 0);
+        assert(g100d_dispatch(&q, app, 1200, true) && !app->menu_open);
+
+        if (i >= 4u) continue;
+        fn[i] = 0x1fu;
+        begin_scan(&q, app, click, 0);
+        scan(&q, k, k, 0, 0, fn, false, 0, 0);
+        assert(!g100d_dispatch(&q, app, 550, true));
+        scan(&q, k, 0, k, 0, fn, false, 0, 0);
+        scan(&q, 0, 0, 0, k, fn, false, 0, 0);
+        assert(!g100d_dispatch(&q, app, 600, true));
+        scan(&q, k, k, 0, 0, fn, false, 0, 0);
+        scan(&q, k | G100D_KEY_S1, G100D_KEY_S1, 0, 0, fn, false, 0, 0);
+        scan(&q, 0, 0, 0, k | G100D_KEY_S1, fn, false, 0, 0);
+        assert(!g100d_dispatch(&q, app, 625, true));
+        scan(&q, k, k, 0, 0, fn, false, 0, 0);
+        assert(!g100d_dispatch(&q, app, 650, true));
+        scan(&q, 0, 0, 0, k, fn, false, 0, 0);
+        scan(&q, k, k, 0, 0, fn, false, k, 0);
+        scan(&q, 0, 0, 0, k, fn, false, k, 0);
+        assert(g100d_dispatch(&q, app, 675, true) && app->menu_open);
+        begin_scan(&q, app, click, 0);
+        scan(&q, k, k, 0, 0, fn, true, k, 0);
+        assert(g100d_dispatch(&q, app, 1, true) && app->menu_open);
     }
-    puts("Triggers: six raw keys, named shortcuts, debounce, chords, release and hold threshold verified");
+    prismanta_app_close_menu(app);
+    puts("Triggers: REC masks, AF/AE sharing, toggles, 550 ms, chords, scene changes and clean release verified");
 }
 
 static void test_keys(prismanta_app_t *app) {
     g100d_input_t in = {0};
     app->tab_index = PRISMANTA_TAB_FILMS;
     app->home = false;
-    app->trigger_mode = PRISMANTA_TRIGGER_MENU_HOLD;
-    assert(!g100d_input_keys(&in, app, G100D_KEY_CENTER, 5));
-    assert(!g100d_input_keys(&in, app, 0, 500));
-    assert(!app->menu_open);
-    assert(!g100d_input_keys(&in, app, G100D_KEY_CENTER, UINT32_MAX-199u));
-    assert(!g100d_input_keys(&in, app, G100D_KEY_CENTER, 349));
-    assert(g100d_input_keys(&in, app, G100D_KEY_CENTER, 350));
-    assert(app->menu_open);
-    assert(!g100d_input_keys(&in, app, 0, 400));
+    prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
     uint16_t active = app->lut_index;
     assert(!g100d_input_keys(&in, app, G100D_KEY_CENTER, 500));
     assert(!g100d_input_keys(&in, app, G100D_KEY_CENTER, 1020));
@@ -284,7 +349,7 @@ static void test_keys(prismanta_app_t *app) {
     prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
     assert(!app->home && app->tab_index == PRISMANTA_TAB_LUTS && app->lut_cursor == 1u);
     prismanta_app_close_menu(app);
-    puts("Input: time wrap, trigger, short/long SET, shared dial, touch and shutter verified");
+    puts("Input: short/long SET, shared dial, touch and shutter verified");
 }
 
 static g100d_events_t events;
@@ -312,6 +377,15 @@ static void test_display_hold(void) {
     puts("LCD: menu hold, invalid index, timeout, release and display loss verified");
 }
 
+static bool post_scan(g100d_events_t *q, uint32_t held, uint32_t dial) {
+    const uint8_t fn[4] = {0};
+    uint32_t p[] = {held, held & ~q->physical, 0, q->physical & ~held, 0, dial};
+    g100d_scan_keys(q, p, true, fn, false);
+    if (!atomic_load(&q->capture)) return false;
+    assert(!(p[0] | p[1] | p[2] | p[3] | p[5]));
+    return true;
+}
+
 static void test_events(prismanta_app_t *app) {
     const uint16_t tap[5] = {70u, 330u, 0u, 0u, 1u};
     const uint16_t up[5] = {70u, 330u, 0u, 0u, 2u};
@@ -319,51 +393,54 @@ static void test_events(prismanta_app_t *app) {
     assert(!prismanta_app_attach_lut_pack(app, pack, pack_size));
     prismanta_app_close_menu(app);
     assert(!g100d_post_touch(&events, tap));
-    assert(!g100d_post_keys(&events, G100D_KEY_FN4, 0u));
-    assert(!g100d_dispatch(&events, app, 0));
+    assert(!post_scan(&events, G100D_KEY_FN4, 0u));
+    assert(!g100d_dispatch(&events, app, 0, true));
     g100d_events_enable(&events, true);
-    assert(!g100d_post_keys(&events, G100D_KEY_FN4, 0u));
-    assert(!g100d_dispatch(&events, app, 0));
-    assert(!g100d_post_keys(&events, 0, 0u));
+    assert(!post_scan(&events, G100D_KEY_FN4, 0u));
+    assert(!g100d_dispatch(&events, app, 0, true));
+    assert(!post_scan(&events, 0, 0u));
     assert(!app->menu_open);
-    assert(g100d_dispatch(&events, app, 20));
+    const uint8_t fn[4] = {0};
+    scan(&events, G100D_KEY_FN4, G100D_KEY_FN4, 0, 0, fn, false, G100D_KEY_FN4, 0);
+    scan(&events, 0, 0, 0, G100D_KEY_FN4, fn, false, G100D_KEY_FN4, 0);
+    assert(g100d_dispatch(&events, app, 20, true));
     assert(app->menu_open);
     uint8_t tab_before = app->tab_index;
-    assert(g100d_post_keys(&events, 0, G100D_FRONT_DIAL_NEXT));
-    assert(g100d_post_keys(&events, 0, 0u));
-    assert(g100d_dispatch(&events, app, 24));
+    assert(post_scan(&events, 0, G100D_FRONT_DIAL_NEXT));
+    assert(post_scan(&events, 0, 0u));
+    assert(g100d_dispatch(&events, app, 24, true));
     assert(app->tab_index == (uint8_t)((tab_before + 1u) % PRISMANTA_TAB_COUNT));
-    assert(g100d_post_keys(&events, 0, G100D_FRONT_DIAL_PREV));
-    assert(g100d_post_keys(&events, 0, 0u));
-    assert(g100d_dispatch(&events, app, 28));
+    assert(post_scan(&events, 0, G100D_FRONT_DIAL_PREV));
+    assert(post_scan(&events, 0, 0u));
+    assert(g100d_dispatch(&events, app, 28, true));
     assert(app->tab_index == tab_before && app->home);
-    assert(g100d_post_keys(&events, G100D_KEY_CENTER, 0u));
-    assert(g100d_post_keys(&events, 0, 0u));
-    assert(g100d_dispatch(&events, app, 30));
+    assert(post_scan(&events, G100D_KEY_CENTER, 0u));
+    assert(post_scan(&events, 0, 0u));
+    assert(g100d_dispatch(&events, app, 30, true));
     assert(!app->home);
     for (unsigned i = 0; i < 10; ++i) {
-        assert(g100d_post_keys(&events, G100D_KEY_DIAL_R, 0u));
-        assert(g100d_post_keys(&events, 0, 0u));
+        assert(post_scan(&events, G100D_KEY_DIAL_R, 0u));
+        assert(post_scan(&events, 0, 0u));
     }
-    assert(g100d_dispatch(&events, app, 32));
+    assert(g100d_dispatch(&events, app, 32, true));
     assert(app->lut_index == 11u);
-    assert(g100d_post_keys(&events, G100D_KEY_CENTER, 0u));
-    assert(g100d_post_keys(&events, G100D_KEY_CENTER | G100D_KEY_DIAL_R, 0u));
-    assert(g100d_post_keys(&events, 0, 0u));
-    assert(g100d_dispatch(&events, app, 48));
+    assert(post_scan(&events, G100D_KEY_CENTER, 0u));
+    assert(post_scan(&events, G100D_KEY_CENTER | G100D_KEY_DIAL_R, 0u));
+    assert(post_scan(&events, 0, 0u));
+    assert(g100d_dispatch(&events, app, 48, true));
     assert(app->tab_index == PRISMANTA_TAB_FILMS && app->lut_index == 11u && app->menu_open);
     assert(g100d_post_touch(&events, tap));
     assert(g100d_post_touch(&events, up));
-    assert(g100d_dispatch(&events, app, 64));
+    assert(g100d_dispatch(&events, app, 64, true));
     assert(app->tab_index == PRISMANTA_TAB_FILMS);
     assert(!events.input.touch_down);
     for (unsigned i = 0; i < G100D_EVENT_COUNT + 2; ++i)
-        (void)g100d_post_keys(&events, i % 2u ? G100D_KEY_DOWN : 0u, 0u);
-    assert(g100d_dispatch(&events, app, 80));
+        (void)post_scan(&events, i % 2u ? G100D_KEY_DOWN : 0u, 0u);
+    assert(g100d_dispatch(&events, app, 80, true));
     assert(!app->menu_open && !g100d_post_touch(&events,tap));
     g100d_events_enable(&events, false);
-    assert(!g100d_post_keys(&events, G100D_KEY_FN4, 0u));
-    assert(!g100d_dispatch(&events, app, 96));
+    assert(!post_scan(&events, G100D_KEY_FN4, 0u));
+    assert(!g100d_dispatch(&events, app, 96, true));
     assert(!app->menu_open);
     puts("Queue: bursts, front dial, SET + dial, touch ordering, overflow and display loss verified");
 }

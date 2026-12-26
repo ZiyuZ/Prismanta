@@ -31,8 +31,7 @@ bool g100d_lcd_ready(const g100d_lcd_t *lcd, uint8_t *scratch, size_t capacity, 
 #define G100D_DEBOUNCE_MS 20u
 
 typedef struct {
-    uint32_t held, since_ms, repeat_ms, opening_key;
-    uint32_t release_ms, suppressed_key;
+    uint32_t held, since_ms, repeat_ms;
     uint8_t pending_set, touch_down, wait_release;
 } g100d_input_t;
 
