@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
+	"github.com/ZiyuZ/Prismanta/studio/film"
 	"github.com/ZiyuZ/Prismanta/studio/simulator"
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -19,13 +20,14 @@ import (
 var simulatorIcon []byte
 
 type simWindow struct {
-	engine       *simulator.Engine
-	window       *mygo.Window
-	frame        *ui.Signal[*ui.Bitmap]
-	image        *image.RGBA
-	slow, linked *ui.Signal[bool]
-	generation   int
-	closed       bool
+	engine            *simulator.Engine
+	window            *mygo.Window
+	frame             *ui.Signal[*ui.Bitmap]
+	image, background *image.RGBA
+	language          int
+	slow, linked      *ui.Signal[bool]
+	generation        int
+	closed            bool
 }
 
 func (a *studio) currentPhoto() *photo {
@@ -35,56 +37,68 @@ func (a *studio) currentPhoto() *photo {
 	}
 	return a.local.Get()
 }
-func (a *studio) mountPreview(v *simWindow, linked bool) error {
-	stock, lut := "", -1
+
+type simPreview struct {
+	shelf film.Shelf
+	photo *image.RGBA
+	stock string
+	lut   int
+}
+
+func (a *studio) simPreview(linked bool) simPreview {
+	p := simPreview{shelf: a.entries(), photo: a.currentPhoto().pixels, lut: -1}
 	if linked {
-		if a.page.Peek() == 2 || a.page.Peek() == 0 && a.lastLUT {
-			lut = slices.Index(a.lutOrder.Peek(), a.lutIndex.Peek())
+		if page := a.page.Get(); page == 2 || page == 0 && a.lastLUT {
+			p.lut = slices.Index(a.lutOrder.Get(), a.lutIndex.Get())
 		} else {
-			stock = a.selected.Peek()
+			p.stock = a.selected.Get()
 		}
 	}
-	card, index, err := camera.Preview(a.entries(), stock, lut)
+	return p
+}
+
+func (a *studio) mountPreview(v *simWindow, linked bool) error {
+	return v.mount(a.simPreview(linked))
+}
+
+func (v *simWindow) mount(p simPreview) error {
+	card, index, err := camera.Preview(p.shelf, p.stock, p.lut)
 	if err != nil {
 		return err
 	}
-	if err = v.engine.Mount(card, index, option(lut >= 0)); err != nil {
+	if err = v.engine.Mount(card, index, option(p.lut >= 0)); err != nil {
 		return err
 	}
-	v.engine.Background(a.currentPhoto().pixels)
-	v.engine.Language(a.prefs.language.Peek())
+	// The DLL keeps its background across in-memory card mounts.
+	if p.photo != v.background {
+		v.engine.Background(p.photo)
+		v.background = p.photo
+	}
+	v.language = option(p.shelf.Preferences.English)
+	v.engine.Language(v.language)
 	v.paint(false, false)
 	return nil
 }
-func (a *studio) observePreview() {
-	type link struct {
-		request
-		page, revision, language, grain int
-		quick                           bool
-	}
-	ui.Watch(func() link {
-		page := a.page.Get()
-		grain := a.slots[a.selected.Get()].grain.Get()
-		quick := false
-		src := a.currentPhoto().pixels
-		r := a.filmRequest(src)
-		if page == 2 || page == 0 && a.lastLUT {
-			if v := a.luts[a.lutIndex.Get()]; v != nil {
-				r = request{src, &v.record, v.entry().Tune()}
-				grain = v.grain.Get()
-				quick = v.quick.Get()
-			}
+
+// Subscribe only while the simulator follows Studio. Replacing the shelf
+// also replaces the preference and LUT signals, so follow reload as well.
+func (a *studio) observePreview(v *simWindow) {
+	first := true
+	ui.WatchFunc(func() simPreview {
+		if !v.linked.Get() {
+			return simPreview{}
 		}
-		return link{r, page, a.reload.Get(), a.prefs.language.Get(), grain, quick}
-	}, func(next, prev link) {
-		v := a.sim
-		if v == nil || v.closed || !v.linked.Peek() {
+		a.reload.Get()
+		return a.simPreview(true)
+	}, func(next, _ simPreview) {
+		if first || v.closed || next.photo == nil {
+			first = false // loadSimulator already mounted the initial preview.
 			return
 		}
-		if err := a.mountPreview(v, true); err != nil {
-			a.notice("Prismanta Simulator", err.Error())
+		if err := v.mount(next); err != nil {
+			ui.Current().Toast(err.Error())
 		}
-	})
+	}, nil)
 }
 func (a *studio) loadSimulator() (*simWindow, error) {
 	path := a.options.dll
@@ -118,6 +132,7 @@ func (a *studio) checkSim() error {
 	}
 	defer v.engine.Close()
 	tt := ui.NewTester(func() { a.simView(v, lang(a.english.Peek())) }, 1190, 680)
+	defer tt.Close()
 	tt.Advance(time.Second)
 	if a.options.capture {
 		return simulator.SavePNG(filepath.Join(a.folder, "screenshots", "simulator.png"), tt.Image())
@@ -191,22 +206,22 @@ func (a *studio) simView(v *simWindow, l lang) {
 		screen := ui.Box().Style(grow)
 		size := screen.Size()
 		screen.OnPointer(func(p ui.PointerEvent) {
+			if p.Kind != ui.PointerPress || p.Button != 0 {
+				return
+			}
 			r := size.Peek()
-			scale := min(r.Width/960, r.Height/640)
+			scale := min(r.Width/simulator.Width, r.Height/simulator.Height)
 			if scale <= 0 {
 				return
 			}
-			x, y := int((p.X-r.Width/2)/scale+480), int((p.Y-r.Height/2)/scale+320)
-			if p.Kind == ui.PointerPress && (x < 0 || y < 0 || x >= 960 || y >= 640) {
+			x := (p.X-r.Width/2)/scale + simulator.Width/2
+			y := (p.Y-r.Height/2)/scale + simulator.Height/2
+			if x < 0 || y < 0 || x >= simulator.Width || y >= simulator.Height {
 				return
 			}
-			phase := 2
-			if p.Kind == ui.PointerPress {
-				phase = 1
-			} else if p.Kind == ui.PointerMove {
-				phase = 3
-			}
-			v.engine.Touch(x, y, phase)
+			// The camera acts on touch-down. Finish one tap and repaint once.
+			v.engine.Touch(int(x), int(y), 1)
+			v.engine.Touch(int(x), int(y), 2)
 			v.paint(true, false)
 		}).Children(func() {
 			ui.Image(func() ui.ImageSource { return v.frame.Get() }).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
@@ -214,16 +229,15 @@ func (a *studio) simView(v *simWindow, l lang) {
 		ui.Column().Style(s.Width(213), s.Background(s.Palette.Surface), s.Padding(14), s.Gap(7)).Children(func() {
 			ui.Row().Style(row).Children(func() {
 				ui.Text("G100D").Style(title, grow)
-				en := a.prefs.language.Peek()
-				ui.Button("中 / EN").OnClick(func() { en = 1 - en; v.engine.Language(en); v.paint(false, false) })
+				ui.Button("中 / EN").OnClick(func() {
+					v.language = 1 - v.language
+					v.engine.Language(v.language)
+					v.paint(false, false)
+				})
 			})
 			if a.window != nil {
 				ui.Switch(v.linked, t("跟随 Studio", "Follow Studio"))
-				ui.Watch(v.linked.Get, func(on, prev bool) {
-					if on {
-						_ = a.mountPreview(v, true)
-					}
-				})
+				a.observePreview(v)
 			}
 			ui.Switch(v.slow, t("模拟 LCD 刷新", "Simulate LCD timing"))
 			rule()

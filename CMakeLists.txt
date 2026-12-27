@@ -11,6 +11,7 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+add_compile_options("$<$<COMPILE_LANGUAGE:C>:-Wall;-Wextra;-Werror;-Wshadow;-Wconversion>")
 
 option(PRISMANTA_ENABLE_SANITIZERS "Enable ASan/UBSan on host builds" OFF)
 option(PRISMANTA_BUILD_SIM_DLL "Build host simulator shared library" ON)
@@ -24,21 +25,6 @@ target_include_directories(prismanta_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/firmware/core/include
 )
 
-target_compile_options(prismanta_core PRIVATE
-    -Wall -Wextra -Werror -Wshadow -Wconversion
-)
-
-if(PRISMANTA_ENABLE_SANITIZERS AND NOT CMAKE_CROSSCOMPILING)
-    target_compile_options(prismanta_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
-    target_link_options(prismanta_core PUBLIC -fsanitize=address,undefined)
-    enable_testing()
-    add_executable(film_shelf_test firmware/tests/film_shelf.c)
-    target_link_libraries(film_shelf_test PRIVATE prismanta_core)
-    target_compile_options(film_shelf_test PRIVATE -Wall -Wextra -Werror -Wshadow -Wconversion)
-    add_test(NAME film_shelf COMMAND film_shelf_test
-        "${CMAKE_CURRENT_SOURCE_DIR}/studio/assets/builtin_films.nlut")
-endif()
-
 if(CMAKE_CROSSCOMPILING OR PRISMANTA_ENABLE_SANITIZERS)
     add_library(prismanta_g100d STATIC
         firmware/targets/g100d/g100d_hal.c
@@ -51,18 +37,20 @@ if(CMAKE_CROSSCOMPILING OR PRISMANTA_ENABLE_SANITIZERS)
         ${CMAKE_CURRENT_SOURCE_DIR}/firmware/targets/g100d
     )
     target_link_libraries(prismanta_g100d PUBLIC prismanta_core)
-    target_compile_options(prismanta_g100d PRIVATE
-        -Wall -Wextra -Werror -Wshadow -Wconversion
-    )
-
 endif()
 
 if(PRISMANTA_ENABLE_SANITIZERS AND NOT CMAKE_CROSSCOMPILING)
-    add_executable(g100d_ui_test firmware/tests/g100d_ui.c)
-    target_link_libraries(g100d_ui_test PRIVATE prismanta_g100d)
-    target_compile_options(g100d_ui_test PRIVATE -Wall -Wextra -Werror -Wshadow -Wconversion)
-    add_test(NAME g100d_ui COMMAND g100d_ui_test
-        "${CMAKE_CURRENT_SOURCE_DIR}/studio/assets/builtin_films.nlut")
+    target_compile_options(prismanta_core PUBLIC -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(prismanta_core PUBLIC -fsanitize=address,undefined)
+    enable_testing()
+    function(prismanta_test suite library)
+        add_executable(${suite}_test firmware/tests/${suite}.c)
+        target_link_libraries(${suite}_test PRIVATE ${library})
+        add_test(NAME ${suite} COMMAND ${suite}_test
+            "${CMAKE_CURRENT_SOURCE_DIR}/studio/assets/builtin_films.nlut")
+    endfunction()
+    prismanta_test(film_shelf prismanta_core)
+    prismanta_test(g100d_ui prismanta_g100d)
 endif()
 
 if(CMAKE_CROSSCOMPILING)
@@ -83,7 +71,6 @@ if(CMAKE_CROSSCOMPILING)
     )
     target_compile_options(prismanta_g100d_elf PRIVATE
         $<$<COMPILE_LANGUAGE:ASM>:-mcpu=cortex-a7 -mthumb>
-        $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror -Wshadow -Wconversion>
     )
     target_link_options(prismanta_g100d_elf PRIVATE
         -mcpu=cortex-a7
@@ -114,6 +101,5 @@ if(PRISMANTA_BUILD_SIM_DLL AND NOT CMAKE_CROSSCOMPILING)
     )
     target_include_directories(prismanta_sim PRIVATE firmware/targets/g100d)
     target_link_libraries(prismanta_sim PRIVATE prismanta_core)
-    target_compile_options(prismanta_sim PRIVATE -Wall -Wextra -Werror)
     set_target_properties(prismanta_sim PROPERTIES PREFIX "")
 endif()

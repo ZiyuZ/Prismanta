@@ -10,6 +10,7 @@ import (
 )
 
 const previous = ".prismanta-previous"
+const startupMarker = "started"
 
 func restart(exe string, data map[string][]byte) error {
 	dir, base := filepath.Dir(exe), filepath.Base(exe)
@@ -21,12 +22,15 @@ func restart(exe string, data map[string][]byte) error {
 		}
 		exited := make(chan error, 1)
 		go func() { exited <- cmd.Wait() }()
+		marker := filepath.Join(dir, previous, startupMarker)
+		poll := time.NewTicker(100 * time.Millisecond)
+		defer poll.Stop()
 		for range 450 {
 			select {
 			case <-exited:
 				return errors.New("updated Studio exited during startup")
-			case <-time.After(100 * time.Millisecond):
-				if st, err := os.Stat(filepath.Join(dir, previous, "started")); err == nil && st.Mode().IsRegular() {
+			case <-poll.C:
+				if st, err := os.Stat(marker); err == nil && st.Mode().IsRegular() {
 					return nil
 				}
 			}
@@ -38,6 +42,9 @@ func restart(exe string, data map[string][]byte) error {
 }
 func replace(dir, base string, data map[string][]byte, start func() error) (err error) {
 	old := filepath.Join(dir, previous)
+	if strings.EqualFold(base, startupMarker) {
+		return invalid
+	}
 	for _, name := range files {
 		if name != app && strings.EqualFold(name, base) {
 			return invalid
@@ -63,6 +70,11 @@ func replace(dir, base string, data map[string][]byte, start func() error) (err 
 	defer func() {
 		if err == nil {
 			return
+		}
+		// The child can acknowledge startup and exit before the next poll.
+		// A partial rollback must not look like a completed update.
+		if e := os.Remove(filepath.Join(old, startupMarker)); e != nil && !os.IsNotExist(e) {
+			err = errors.Join(err, e)
 		}
 		for _, name := range installed {
 			err = errors.Join(err, os.Rename(filepath.Join(dir, name), filepath.Join(stage, name)))
@@ -104,7 +116,7 @@ func Started(exe string, updated bool) {
 	if st, err := os.Lstat(old); err != nil || !st.IsDir() {
 		return
 	}
-	marker := filepath.Join(old, "started")
+	marker := filepath.Join(old, startupMarker)
 	var parent *os.Process
 	if updated {
 		// The previous Studio waits for this marker before exiting. Keep it

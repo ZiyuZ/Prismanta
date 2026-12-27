@@ -16,18 +16,17 @@ func (a *studio) checkUpdates(manual bool) {
 	go func() {
 		u, err := release.Check(fw)
 		c.Post(func() {
-			if a.closing {
+			a.checking.Set(false)
+			// A check started in Preferences can finish after the user has
+			// opened the installer or a sync dialog. Leave that operation alone.
+			if a.closing || a.flow.Peek() != desktop || a.dialog.Peek() != nil || a.writing || a.importing.Peek() {
 				return
 			}
-			a.checking.Set(false)
 			t := lang(a.english.Peek()).t
 			if err != nil {
 				if manual {
 					a.notice(t("检查更新失败", "Update check failed"), err.Error())
 				}
-				return
-			}
-			if !manual && (a.flow.Peek() != desktop || a.dialog.Peek() != nil || a.writing) {
 				return
 			}
 			if u == (release.Updates{}) {

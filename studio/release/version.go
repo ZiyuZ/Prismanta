@@ -3,18 +3,20 @@ package release
 import (
 	"bytes"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
 )
 
 const Studio = "0.2.0-beta.1"
 const File = "G100DLDR.BIN"
 const Cache = ".prismanta-firmware"
+const MaxImageSize = 0x70000 // G100D loader region.
 
 var versionRE = regexp.MustCompile(`^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})(?:-(alpha|beta|rc)\.(0|[1-9][0-9]{0,5}))?$`)
 
@@ -39,7 +41,7 @@ var ErrImage = errors.New("invalid G100D Prismanta firmware")
 
 func ValidFirmwareVersion(s string) bool { return version(s) != nil && !strings.Contains(s, "-") }
 func Firmware(data []byte) string {
-	if len(data) > 0x70000 || !bytes.HasPrefix(data, []byte("G100")) {
+	if len(data) > MaxImageSize || !bytes.HasPrefix(data, []byte("G100")) {
 		return ""
 	}
 	prefix := []byte("Prismanta v")
@@ -76,7 +78,7 @@ func readImage(path string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, 0x70001))
+	b, err := fileio.ReadLimit(f, MaxImageSize, ErrImage)
 	if err != nil {
 		return nil, "", err
 	}

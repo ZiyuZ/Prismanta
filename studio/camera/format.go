@@ -12,7 +12,15 @@ import (
 	"github.com/ZiyuZ/Prismanta/studio/film"
 )
 
-const limit = 4096
+const (
+	limit         = 4096
+	layoutHeader  = 24
+	layoutRowSize = 12
+	indexHeader   = 12
+	indexRowSize  = 28
+	maxLayoutSize = layoutHeader + layoutRowSize*limit
+	maxIndexSize  = indexHeader + indexRowSize*limit
+)
 
 var (
 	ErrInvalid  = errors.New("invalid camera library")
@@ -43,7 +51,7 @@ func lutName(id uint32) string { return fmt.Sprintf("%08X.LUT", id) }
 
 var triggers = [...][2]byte{{4, 1}, {5, 9}, {6, 10}, {0, 11}, {7, 2}, {8, 3}}
 
-type row [12]byte
+type row [layoutRowSize]byte
 
 func (r row) id() uint32 { return le.Uint32(r[:]) }
 
@@ -65,7 +73,7 @@ type layout struct {
 }
 
 func (l layout) encode() []byte {
-	b := make([]byte, 24)
+	b := make([]byte, layoutHeader, layoutHeader+layoutRowSize*len(l.rows))
 	copy(b, "PMS2")
 	le.PutUint32(b[4:], l.revision)
 	le.PutUint16(b[12:], uint16(len(l.rows)-l.films))
@@ -88,11 +96,13 @@ func (l layout) encode() []byte {
 
 func decodeLayout(b []byte, file int) (layout, error) {
 	var l layout
-	if len(b) < 36 || len(b) > 24+12*limit || (len(b)-24)%12 != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > film.Auto || b[23] != 0 {
+	n := len(b) - layoutHeader
+	if n < layoutRowSize || len(b) > maxLayoutSize || n%layoutRowSize != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > film.Auto || b[23] != 0 {
 		return l, ErrInvalid
 	}
+	count := n / layoutRowSize
 	l.revision = le.Uint32(b[4:])
-	l.films = (len(b)-24)/12 - int(le.Uint16(b[12:]))
+	l.films = count - int(le.Uint16(b[12:]))
 	if l.revision == 0 || int(l.revision%2) != file || l.films < 1 || le.Uint32(b[8:]) != checksum(b[12:])^l.revision {
 		return l, ErrInvalid
 	}
@@ -106,15 +116,16 @@ func decodeLayout(b []byte, file int) (layout, error) {
 			}
 		}
 	}
-	seen := map[uint32]bool{}
-	for p := 24; p < len(b); p += 12 {
-		r := row(b[p : p+12])
-		if r.id() == 0 || seen[r.id()] || !r.tune().Valid(int(r[8])+1) || len(l.rows) < l.films && r[9]&4 != 0 {
+	l.rows = make([]row, count)
+	seen := make(map[uint32]bool, count)
+	for i := range l.rows {
+		r := row(b[layoutHeader+i*layoutRowSize:])
+		if r.id() == 0 || seen[r.id()] || !r.tune().Valid(int(r[8])+1) || i < l.films && r[9]&4 != 0 {
 			return layout{}, ErrInvalid
 		}
 		seen[r.id()] = true
-		l.rows = append(l.rows, r)
-		pos := uint16(len(l.rows))
+		l.rows[i] = r
+		pos := uint16(i + 1)
 		if pos == le.Uint16(b[14:]) {
 			l.active = r.id()
 		}
@@ -125,22 +136,22 @@ func decodeLayout(b []byte, file int) (layout, error) {
 	return l, nil
 }
 
-type indexRow [28]byte
+type indexRow [indexRowSize]byte
 
 func (r indexRow) id() uint32 { return le.Uint32(r[:]) }
 func decodeIndex(b []byte) ([]indexRow, error) {
-	if len(b) < 40 || len(b) > 12+28*limit || string(b[:4]) != "PMI1" || len(b) != 12+int(le.Uint32(b[4:]))*28 || le.Uint32(b[8:]) != checksum(b[12:]) {
+	if len(b) < indexHeader+indexRowSize || len(b) > maxIndexSize || string(b[:4]) != "PMI1" || len(b) != indexHeader+int(le.Uint32(b[4:]))*indexRowSize || le.Uint32(b[8:]) != checksum(b[indexHeader:]) {
 		return nil, ErrInvalid
 	}
-	var result []indexRow
-	seen := map[uint32]bool{}
-	for i := 12; i < len(b); i += 28 {
-		r := indexRow(b[i : i+28])
+	result := make([]indexRow, (len(b)-indexHeader)/indexRowSize)
+	seen := make(map[uint32]bool, len(result))
+	for i := range result {
+		r := indexRow(b[indexHeader+i*indexRowSize:])
 		if seen[r.id()] || r.id() == 0 || r[4] > 1 {
 			return nil, ErrInvalid
 		}
 		seen[r.id()] = true
-		result = append(result, r)
+		result[i] = r
 	}
 	return result, nil
 }
@@ -169,10 +180,14 @@ func (c *catalog) add(r film.Record, category, family, defaults byte) (uint32, e
 	c.swatches = append(c.swatches, colors[:]...)
 	return id, nil
 }
+func finishIndex(b []byte) {
+	copy(b, "PMI1")
+	le.PutUint32(b[4:], uint32((len(b)-indexHeader)/indexRowSize))
+	le.PutUint32(b[8:], checksum(b[indexHeader:]))
+}
+
 func (c *catalog) finish() {
-	copy(c.index, "PMI1")
-	le.PutUint32(c.index[4:], uint32(len(c.resources)))
-	le.PutUint32(c.index[8:], checksum(c.index[12:]))
+	finishIndex(c.index)
 	copy(c.swatches, "PMW1")
 	copy(c.swatches[4:], c.index[8:12])
 	le.PutUint32(c.swatches[8:], checksum(c.swatches[12:]))

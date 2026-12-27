@@ -1,7 +1,10 @@
-# The preset defines the common output tree for host tools and firmware.
-$preset = (Get-Content "$PSScriptRoot/../CMakePresets.json" -Raw | ConvertFrom-Json).configurePresets | Where-Object name -eq 'sim-zig-cc'
+# With no preset, return the shared output tree above cmake/<preset>.
+param([string]$Preset)
 $repo = (Resolve-Path "$PSScriptRoot/..").Path
-$build = $preset.binaryDir.Replace('${sourceDir}', $repo)
-$root = [IO.Path]::GetFullPath((Split-Path (Split-Path $build)))
-if (!$root.StartsWith("$repo\", [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid build directory' }
-$root
+$name = if ($Preset) { $Preset } else { 'sim-zig-cc' }
+$config = (Get-Content "$repo/CMakePresets.json" -Raw | ConvertFrom-Json).configurePresets | Where-Object name -eq $name
+if (!$config) { throw "Unknown CMake preset $name" }
+$path = [IO.Path]::GetFullPath($config.binaryDir.Replace('${sourceDir}', $repo))
+if (!$Preset) { $path = Split-Path (Split-Path $path) }
+if (!$path.StartsWith("$repo$([IO.Path]::DirectorySeparatorChar)", [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid build directory' }
+$path

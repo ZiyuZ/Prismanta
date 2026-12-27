@@ -18,6 +18,13 @@ type preferences struct {
 // Keep presentation order independent of PMS2's numeric update modes.
 var modeValues = []int{film.Prompt, film.Auto, film.Off}
 
+func (l lang) shortcut(p film.Preferences) string {
+	if p.Hold {
+		return l.t("长按 ", "Hold ") + p.Key
+	}
+	return l.t("短按 ", "Press ") + p.Key
+}
+
 func option(b bool) int {
 	if b {
 		return 1
@@ -95,10 +102,8 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 				})
 			})
 			group(syncIcon, "Studio "+release.Studio, func() {
-				auto := ui.NewSignal(!a.settings.ManualUpdates)
 				ui.Row().Style(row).Children(func() {
-					ui.Switch(auto, t("启动时检查更新", "Check for updates on startup"))
-					ui.Watch(auto.Get, func(on, prev bool) { a.settings.ManualUpdates = !on; a.storeSettings() })
+					a.invertedSetting(t("启动时检查更新", "Check for updates on startup"), &a.settings.ManualUpdates)
 					ui.Box().Style(grow)
 					ui.Button(t("检查更新", "Check for updates")).Disabled(a.checking.Get).OnClick(func() { a.checkUpdates(true) })
 				})

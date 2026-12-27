@@ -34,6 +34,17 @@ func (a *studio) storeSettings() {
 		a.notice(lang(a.english.Peek()).t("保存偏好失败", "Could not save preferences"), err.Error())
 	}
 }
+
+// Both switches present the inverse of a stored option. Persist only a
+// user's edit, so rebuilding the page never rewrites the settings file.
+func (a *studio) invertedSetting(label string, value *bool) {
+	on := ui.NewSignal(!*value)
+	ui.Switch(on, label).OnChange(func() {
+		*value = !on.Peek()
+		a.storeSettings()
+	})
+}
+
 func (a *studio) toggleLanguage() {
 	en := !a.english.Peek()
 	if a.flow.Peek() == welcome && !a.settings.Started && !a.pending() && a.saved.Peek().CameraStamp == "" {

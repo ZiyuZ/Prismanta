@@ -27,15 +27,23 @@ static uint8_t *lib_row(prismanta_library_t *l, uint16_t pos) {
 static const uint8_t *lib_item(const prismanta_library_t *l, uint16_t i) {
     return l->index + 12u + (size_t)(i & 4095u) * 28u;
 }
-static const uint8_t *lib_find(const prismanta_library_t *l, uint32_t id) {
-    if (id != 0u) {
-        for (uint16_t i = 0; i < l->items; ++i) {
-            const uint8_t *r = lib_item(l, i);
-            if (lib_u32(r) == id)
-                return r;
-        }
+/* Reuse the spare layout buffer during mount. Build chains backwards so
+ * a lookup still returns the first matching catalog record. */
+static void lib_build_lookup(prismanta_library_t *l) {
+    for (unsigned i = 0; i < PM_LIB_ITEMS; ++i) l->lookup.head[i] = l->items;
+    for (uint16_t i = l->items; i > 0u;) {
+        --i;
+        const unsigned bucket = lib_u32(lib_item(l, i)) % PM_LIB_ITEMS;
+        l->lookup.next[i] = l->lookup.head[bucket];
+        l->lookup.head[bucket] = i;
+        l->lookup.seen[i] = 0u;
     }
-    return NULL;
+}
+static uint16_t lib_find(const prismanta_library_t *l, uint32_t id) {
+    if (!id) return l->items;
+    for (uint16_t i = l->lookup.head[id % PM_LIB_ITEMS]; i < l->items; i = l->lookup.next[i])
+        if (lib_u32(lib_item(l, i)) == id) return i;
+    return l->items;
 }
 static uint16_t pm_visible(const prismanta_app_t *a) {
     return pm_lib(a) ? pm_lib(a)->visible : a->lut_count;
@@ -153,17 +161,14 @@ static void lib_pack_photo(uint8_t *s, unsigned bits) {
     s[8] = (uint8_t)((s[8] & 3u) | ((bits & 63u) << 2));
     s[11] = (uint8_t)((s[11] & 15u) | ((bits >> 6) << 4));
 }
-static void lib_store_tuning(prismanta_app_t *a) {
-    prismanta_library_t *l = pm_lib(a);
-    if (!l || !a->lut_index || a->lut_index > a->lut_count)
-        return;
+static void lib_store_tuning(prismanta_library_t *l, const prismanta_app_t *a) {
+    if (!a->lut_index || a->lut_index > a->lut_count) return;
     uint8_t *s = lib_row(l, a->lut_index);
-    if (!lib_u32(s))
-        return;
-    if (lib_row_photo(s) != lib_photo(a)) {
-        lib_pack_photo(s, lib_photo(a));
+    if (!lib_u32(s)) return;
+    const unsigned photo = lib_photo(a);
+    if (lib_row_photo(s) != photo) {
+        lib_pack_photo(s, photo);
         s[9] |= 2u;
-        l->dirty = 1u;
     }
     const uint8_t values[5] = {a->lut_strength, (uint8_t)a->wb_warm, (uint8_t)a->wb_tint,
                                (uint8_t)a->contrast, (uint8_t)((s[8] & 252u) | a->grain_level)};
@@ -171,7 +176,6 @@ static void lib_store_tuning(prismanta_app_t *a) {
         if (s[j + 4u] != values[j]) {
             s[j + 4u] = values[j];
             s[9] |= 2u;
-            l->dirty = 1u;
         }
     }
 }
@@ -200,10 +204,10 @@ static int lib_select(prismanta_app_t *a, uint16_t pos) {
     return 1;
 }
 void prismanta_library_idle(prismanta_app_t *a) {
-    prismanta_library_t *l = pm_lib(a);
-    if (!l || !a->lut_index || a->home || l->prefetch >= 4u)
-        return;
     static const int8_t offsets[] = {1, -1, 2, -2};
+    prismanta_library_t *l = pm_lib(a);
+    if (!l || !a->lut_index || a->home || l->prefetch >= sizeof(offsets) / sizeof(offsets[0]))
+        return;
     const int32_t i = (int32_t)l->cursor + offsets[l->prefetch++];
     if (i > 0 && i <= l->visible)
         (void)lib_fetch(l, l->view[i - 1], 0);
@@ -234,28 +238,27 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     l->films = (uint16_t)(total - pm_read_le16(p + 12));
     /* Build the in-memory catalog once. The index remains resident, tables
      * are still loaded on demand. Remap disk settings before caching the item index. */
-    for (uint16_t i = 0; i < l->items; ++i) l->scratch[i] = 0u;
+    lib_build_lookup(l);
     for (uint16_t i = 1; i <= total; ++i) {
-        const uint8_t *s = lib_row(l, i);
-        const uint8_t *r = lib_find(l, lib_u32(s));
-        if (!r || (r[4] != 0u) != (i <= l->films) || s[4] > 100u || (int8_t)s[5] < -12 ||
-            (int8_t)s[5] > 12 || (int8_t)s[6] < -12 || (int8_t)s[6] > 12 || (int8_t)s[7] < -20 ||
-            (int8_t)s[7] > 20 || s[8] >= PRISMANTA_GRAIN_COUNT)
-            return -4;
-        const size_t k = (size_t)(r - l->index - 12) / 28u;
-        if (l->scratch[k]) return -4;
-        l->scratch[k] = 1u;
         uint8_t *row = lib_row(l, i);
+        const uint16_t k = lib_find(l, lib_u32(row));
+        if (k == l->items || l->lookup.seen[k]) return -4;
+        l->lookup.seen[k] = 1u;
+        const uint8_t *r = lib_item(l, k);
+        if ((r[4] != 0u) != (i <= l->films) || row[4] > 100u || (int8_t)row[5] < -12 ||
+            (int8_t)row[5] > 12 || (int8_t)row[6] < -12 || (int8_t)row[6] > 12 || (int8_t)row[7] < -20 ||
+            (int8_t)row[7] > 20 || row[8] >= PRISMANTA_GRAIN_COUNT)
+            return -4;
         row[9] &= (uint8_t)(i <= l->films ? 0xFAu : PM_UNLISTED | 2u);
         const unsigned bits = pm_read_le16(row + 10);
         if (bits > 1023u || lib_tone(bits) == -4 || lib_tone(bits >> 3) == -4) return -4;
-        lib_put(row + 10, (uint32_t)k, 2u);
+        lib_put(row + 10, k, 2u);
         lib_pack_photo(row, bits);
         if (i <= l->films && (!r[5] || !lib_scan(l, i, row[9] >> 3))) return -4;
     }
     for (uint16_t i = 0; i < l->items; ++i) {
         const uint8_t *r = lib_item(l, i);
-        if (r[4] || l->scratch[i]) continue;
+        if (r[4] || l->lookup.seen[i]) continue;
         if (total >= PM_LIB_ITEMS) return -4;
         uint8_t *row = lib_row(l, ++total);
         lib_copy(row, r, 4u);
@@ -284,7 +287,6 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     l->pending_steps = 0;
     for (unsigned tab = 0; tab < 2u; ++tab)
         for (unsigned g = 0; g < PM_MENU_GROUPS; ++g) l->remembered[tab][g] = 0u;
-    l->dirty = 0u;
     l->error = 0u;
     l->hand = 0u;
     l->current = 0u;
@@ -316,7 +318,7 @@ int prismanta_library_save(prismanta_app_t *a) {
     prismanta_library_t *l = pm_lib(a);
     if (!l)
         return 0;
-    lib_store_tuning(a);
+    lib_store_tuning(l, a);
     uint8_t *p = l->layout;
     /* Compact the working catalog only at commit. Unpinned LUTs need a
      * persistent row only while selected or when they carry custom tuning. */
@@ -346,7 +348,7 @@ int prismanta_library_save(prismanta_app_t *a) {
     const size_t len = 24u + 12u * (size_t)count;
     const uint32_t sum = lib_sum(l->scratch + 12, len - 12u), old = lib_u32(p + 4);
     if (lib_u32(p + 8) == (sum ^ old)) {
-        l->dirty = 0u;
+        if (l->error == 2u) l->error = 0u;
         return 0;
     }
     if (!l->write || old == UINT32_MAX) {
@@ -361,7 +363,6 @@ int prismanta_library_save(prismanta_app_t *a) {
         return -1;
     }
     lib_copy(p, l->scratch, 12u);
-    l->dirty = 0u;
     l->error = 0u;
     return 0;
 }

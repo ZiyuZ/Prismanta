@@ -115,9 +115,11 @@ func (a *studio) installContent(l lang, st step) {
 		ui.Text(t("选择 PC (Storage)，按 MENU/SET 确认。", "Select PC (Storage) and press MENU/SET.")).Style(s.FontWeight(s.Bold))
 		hint(t("首次安装时，请在写入完成后按提示进入工程模式。", "For a first installation, follow the prompts to enter service mode after writing the firmware."))
 		a.connectionStatus(l, st)
-		if w.image != nil {
-			hint("Prismanta v" + release.Firmware(w.image))
-		}
+		ui.Dynamic(func() {
+			if image := w.image.Get(); image != nil {
+				hint("Prismanta v" + release.Firmware(image))
+			}
+		})
 	case review:
 		d := w.plan
 		name := "Prismanta v" + d.Version
@@ -141,7 +143,7 @@ func (a *studio) installContent(l lang, st step) {
 				return summary(shelf, len(shelf.LUTs), l)
 			}).Style(muted)
 		}
-		en := a.prefs.value().English
+		en := a.prefs.language.Peek() == 1
 		if d.Existing {
 			en = d.Preferences.English
 		}
@@ -173,7 +175,12 @@ func (a *studio) installContent(l lang, st step) {
 
 	case service:
 		heading(t("进入工程模式", "Enter service mode"))
-		ui.Text(t("保持 USB 连接，关闭相机，保留电池。", "Keep USB connected. Turn the camera off and leave the battery in place."))
+		if w.reactivating {
+			ui.Text(t("确认相机中已插入装有 Prismanta 的存储卡。关闭相机，连接 USB 数据线。", "Make sure the SD card with Prismanta is in the camera. Turn the camera off and connect USB."))
+			hint(t("重新激活不会更改卡上的固件和设置。", "Reactivation leaves the firmware and settings on the card unchanged."))
+		} else {
+			ui.Text(t("保持 USB 连接，关闭相机，保留电池。", "Keep USB connected. Turn the camera off and leave the battery in place."))
+		}
 		ui.Text(t("按住 Fn4 + WB + DISP 开机，随后松开按键。", "Hold Fn4 + WB + DISP while switching on, then release the buttons.")).Style(s.FontWeight(s.Bold))
 		hint(t("相机可能显示正常拍摄画面。检测到工程模式后将自动激活。", "The normal shooting screen may appear. Activation starts automatically when Studio detects service mode."))
 		a.connectionStatus(l, st)
@@ -195,19 +202,19 @@ func (a *studio) installContent(l lang, st step) {
 		} else if w.activated {
 			heading(t("激活完成", "Activation complete"))
 			ui.Text(t("关机后再开机，无需按住任何按键。", "Turn the camera off and on without holding any buttons.")).Style(s.FontWeight(s.Bold))
-			p := w.plan.Preferences
-			if !w.plan.Existing {
-				p = a.prefs.value()
+			if w.plan == nil {
+				ui.Text(t("加载完成后，使用原来的快捷键打开菜单。", "Once Prismanta loads, use your usual shortcut to open the menu."))
+				return
+			}
+			p := ui.Untrack(a.prefs.value)
+			if w.plan.Existing {
+				p = w.plan.Preferences
 			}
 			ui.Row().Style(row, s.AlignSelf(s.Start), s.Gap(7), s.Background(s.Hex("#101010")), s.BorderWidth(1), s.BorderColor(s.Hex("#868686")), s.Padding(6, 10)).Children(func() {
 				ui.Icon(glyph("M2 8L6 12L14 4")).Style(s.TextColor(s.Hex("#ffde00")))
 				ui.Text(lang(p.English).t("Prismanta 已加载", "Prismanta loaded")).Style(s.TextColor(s.Hex("#ffffff")))
 			})
-			key := t("短按 ", "Press ")
-			if p.Hold {
-				key = t("长按 ", "Hold ")
-			}
-			ui.Text(key + p.Key + t(" 打开菜单。", " to open the menu."))
+			ui.Text(l.shortcut(p) + t(" 打开菜单。", " to open the menu."))
 			hint(t("可在机身设置或 Studio 偏好中更改快捷键。", "Change the shortcut on the camera or in Studio preferences."))
 		} else {
 			heading(t("固件已写入", "Firmware written"))
@@ -225,6 +232,10 @@ func (a *studio) connectionStatus(l lang, st step) {
 	w := a.setup
 	t := l.t
 	ui.DynamicOn(w.status.Get, func(state string) {
+		if state == "no-image" {
+			ui.Text(t("未找到本机固件。请选择固件文件，或直接重新激活。", "No local firmware found. Choose a firmware file or reactivate Prismanta.")).Style(muted)
+			return
+		}
 		if state == "timeout" || state == "error" || state == "busy" {
 			if state == "timeout" {
 				ui.Text(t("尚未检测到相机。请检查 USB 连接后重试。", "No camera detected. Check the USB cable and retry.")).Style(muted)
@@ -242,6 +253,9 @@ func (a *studio) connectionStatus(l lang, st step) {
 			line = t("请重新进入工程模式。", "Restart the camera in service mode.")
 		case "storage":
 			line = t("请切换到工程模式。", "Switch to service mode.")
+			if w.reactivating {
+				line = t("请先在 Windows 中安全弹出相机，再进入工程模式。", "Safely eject the camera in Windows before entering service mode.")
+			}
 		case "remove":
 			line = t("正在等待相机关机…", "Waiting for the camera to switch off…")
 		}

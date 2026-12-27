@@ -35,7 +35,6 @@ jobs:
       - run: ./.github/scripts/winusb.ps1 -OfflineTest
       - name: Exercise simulator DLL
         run: |
-          $dir = (Get-Content CMakePresets.json -Raw | ConvertFrom-Json).configurePresets | Where-Object name -eq 'sim-zig-cc'
-          $env:PRISMANTA_TEST_DLL = Join-Path ($dir.binaryDir.Replace('${sourceDir}', (Get-Location).Path)) 'prismanta_sim.dll'
+          $env:PRISMANTA_TEST_DLL = Join-Path (./studio/target.ps1 -Preset sim-zig-cc) 'prismanta_sim.dll'
           ./studio/build.ps1 -Mode test
           ./studio/build.ps1 -Mode build

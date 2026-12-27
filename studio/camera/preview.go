@@ -1,17 +1,23 @@
 package camera
 
-import "github.com/ZiyuZ/Prismanta/studio/film"
+import (
+	"slices"
+
+	"github.com/ZiyuZ/Prismanta/studio/film"
+)
 
 // Preview builds the same PMS2 card as a deployment, entirely in memory.
 // Include the item under the pointer even if excluded from the camera shelf.
 func Preview(s film.Shelf, stock string, lut int) (map[string][]byte, int, error) {
 	chosen := -1
 	n := 0
-	s.Films = append([]film.Entry(nil), s.Films...)
 	for i, v := range s.Films {
 		if v.Name == stock {
 			chosen = n
-			s.Films[i].Excluded = false
+			if v.Excluded {
+				s.Films = slices.Clone(s.Films)
+				s.Films[i].Excluded = false
+			}
 		}
 		if !s.Films[i].Excluded {
 			n++

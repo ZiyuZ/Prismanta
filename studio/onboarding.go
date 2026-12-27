@@ -35,9 +35,7 @@ func (a *studio) welcomePage(l lang) {
 				rule()
 				ui.Row().Style(row).Children(func() {
 					if a.path != "" {
-						skip := ui.NewSignal(!a.settings.ShowWelcome)
-						ui.Switch(skip, t("下次跳过欢迎页", "Skip welcome next time"))
-						ui.Watch(skip.Get, func(on, prev bool) { a.settings.ShowWelcome = !on; a.storeSettings() })
+						a.invertedSetting(t("下次跳过欢迎页", "Skip welcome next time"), &a.settings.ShowWelcome)
 					} else {
 						ui.Text(t("本次不保存偏好", "Temporary preferences")).Style(muted)
 					}
@@ -57,7 +55,15 @@ func (a *studio) installSteps(l lang, st step) {
 	labels := []string{t("连接相机", "Connect"), t("写入固件", "Install"), t("功能键设置", "Fn button setup"), t("工程模式", "Service mode"), t("完成安装", "Finish")}
 	index := map[step]int{review: 1, eject: 1, shortcut: 2, service: 3, driver: 3, complete: 4}[st]
 	heading := t("安装 Prismanta 固件", "Install Prismanta firmware")
-	if w.archive != "" {
+	if w.reactivating {
+		heading = t("重新激活 Prismanta", "Reactivate Prismanta")
+		labels = []string{labels[3], t("激活完成", "Finish")}
+		index = option(st == complete)
+		if w.plan != nil && !w.reader {
+			labels = append([]string{t("安全弹出", "Eject")}, labels...)
+			index += option(st != eject)
+		}
+	} else if w.archive != "" {
 		heading = t("移除 Prismanta 固件", "Remove Prismanta firmware")
 		labels = []string{labels[0], t("移除固件", "Remove"), t("移除完成", "Finish")}
 		index = min(index, 2)
@@ -107,16 +113,21 @@ func (a *studio) installFooter(l lang, st step) {
 			ui.PrimaryButton(label).Style(s.Height(38), s.Padding(0, 18), s.FontSize(15)).OnClick(run)
 		}
 		file := func() { command(folderIcon, t("选择固件文件", "Choose firmware"), a.pickFirmware) }
+		reactivate := func() { ui.Button(t("重新激活", "Reactivate")).OnClick(a.reactivate) }
 		switch st {
 		case connect:
 			file()
 			ui.Button(t("通过读卡器更新", "Use card reader")).OnClick(a.chooseReader)
+			reactivate()
 		case review:
 			if w.plan.Installed != "" {
 				ui.Button(t("移除固件…", "Remove firmware…")).OnClick(a.confirmRemoval)
 			}
 			if !w.reader || release.Newer(w.plan.Installed, w.plan.Version) {
 				file()
+			}
+			if !w.reader && w.plan.Installed != "" && w.plan.Existing {
+				reactivate()
 			}
 			if !release.Newer(w.plan.Installed, w.plan.Version) {
 				label := t("写入固件和资源", "Write firmware and library")
@@ -135,10 +146,7 @@ func (a *studio) installFooter(l lang, st step) {
 			primary(t("安装驱动", "Install driver"), a.bindDriver)
 		case complete:
 			if w.archive == "" {
-				ui.Button(t("重启后未加载？重新激活", "Reactivate after restart")).OnClick(func() {
-					w.activated = false
-					a.flow.Set(shortcut)
-				})
+				ui.Button(t("重启后未加载？重新激活", "Reactivate after restart")).OnClick(a.reactivate)
 			}
 			primary(t("完成", "Done"), a.enterStudio)
 		}

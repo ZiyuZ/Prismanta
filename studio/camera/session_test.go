@@ -400,7 +400,7 @@ func TestReadTrial(t *testing.T) {
 }
 
 func TestLostReplyAndResume(t *testing.T) {
-	for _, lostAt := range []int{5, 31, 32, 48, 49} {
+	for _, lostAt := range []int{5, 4 + stageWords/2, 48, 49} {
 		f := newFixture()
 		interrupted, err := runSession(&missingReply{f, lostAt}, Progress{}, false, func(time.Duration) {}, nil)
 		done := min(lostAt-4, 44)

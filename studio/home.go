@@ -13,7 +13,7 @@ func (a *studio) home(l lang, enter s.Attr) {
 	a.workspace(l, enter, func() { a.devicePane(l) }, func() {
 		ui.Column().Style(grow).Children(func() {
 			a.photoStage(l, a.lastLUT)
-			a.shortcuts(l)
+			ui.Dynamic(func() { a.shortcuts(l) })
 		})
 	})
 }
@@ -31,22 +31,20 @@ func (a *studio) devicePane(l lang) {
 			ui.Row().Style(row).Children(func() { ui.Text(name).Style(muted, grow); ui.Text(value) })
 		}
 		info(t("原厂固件", "Stock firmware"), "V1.5")
-		if fw := a.firmware.Get(); fw != "" {
-			info(t("本机固件", "Local firmware"), "Prismanta "+fw)
-		} else {
-			info(t("固件编号", "Firmware ID"), "MC3231")
-		}
+		ui.DynamicOn(a.firmware.Get, func(fw string) {
+			if fw != "" {
+				info(t("本机固件", "Local firmware"), "Prismanta "+fw)
+			} else {
+				info(t("固件编号", "Firmware ID"), "MC3231")
+			}
+		})
 		info(t("启动模式", "Boot mode"), t("RAM 临时模式", "RAM mode"))
 		rule()
-		p := a.prefs.value()
-		key := p.Key
-		if p.Hold {
-			key = t("长按 ", "Hold ") + key
-		} else {
-			key = t("短按 ", "Press ") + key
-		}
-		info(t("菜单快捷键", "Shortcut"), key)
-		info(t("菜单语言", "Menu language"), lang(p.English).t("简体中文", "English"))
+		ui.Dynamic(func() {
+			p := a.prefs.value()
+			info(t("菜单快捷键", "Shortcut"), l.shortcut(p))
+			info(t("菜单语言", "Menu language"), lang(p.English).t("简体中文", "English"))
+		})
 		ui.ButtonBase().Style(tool, s.AlignSelf(s.Start), s.Padding(0, 0), muted).Label(t("机身偏好", "Camera preferences")).OnClick(func() { a.page.Set(3) }).Children(func() {
 			ui.Icon(settingsIcon)
 			ui.Text(t("机身偏好", "Camera preferences"))

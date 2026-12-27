@@ -24,7 +24,7 @@
 </p>
 
 > [!NOTE]
-> Prismanta 仍在开发中，目前仅支持临时激活。启动钩子位于易失 RAM 中：如果开机后未加载 Prismanta，请在 Studio 中重新激活。
+> Prismanta 仍在开发中，目前仅支持临时激活。如果开机后未加载 Prismanta，请保留装有 Prismanta 的存储卡，在 Studio 的「安装向导」中选择「重新激活」。此操作只恢复 RAM 中的启动钩子，会保留卡上的固件和设置。
 
 ## 首次安装
 

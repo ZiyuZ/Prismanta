@@ -30,8 +30,11 @@ type Deployment struct {
 
 func capture(root *os.Root) (map[string][]byte, error) {
 	files := map[string][]byte{}
-	for name, limit := range map[string]int{"FW.BIN": 0x70000, "BOOT.CFG": 65536, "BOOT.RUN": 64, "UPD.REQ": 512, "INDEX.PMI": 12 + 28*limit, "USER0.DAT": 24 + 12*limit, "USER1.DAT": 24 + 12*limit} {
-		b, err := read(root, "PRISM/"+name, limit)
+	for name, maxSize := range map[string]int{
+		"FW.BIN": release.MaxImageSize, "BOOT.CFG": 65536, "BOOT.RUN": 64, "UPD.REQ": 512,
+		"INDEX.PMI": maxIndexSize, "USER0.DAT": maxLayoutSize, "USER1.DAT": maxLayoutSize,
+	} {
+		b, err := read(root, "PRISM/"+name, maxSize)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -66,7 +69,8 @@ func Prepare(detect Detector, image []byte) (*Deployment, error) {
 	if _, ok := files["FW.BIN"]; ok && d.Installed == "" {
 		return nil, ErrInstall
 	}
-	d.Pending = bytes.Equal(bytes.TrimSpace(bytes.SplitN(files["UPD.REQ"], []byte("\n"), 2)[0]), []byte("prism-update-v1"))
+	line, _, _ := bytes.Cut(files["UPD.REQ"], []byte("\n"))
+	d.Pending = bytes.Equal(bytes.TrimSpace(line), []byte("prism-update-v1"))
 	d.Existing = files["USER0.DAT"] != nil || files["USER1.DAT"] != nil
 	if d.Existing {
 		s, err := snapshotFrom(files["INDEX.PMI"], files["USER0.DAT"], files["USER1.DAT"])
@@ -98,16 +102,19 @@ func config(p film.Preferences, old []byte) []byte {
 	if p.Hold {
 		press = "hold"
 	}
-	text := fmt.Sprintf("lang=%d\ntrigger=%s_%s\nauto_apply=%d\nhalf_shutter_exit=%d\n", flag(p.English), key, press, flag(p.RestoreLast), flag(p.HalfExit))
+	var text bytes.Buffer
+	text.Grow(len(old) + 64)
+	fmt.Fprintf(&text, "lang=%d\ntrigger=%s_%s\nauto_apply=%d\nhalf_shutter_exit=%d\n", flag(p.English), key, press, flag(p.RestoreLast), flag(p.HalfExit))
 	for line := range strings.SplitSeq(string(old), "\n") {
 		k, _, _ := strings.Cut(line, "=")
 		switch strings.TrimSpace(k) {
 		case "lang", "trigger", "auto_apply", "half_shutter_exit", "":
 			continue
 		}
-		text += line + "\n"
+		text.WriteString(line)
+		text.WriteByte('\n')
 	}
-	return []byte(text)
+	return text.Bytes()
 }
 func request(image []byte, version string) []byte {
 	return fmt.Appendf(nil, "prism-update-v1\nversion=%s\nsize=%d\ncrc32=%08X\n", version, len(image), crc32.ChecksumIEEE(image))

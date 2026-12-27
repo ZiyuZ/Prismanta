@@ -17,6 +17,7 @@ import (
 type installFixture struct {
 	root      string
 	phase     atomic.Int32
+	ejections int
 	interrupt bool
 }
 
@@ -24,6 +25,7 @@ func (f *installFixture) Eject(root string) error {
 	if root != f.root {
 		return camera.ErrTarget
 	}
+	f.ejections++
 	return nil
 }
 func (f *installFixture) DetectService() (camera.ServiceState, error) {
@@ -47,7 +49,6 @@ func (f *installFixture) Activate(expected camera.Progress, report func(camera.P
 		return camera.Activation{}, camera.ErrTarget
 	}
 	if f.interrupt && f.phase.CompareAndSwap(1, 2) {
-		report(camera.Progress{Done: 27, Total: 44})
 		return camera.Activation{State: camera.Interrupted}, io.ErrUnexpectedEOF
 	}
 	start := int32(1)
@@ -67,6 +68,44 @@ func TestInstall(t *testing.T) {
 	t.Run("single session", func(t *testing.T) { testInstall(t, false) })
 	t.Run("reconnect after interruption", func(t *testing.T) { testInstall(t, true) })
 }
+
+func waitForWizard(t *testing.T, tt *ui.Tester, ready func() bool) {
+	t.Helper()
+	for limit := time.Now().Add(7 * time.Second); time.Now().Before(limit); {
+		tt.Frame()
+		if ready() {
+			tt.Advance(time.Second)
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatal("wizard timed out", tt.Texts())
+}
+
+func TestReactivateWithoutStorage(t *testing.T) {
+	a, err := newStudio("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.folder = t.TempDir()
+	a.detect = func() (camera.Volume, error) { return camera.Volume{}, camera.ErrMissing }
+	device := &installFixture{}
+	device.phase.Store(1)
+	a.device = device
+	a.start(launch{start: connect})
+	tt := ui.NewTester(a.view, 940, 640)
+	defer tt.Close()
+	waitForWizard(t, tt, func() bool { return a.setup.status.Peek() == "no-image" })
+	if err := tt.Click("重新激活"); err != nil {
+		t.Fatal(err, tt.Texts())
+	}
+	waitForWizard(t, tt, func() bool { return a.flow.Peek() == complete })
+	if !a.setup.activated || a.setup.plan != nil || device.phase.Load() != 7 || device.ejections != 0 || tt.HasText("写入固件") {
+		t.Fatal("reactivation must skip storage", tt.Texts())
+	}
+	saveView(t, tt, "reactivated")
+}
+
 func testInstall(t *testing.T, interrupt bool) {
 	a, err := newStudio("")
 	if err != nil {
@@ -84,15 +123,7 @@ func testInstall(t *testing.T, interrupt bool) {
 	tt := ui.NewTester(a.view, 940, 640)
 	wait := func(st step) {
 		t.Helper()
-		for limit := time.Now().Add(7 * time.Second); time.Now().Before(limit); {
-			tt.Frame()
-			if a.flow.Peek() == st && !a.writing {
-				tt.Advance(time.Second)
-				return
-			}
-			time.Sleep(15 * time.Millisecond)
-		}
-		t.Fatalf("wanted %d, got %d %q", st, a.flow.Peek(), tt.Texts())
+		waitForWizard(t, tt, func() bool { return a.flow.Peek() == st && !a.writing })
 	}
 	click := func(label string) {
 		t.Helper()
@@ -104,7 +135,7 @@ func testInstall(t *testing.T, interrupt bool) {
 	wait(welcome)
 	click("安装 Prismanta")
 	wait(review)
-	if tt.HasText("当前选择") || tt.HasText("我的配置") || a.setup.selection.Peek() != featuredPreset {
+	if tt.HasText("我的配置") || a.setup.selection.Peek() != featuredPreset {
 		t.Fatal("fresh presets", tt.Texts())
 	}
 	click("全部")
@@ -121,11 +152,7 @@ func testInstall(t *testing.T, interrupt bool) {
 	wait(driver)
 	click("安装驱动")
 	if interrupt {
-		for limit := time.Now().Add(8 * time.Second); time.Now().Before(limit) && a.dialog.Peek() == nil; {
-			tt.Frame()
-			time.Sleep(15 * time.Millisecond)
-		}
-		tt.Advance(time.Second)
+		waitForWizard(t, tt, func() bool { return a.dialog.Peek() != nil })
 		d := a.dialog.Peek()
 		if d == nil || !strings.Contains(d.detail, "相机响应不完整") || strings.Contains(d.detail, "EOF") {
 			t.Fatal("lost interruption recovery", tt.Texts())
@@ -138,6 +165,9 @@ func testInstall(t *testing.T, interrupt bool) {
 	}
 	click("完成")
 	wait(desktop)
+	if interrupt {
+		return
+	}
 	if err = os.WriteFile(filepath.Join(root, "PRISM", "BOOT.RUN"), []byte("ok 0.1.9"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -148,8 +178,16 @@ func testInstall(t *testing.T, interrupt bool) {
 	if a.setup.activated || device.phase.Load() != 7 {
 		t.Fatal("file update should skip activation")
 	}
-	if interrupt {
-		return
+	click("完成")
+	wait(desktop)
+	click("安装向导")
+	wait(review)
+	device.phase.Store(1)
+	ejections := device.ejections
+	click("重新激活")
+	wait(complete)
+	if !a.setup.activated || device.phase.Load() != 7 || device.ejections != ejections+1 {
+		t.Fatal("expected ejection and reactivation", tt.Texts())
 	}
 	click("完成")
 	wait(desktop)

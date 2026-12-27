@@ -64,7 +64,14 @@ func (rec Record) sample(r, g, b int) (int, int, int) {
 }
 
 func (rec Record) adjusted(p Tune) Record {
+	// JPEG effects are spatial. They must never trigger a second pass over
+	// the colour grid, including when the user explicitly turns them off.
+	p.Diffusion, p.Halation = 0, 0
 	if p == (Tune{Strength: 100}) {
+		return rec
+	}
+	if p.Strength == 0 {
+		rec.table = grid(nil)
 		return rec
 	}
 	mix := func(in, out int) int {
@@ -95,13 +102,18 @@ func vlog(c int) int {
 	return (curve[i]*(8-t) + curve[i+1]*t + 4) >> 3
 }
 
+// A nil grade gives the identity grid. An RGB round trip would clip
+// out-of-gamut YCbCr nodes and distort their neighbours during interpolation.
 func grid(grade func(int, int, int) (int, int, int)) []byte {
 	nodes := [...]int{0, 32, 64, 96, 128, 160, 192, 224, 255}
 	table := make([]byte, 0, tableBytes)
 	for _, y := range nodes {
 		for _, cb := range nodes {
 			for _, cr := range nodes {
-				l, u, v := ycc(grade(rgb(y, cb, cr)))
+				l, u, v := y, cb, cr
+				if grade != nil {
+					l, u, v = ycc(grade(rgb(y, cb, cr)))
+				}
 				table = append(table, encode(l), encode(u), encode(v))
 			}
 		}

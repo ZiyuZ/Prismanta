@@ -153,6 +153,13 @@ func TestStudio(t *testing.T) {
 		t.Fatal("installer button")
 	}
 	snap("install")
+	click("重新激活")
+	if a.flow.Peek() != service || !tt.HasText("进入工程模式") || tt.HasText("写入固件") {
+		t.Fatal("reactivation should go straight to service mode", tt.Texts())
+	}
+	snap("reactivate")
+	click("返回 Studio")
+	click("安装向导")
 	version := firmwareVersion(t)
 	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version}, false)
 	tt.Frame()

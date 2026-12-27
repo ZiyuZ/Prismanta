@@ -28,11 +28,11 @@ Measured from the LUMIX G100D V1.5 RAM layout baseline:
 
 ## 3. Simulator C ABI Contract
 
-The camera UI and colour core compile into `prismanta_sim.dll`. The host loads the full `prismanta_sim_*` interface at startup. The framebuffer is 960 × 640 pixels.
+The camera UI and colour core compile into `prismanta_sim.dll`. Studio loads the required `prismanta_sim_*` functions when the simulator opens. The framebuffer is 960 × 640 pixels.
 
-- `init_pack`, `card`, `idle` and `select` manage the preview and SD card data.
+- `init_pack` opens an NLUT pack. `card` mounts a virtual card and `idle` prefetches nearby entries. Studio sets the initial selection in the in-memory layout.
 - `open`, `is_open`, `set_lang`, `key` and `touch` drive the shared tabbed menu.
-- `lut_active`, `set_hud_demo` and `set_bg_rgb` control the viewfinder.
+- `lut_active` reports whether grading is enabled. `set_bg_rgb` supplies the viewfinder image.
 - `render`, `ready` and `lcd` render the preview, startup notice and timed LCD frames.
 
 The `studio/simulator` package wraps this C ABI. MyGo displays the resulting RGBA frames.

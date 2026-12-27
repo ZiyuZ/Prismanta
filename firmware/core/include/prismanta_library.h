@@ -21,13 +21,19 @@ typedef int (*pm_library_write_t)(const char *leaf, const void *src, size_t len)
 typedef struct prismanta_library {
     _Alignas(64) uint8_t index[PM_INDEX_BYTES];
     _Alignas(64) uint8_t layout[PM_LAYOUT_BYTES];
-    _Alignas(64) uint8_t scratch[PM_LAYOUT_BYTES];
+    union {
+        _Alignas(64) uint8_t scratch[PM_LAYOUT_BYTES];
+        struct {
+            uint16_t head[PM_LIB_ITEMS], next[PM_LIB_ITEMS];
+            uint8_t seen[PM_LIB_ITEMS];
+        } lookup;
+    };
     _Alignas(64) uint8_t cache[PM_CACHE_SIZE][PM_RESOURCE_BYTES];
     uint32_t cached[PM_CACHE_SIZE];
     uint16_t view[PM_LIB_ITEMS];
     uint16_t items, films, visible, cursor;
     const pm_swatch_table_t *swatches;
-    uint8_t current, hand, pinned, filter, dirty, error, prefetch;
+    uint8_t current, hand, pinned, filter, error, prefetch;
     uint8_t groups[2]; /* Last film and LUT categories for this session. */
     uint16_t remembered[2][PM_MENU_GROUPS]; /* Last chosen position in each category. */
     uint8_t headings[PM_MENU_GROUPS], heading_count, tune_pin, original_variant;

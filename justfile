@@ -52,8 +52,7 @@ _build-camera preset artifact:
     cmake --preset {{preset}}
     cmake --build --preset {{preset}}
     $ErrorActionPreference = 'Stop'; \
-    $preset = (Get-Content CMakePresets.json -Raw | ConvertFrom-Json).configurePresets | Where-Object name -eq '{{preset}}'; \
-    $dir = $preset.binaryDir.Replace('${sourceDir}', (Get-Location).Path); \
+    $dir = ./studio/target.ps1 -Preset '{{preset}}'; \
     $dest = Join-Path (./studio/target.ps1) 'debug'; \
     New-Item -ItemType Directory -Force -Path $dest | Out-Null; \
     $src = Get-Item -LiteralPath (Join-Path $dir '{{artifact}}'); $dst = Join-Path $dest $src.Name; \
@@ -62,8 +61,7 @@ _build-camera preset artifact:
 # Build Prismanta core host tests with ASan/UBSan
 sim-test:
     $ErrorActionPreference='Stop'; \
-    $preset = (Get-Content CMakePresets.json -Raw | ConvertFrom-Json).configurePresets | Where-Object { $_.name -eq 'test-asan' }; \
-    $out = $preset.binaryDir.Replace('${sourceDir}/',''); \
+    $out = [IO.Path]::GetRelativePath((Get-Location).Path, (./studio/target.ps1 -Preset test-asan)).Replace('\','/'); \
     if ($IsWindows -and !$env:CC -and !(Get-Command clang,gcc -ErrorAction SilentlyContinue) -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { \
         New-Item -ItemType Directory -Force -Path $out | Out-Null; \
         $flags=@('-std=c11','-Wall','-Wextra','-Werror','-Wconversion','-Wshadow','-g','-no-pie','-fsanitize=address,undefined','-fno-omit-frame-pointer','-Ifirmware/core/include','-Ifirmware/hal','-Ifirmware/targets/g100d'); \

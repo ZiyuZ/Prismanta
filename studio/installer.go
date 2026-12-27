@@ -40,12 +40,13 @@ const (
 type installation struct {
 	task                           *ui.Signal[installOperation]
 	transferred                    *ui.Signal[camera.Progress]
-	image                          []byte
+	image                          *ui.Signal[[]byte]
 	plan                           *camera.Deployment
 	backup                         *ui.Signal[bool]
 	selection                      *ui.Signal[int]
 	status                         *ui.Signal[string]
 	reader, waitRemoval, activated bool
+	reactivating                   bool
 	archive                        string
 	custom                         bool
 	generation                     int
@@ -55,7 +56,7 @@ func newInstallation() *installation {
 	return &installation{
 		task: ui.NewSignal(idle), transferred: ui.NewSignal(camera.Progress{}),
 		backup: ui.NewSignal(true), selection: ui.NewSignal(featuredPreset),
-		status: ui.NewSignal(""),
+		status: ui.NewSignal(""), image: ui.NewSignalFunc[[]byte](nil, nil),
 	}
 }
 func (a *studio) openInstaller() {
@@ -68,7 +69,7 @@ func (a *studio) openInstaller() {
 
 // Each connection attempt resolves the chosen image once, even while polling.
 func (a *studio) prepareInstallation() func(camera.Detector) (*camera.Deployment, error) {
-	image, folder := a.setup.image, a.folder
+	image, folder := a.setup.image.Peek(), a.folder
 	return func(detect camera.Detector) (*camera.Deployment, error) {
 		if image == nil {
 			var err error
@@ -91,7 +92,7 @@ func (a *studio) installationStep() func() bool {
 
 func (a *studio) monitor(st step) {
 	w := a.setup
-	if a.detect == nil || w == nil || a.writing {
+	if w == nil || a.writing || (st == connect && a.detect == nil) || (st == service && a.device == nil) {
 		return
 	}
 	current := a.installationStep()
@@ -126,6 +127,10 @@ func (a *studio) monitor(st step) {
 				}
 				if st == connect && err == nil {
 					a.showReview(plan, false)
+					return
+				}
+				if errors.Is(err, release.ErrImage) {
+					w.status.Set("no-image")
 					return
 				}
 				if err != nil && !errors.Is(err, camera.ErrMissing) {
@@ -238,7 +243,7 @@ func (a *studio) chooseSource(opts mygo.OpenDialogOptions) {
 				a.showReview(plan, true)
 				return
 			case image != nil:
-				w.image = image
+				w.image.Set(image)
 				if a.flow.Peek() == review {
 					w.plan, w.reader = nil, false
 					a.flow.Set(connect)
@@ -416,11 +421,22 @@ func (a *studio) ejectCamera() {
 	})
 }
 func (a *studio) afterEject() {
-	if a.setup.plan.Update || a.setup.archive != "" {
+	if a.setup.reactivating {
+		a.startService()
+	} else if a.setup.plan.Update || a.setup.archive != "" {
 		a.flow.Set(complete)
 	} else {
 		a.flow.Set(shortcut)
 	}
+}
+func (a *studio) reactivate() {
+	w := a.setup
+	w.reactivating, w.activated = true, false
+	if a.flow.Peek() == review {
+		a.ejectCamera()
+		return
+	}
+	a.startService()
 }
 func (a *studio) startService() {
 	w := a.setup

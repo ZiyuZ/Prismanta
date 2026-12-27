@@ -32,7 +32,6 @@ func (a *studio) view() {
 		ui.Current().SetTheme(studioTheme(*a.settings.Dark))
 	}
 	a.workspaceKeys()
-	a.observePreview()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface), s.FontSize(14)).Children(func() {
 		ui.DynamicOn(a.reload.Get, func(_ int) {
 			ui.DynamicOn(a.english.Get, func(en bool) {
@@ -87,7 +86,10 @@ func preview(source func() request, fit ui.Fit) {
 			if err != nil {
 				return nil, err
 			}
-			return ui.NewBitmap(native.Texture(img, max(0, r.tune.Diffusion-1), max(0, r.tune.Halation-1))), nil
+			if r.tune.Strength != 0 {
+				img = native.Texture(img, max(0, r.tune.Diffusion-1), max(0, r.tune.Halation-1))
+			}
+			return ui.NewBitmap(img), nil
 		})
 		ui.Image(result).Fit(fit).Style(s.Width(s.Fill), s.Height(s.Fill))
 	})

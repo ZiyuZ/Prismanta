@@ -83,11 +83,7 @@ func (a *studio) windowPreferences(l lang) {
 		dark := !c.Theme().Dark
 		a.settings.Dark = &dark
 		a.storeSettings()
-		if c.Theme().Dark {
-			c.SetTheme(studioTheme(false))
-		} else {
-			c.SetTheme(studioTheme(true))
-		}
+		c.SetTheme(studioTheme(dark))
 	}).Children(func() {
 		ui.Icon(func() *ui.SVG {
 			if c.Theme().Dark {
@@ -97,5 +93,4 @@ func (a *studio) windowPreferences(l lang) {
 		}).ContentTransition(ui.ContentTransition{Animation: glide})
 	})
 	ui.Box().Style(s.Width(6))
-
 }

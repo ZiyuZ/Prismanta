@@ -8,6 +8,7 @@ import (
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
 	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
+	"github.com/ZiyuZ/Prismanta/studio/release"
 )
 
 type Volume struct {
@@ -41,10 +42,16 @@ type snapshot struct {
 	layout          layout
 }
 
-// The editable shelf also includes local LUTs missing from the card.
+// The camera omits unpinned defaults from its saved layout. Count the
+// catalog instead, before merging the local-only LUTs into the editor.
 func (p *Plan) CameraLUTCount() int {
-	l := p.before.layout
-	return len(l.rows) - l.films
+	count := 0
+	for i := indexHeader; i < len(p.before.index); i += indexRowSize {
+		if p.before.index[i+4] == 0 {
+			count++
+		}
+	}
+	return count
 }
 
 func read(dir *os.Root, name string, max int) ([]byte, error) {
@@ -69,7 +76,7 @@ func open(v Volume) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	fw, err := read(dir, "FW.BIN", 0x70000)
+	fw, err := read(dir, "FW.BIN", release.MaxImageSize)
 	if err != nil || !bytes.HasPrefix(fw, []byte("G100")) || !bytes.Contains(fw, []byte("\x00PRISM:LIB3\x00")) {
 		dir.Close()
 		return nil, ErrInstall
@@ -78,13 +85,13 @@ func open(v Volume) (*os.Root, error) {
 }
 
 func current(dir *os.Root) (snapshot, error) {
-	index, err := read(dir, "INDEX.PMI", 12+28*limit)
+	index, err := read(dir, "INDEX.PMI", maxIndexSize)
 	if err != nil {
 		return snapshot{}, err
 	}
 	var slots [2][]byte
 	for i, name := range []string{"USER0.DAT", "USER1.DAT"} {
-		slots[i], err = read(dir, name, 24+12*limit)
+		slots[i], err = read(dir, name, maxLayoutSize)
 		if err != nil && !errors.Is(err, os.ErrNotExist) && !errors.Is(err, ErrInvalid) {
 			return snapshot{}, err
 		}
@@ -194,17 +201,15 @@ func verifyFile(dir *os.Root, name string, data []byte) error {
 // and layout publication, including when a selected film was removed.
 func transitionIndex(before []byte, next catalog) ([]byte, error) {
 	idx := bytes.Clone(next.index)
-	for offset := 12; offset < len(before); offset += 28 {
+	for offset := indexHeader; offset < len(before); offset += indexRowSize {
 		if next.resources[le.Uint32(before[offset:])] == nil {
-			idx = append(idx, before[offset:offset+28]...)
+			idx = append(idx, before[offset:offset+indexRowSize]...)
 		}
 	}
-	n := (len(idx) - 12) / 28
-	if n > limit {
+	if len(idx) > maxIndexSize {
 		return nil, ErrInvalid
 	}
-	le.PutUint32(idx[4:], uint32(n))
-	le.PutUint32(idx[8:], checksum(idx[12:]))
+	finishIndex(idx)
 	return idx, nil
 }
 

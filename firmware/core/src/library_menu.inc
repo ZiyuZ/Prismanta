@@ -4,7 +4,8 @@ static bool pm_picker(const prismanta_app_t *a) {
 }
 
 static uint8_t pm_group_count(const prismanta_app_t *a) {
-    return pm_lib(a) && pm_lib(a)->heading_count ? pm_lib(a)->heading_count : 1u;
+    const prismanta_library_t *l = pm_lib(a);
+    return l && l->heading_count ? l->heading_count : 1u;
 }
 static int pm_group_columns(const prismanta_app_t *a) {
     return pm_clamp_i32(pm_group_count(a), 1, 5);
@@ -49,19 +50,23 @@ static bool pm_listed(const uint8_t *s) {
     return ((s[9] & PM_UNLISTED) != 0u) == ((s[9] & PM_TOGGLE) != 0u);
 }
 
+/* The heading strip and the shelf must agree on group membership. */
+static unsigned pm_row_groups(prismanta_library_t *l, uint16_t pos) {
+    const uint8_t *row = lib_row(l, pos);
+    const uint8_t type = lib_item(l, pm_read_le16(row + 10))[5];
+    if (pos <= l->films)
+        return 1u | (type < PM_MENU_GROUPS ? 1u << type : 0u);
+    if (type == 255u) return 0u;
+    return (pm_listed(row) ? 3u : 2u) | (1u << pm_group_for_lut(type));
+}
+
 static void pm_headings(prismanta_app_t *a) {
     prismanta_library_t *l = pm_lib(a);
     const bool films = a->tab_index == PRISMANTA_TAB_FILMS;
     const uint16_t end = films ? l->films : a->lut_count;
     unsigned mask = films ? 1u : 2u;
-    for (uint16_t i = films ? 1u : (uint16_t)(l->films + 1u); i <= end; ++i) {
-        const uint8_t *row = lib_row(l, i);
-        const uint8_t type = lib_item(l, pm_read_le16(row + 10))[5];
-        if (type == 255u) continue;
-        if (!films && pm_listed(row)) mask |= 1u;
-        const unsigned id = films ? type : pm_group_for_lut(type);
-        if (id < PM_MENU_GROUPS) mask |= 1u << id;
-    }
+    for (uint16_t i = films ? 1u : (uint16_t)(l->films + 1u); i <= end; ++i)
+        mask |= pm_row_groups(l, i);
     l->heading_count = 0;
     for (uint8_t i = 0; i < PM_MENU_GROUPS; ++i)
         if (mask & (1u << i)) l->headings[l->heading_count++] = i;
@@ -70,54 +75,50 @@ static void pm_filter(prismanta_app_t *a, uint8_t group) {
     prismanta_library_t *l = pm_lib(a);
     if (!l) return;
     const bool films = a->tab_index == PRISMANTA_TAB_FILMS;
-    l->filter = group;
+    /* Quick disappears when its last LUT is unpinned. Fall back to All. */
+    if (group < l->headings[0]) group = l->headings[0];
+    l->groups[a->tab_index] = l->filter = group;
     l->visible = l->cursor = 0;
     const uint16_t end = films ? l->films : a->lut_count;
     for (uint16_t i = films ? 1u : (uint16_t)(l->films + 1u); i <= end; ++i) {
-        const uint8_t *s = lib_row(l, i);
-        const uint8_t *item = lib_item(l, pm_read_le16(s + 10));
-        if (films) {
-            if (group && item[5] != group) continue;
-        } else {
-            if (item[5] == 255u || (!group && !pm_listed(s)) ||
-                (group > 1u && pm_group_for_lut(item[5]) != group)) continue;
-        }
+        if (!(pm_row_groups(l, i) & (1u << group))) continue;
         l->view[l->visible++] = i;
         if (a->lut_index == i) l->cursor = l->visible;
     }
     l->prefetch = 0u;
 }
 
-static void pm_choose(prismanta_app_t *a, uint16_t row) {
-    if (row > pm_visible(a)) return;
-    if (pm_select_option(a, pm_position(a, row)) && pm_lib(a)) {
-        prismanta_library_t *l = pm_lib(a);
+static bool pm_choose(prismanta_app_t *a, uint16_t row) {
+    if (row > pm_visible(a) || !pm_select_option(a, pm_position(a, row))) return false;
+    prismanta_library_t *l = pm_lib(a);
+    if (l) {
         l->cursor = row;
         if (row) l->remembered[a->tab_index][l->filter] = l->view[row - 1u];
-        if (pm_lib(a)->error == 1u) pm_lib(a)->error = 0u;
+        if (l->error == 1u) l->error = 0u;
     }
+    return true;
 }
 
 static void pm_change_group(prismanta_app_t *a, int dir, int requested) {
     prismanta_library_t *l = pm_lib(a);
     if (!l) return;
-    pm_headings(a);
     const int n = pm_group_count(a);
     const int index = dir ? (pm_heading_index(l) + dir + n) % n : requested;
     if (index < 0 || index >= n) return;
     if (l->cursor) l->remembered[a->tab_index][l->filter] = l->view[l->cursor - 1u];
     const uint8_t old = l->filter;
     const uint8_t group = l->headings[index];
+    /* Resolve the displayed heading before a pin change can shift its column. */
+    if (a->tab_index == PRISMANTA_TAB_LUTS) pm_headings(a);
     pm_filter(a, group);
-    const uint16_t remembered = l->remembered[a->tab_index][group];
+    const uint16_t remembered = l->remembered[a->tab_index][l->filter];
     uint16_t target = l->cursor ? l->cursor : 1u;
-    for (uint16_t i = 0; i < l->visible; ++i)
-        if (l->view[i] == remembered) target = (uint16_t)(i + 1u);
-    if (l->visible && target != l->cursor) {
-        pm_choose(a, target);
-        if (l->error == 1u) pm_filter(a, old);
+    for (uint16_t i = 0; remembered && i < l->visible; ++i) {
+        if (l->view[i] != remembered) continue;
+        target = (uint16_t)(i + 1u);
+        break;
     }
-    l->groups[a->tab_index] = l->filter;
+    if (l->visible && target != l->cursor && !pm_choose(a, target)) pm_filter(a, old);
 }
 
 static void pm_draw_groups(const prismanta_app_t *a, pm_layer_t *fb) {

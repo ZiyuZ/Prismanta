@@ -19,15 +19,11 @@ if ($Release -and ($env:GITHUB_REF -cne "refs/tags/$tag" -or $env:GITHUB_REPOSIT
 $inputDir = Join-Path $target "package-input/$mode/$tag"
 $out = Join-Path $target "packages/$mode/$tag"
 New-Item -ItemType Directory -Force -Path $inputDir,$out | Out-Null
-function Get-PrismantaBuildDirectory([string]$Name) {
-    $preset = (Get-Content CMakePresets.json -Raw | ConvertFrom-Json).configurePresets | Where-Object name -eq $Name
-    return $preset.binaryDir.Replace('${sourceDir}', (Get-Location).Path)
-}
 if ($Product -eq 'firmware' -or !$Release) {
     cmake --preset g100d-arm-gcc
     cmake --build --preset g100d-arm-gcc
     $bin = Join-Path $inputDir 'G100DLDR.BIN'
-    Copy-Item -LiteralPath (Join-Path (Get-PrismantaBuildDirectory g100d-arm-gcc) 'G100DLDR.BIN') -Destination $bin
+    Copy-Item -LiteralPath (Join-Path (./studio/target.ps1 -Preset g100d-arm-gcc) 'G100DLDR.BIN') -Destination $bin
 }
 if ($Product -eq 'studio') {
     cmake --preset sim-zig-cc
@@ -36,7 +32,7 @@ if ($Product -eq 'studio') {
     foreach ($file in 'prismanta-studio.exe','prismanta-sim.exe') {
         Copy-Item -LiteralPath (Join-Path $target "mygo/$file") -Destination (Join-Path $inputDir $file)
     }
-    Copy-Item -LiteralPath (Join-Path (Get-PrismantaBuildDirectory sim-zig-cc) 'prismanta_sim.dll') -Destination $inputDir
+    Copy-Item -LiteralPath (Join-Path (./studio/target.ps1 -Preset sim-zig-cc) 'prismanta_sim.dll') -Destination $inputDir
 }
 Copy-Item -LiteralPath 'third_party/nova/LICENSE' -Destination (Join-Path $inputDir 'NOVA-LICENSE.txt')
 Copy-Item -LiteralPath 'third_party/nova/OFL-Barlow.txt' -Destination (Join-Path $inputDir 'Barlow-OFL.txt')
