@@ -62,10 +62,6 @@ func (a *studio) view() {
 	})
 }
 
-func (l lang) samples() []string {
-	return []string{l.t("建筑", "Street"), l.t("人像", "Portrait"), l.t("风光", "Landscape")}
-}
-
 type request struct {
 	src    *image.RGBA
 	record *film.Record

@@ -72,7 +72,7 @@ Connect the camera via USB and select **PC (Storage)**. In Studio, you can reord
 
 ### Find and organize LUTs
 
-In **LUTs → Discover**, preview LUTs offline using Studio’s photos or your own. Open a LUT and select **Creator sample** to download that pair of photos from LUMIX Lab. Studio caches the pair locally for later use.
+In **LUTs → Discover**, Studio matches each LUT to a scene by default. To compare LUTs on the same photo, choose a sample under **By scene** or select **Open photo** to use your own. Your selection also applies to the home screen and film simulations. Open a LUT and select **Creator sample** to download that pair of photos from LUMIX Lab. Studio caches the pair locally for later use.
 
 By default, Studio shows LUTs that can switch Photo Style automatically on the G100D. Clear **G100D compatible** to see the full collection. The refresh button updates download counts online.
 
@@ -81,7 +81,7 @@ Click **+** to add a look to **My LUTs**, or import `.cube` files and ZIP archiv
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/discover-en-dark.webp" />
-    <img src="docs/assets/discover-en-light.webp" alt="Discover shows G100D-compatible LUTs applied to the same landscape photo" width="900" />
+    <img src="docs/assets/discover-en-light.webp" alt="Discover previews different LUTs on coastal scenes, sunsets and portraits" width="900" />
   </picture>
 </p>
 
@@ -102,6 +102,6 @@ To clear only the temporary activation, skip the previous step. After safe eject
 
 Thanks to the [LUMIX Lab](https://www.panasonic.com/global/consumer/lumix/lumix-lab.html) creators. Studio credits each creator alongside their LUT and sample photos.
 
-Prismanta's own code is licensed under the [MIT License](LICENSE). Film data draws on t3mujinpack and NOVA. Thanks to ColorReps for the [GR Positive](https://colorreps.com/lut/ricoh-gr-positive-film) and [GR Negative](https://colorreps.com/lut/ricoh-gr-negative-film) LUTs, adapted to the G100D color grid. GR Hi-Contrast B&W uses a separate monochrome curve developed for Prismanta. NOVA components are subject to the [MIT license with the Commons Clause](third_party/nova/LICENSE). Fonts include Noto Sans SC and Barlow Condensed. Preview photos come from Unsplash.
+Prismanta's own code is licensed under the [MIT License](LICENSE). Film data draws on t3mujinpack and NOVA. Thanks to ColorReps for the [GR Positive](https://colorreps.com/lut/ricoh-gr-positive-film) and [GR Negative](https://colorreps.com/lut/ricoh-gr-negative-film) LUTs, adapted to the G100D color grid. GR Hi-Contrast B&W uses a separate monochrome curve developed for Prismanta. NOVA components are subject to the [MIT license with the Commons Clause](third_party/nova/LICENSE). Fonts include Noto Sans SC and Barlow Condensed. Preview photos come from Unsplash and [Wikimedia Commons](https://github.com/ZiyuZ/Prismanta/blob/main/studio/assets/samples/CREDITS.md).
 
 Special thanks to [frxncyyy/nova](https://github.com/frxncyyy/nova) for the original NOVA firmware and to [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) for bringing NOVA to the LUMIX G100D.

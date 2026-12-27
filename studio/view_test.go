@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
+	"github.com/ZiyuZ/Prismanta/studio/film"
 	"github.com/ZiyuZ/Prismanta/studio/simulator"
 	"github.com/egoist/mygo/ui"
 )
@@ -275,14 +276,16 @@ func TestStudio(t *testing.T) {
 		t.Fatal("excluded film in selection")
 	}
 	click("全部")
-	a.local.Set(a.photos[2])
-	a.sample.Set(-1)
+	a.local.Set(a.samplePhoto(film.SceneLandscape))
+	a.sample.Set(localSample)
 	tt.Frame()
-	if a.sample.Peek() != -1 {
+	if a.sample.Peek() != localSample {
 		t.Fatal("local photo selection lost")
 	}
+	click("选择照片")
+	snap("photo-picker")
 	click("建筑")
-	if a.sample.Peek() != 0 {
+	if a.sample.Peek() != film.SceneCity {
 		t.Fatal("cannot return from local photo to sample")
 	}
 	click("左右对比")
@@ -303,6 +306,7 @@ func TestStudio(t *testing.T) {
 	snap("english")
 	if os.Getenv("PRISMANTA_SNAP_DIR") != "" {
 		click("LUTs")
+		a.sample.Set(autoSample)
 		click("Discover")
 		snap("discover-en")
 		click("My LUTs")

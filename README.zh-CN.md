@@ -72,7 +72,7 @@
 
 ### 浏览和整理 LUT
 
-在「LUT 库」的「发现」中，可以用 Studio 自带的照片或自己的照片离线预览 LUT。打开详情并选择「作者样片」后，Studio 才会从 LUMIX Lab 下载该组样片并缓存到本机。
+「LUT 库」的「发现」页默认按场景配图。点击「按场景」，选择一张示例照片，或通过「打开照片」载入自己的照片，即可在同一张照片上对比不同 LUT。主页、胶片模拟和 LUT 库共用所选照片。打开详情并选择「作者样片」后，Studio 才会从 LUMIX Lab 下载该组样片并缓存到本机。
 
 默认仅显示能在 G100D 上自动切换照片格调的 LUT。取消勾选可查看全部。点击刷新图标可联网更新累计下载量。
 
@@ -81,7 +81,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/discover-zh-dark.webp" />
-    <img src="docs/assets/discover-zh-light.webp" alt="「发现」页在同一张风光照片上展示适配 G100D 的不同 LUT 效果" width="900" />
+    <img src="docs/assets/discover-zh-light.webp" alt="「发现」页用海岸、日落、人像等场景预览不同 LUT" width="900" />
   </picture>
 </p>
 
@@ -102,6 +102,6 @@ Studio 默认在启动时检查固件和应用更新，也可在「偏好」中�
 
 感谢 [LUMIX Lab](https://www.panasonic.com/global/consumer/lumix/lumix-lab.html) 社区的创作者。LUT 和样片的作者见 Studio 中的作品详情。
 
-Prismanta 自有代码采用 [MIT 许可](LICENSE)。部分胶片数据来自 t3mujinpack 和 NOVA。感谢 ColorReps 提供 [GR 正片](https://colorreps.com/lut/ricoh-gr-positive-film)和 [GR 负片](https://colorreps.com/lut/ricoh-gr-negative-film)的 LUT，Prismanta 已将其转换为 G100D 使用的色表。GR 高反差黑白采用 Prismanta 独立设计的黑白曲线。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考样片来自 Unsplash。
+Prismanta 自有代码采用 [MIT 许可](LICENSE)。部分胶片数据来自 t3mujinpack 和 NOVA。感谢 ColorReps 提供 [GR 正片](https://colorreps.com/lut/ricoh-gr-positive-film)和 [GR 负片](https://colorreps.com/lut/ricoh-gr-negative-film)的 LUT，Prismanta 已将其转换为 G100D 使用的色表。GR 高反差黑白采用 Prismanta 独立设计的黑白曲线。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考照片来自 Unsplash 和 [Wikimedia Commons](https://github.com/ZiyuZ/Prismanta/blob/main/studio/assets/samples/CREDITS.md)。
 
 特别感谢 [frxncyyy/nova](https://github.com/frxncyyy/nova) 和 [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) 两个项目的贡献者，前者开发了 NOVA 固件，后者将它移植到了 LUMIX G100D。

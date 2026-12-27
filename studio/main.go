@@ -107,7 +107,7 @@ type studio struct {
 	selected         *ui.Signal[string]
 	english, compare *ui.Signal[bool]
 	wipe             *ui.Signal[float64]
-	photos           []*photo
+	photos           [len(samplePhotos)]*photo
 	local            *ui.Signal[*photo]
 	camera           *ui.Bitmap
 	logo             *ui.Bitmap
@@ -164,8 +164,8 @@ func openStudio(path string, english bool) (*studio, error) {
 	a := &studio{checking: ui.NewSignal(false), flow: ui.NewSignal(desktop), firmware: ui.NewSignal(""), paneWidth: ui.NewSignal(paneWidth), paneHidden: ui.NewSignal(false), dialog: ui.NewSignal[*dialog](nil), reload: ui.NewSignal(0), path: path, slots: slots, order: ui.NewSignalFunc(names, slices.Equal), saved: ui.NewSignalFunc(shelf, func(a, b film.Shelf) bool {
 		return a.Pending == b.Pending && a.CameraStamp == b.CameraStamp && a.Equal(b)
 	}), prefs: makePrefs(shelf.Preferences),
-		selected: ui.NewSignal(names[0]), page: ui.NewSignal(0), sample: ui.NewSignal(0), english: ui.NewSignal(english),
-		compare: ui.NewSignal(false), wipe: ui.NewSignal(50.0), photos: samples(), local: ui.NewSignal[*photo](nil), camera: camera,
+		selected: ui.NewSignal(names[0]), page: ui.NewSignal(0), sample: ui.NewSignal(autoSample), english: ui.NewSignal(english),
+		compare: ui.NewSignal(false), wipe: ui.NewSignal(50.0), local: ui.NewSignal[*photo](nil), camera: camera,
 		logo: logo, maximized: ui.NewSignal(false), community: community, lutTab: ui.NewSignal(0), refreshing: ui.NewSignal(false),
 		luts: map[int]*lutSlot{}, lutOrder: ui.NewSignalFunc([]int{}, slices.Equal), lutIndex: ui.NewSignal(0), importing: ui.NewSignal(false)}
 	a.downloads = ui.NewSignalFunc[map[string]int](nil, maps.Equal)

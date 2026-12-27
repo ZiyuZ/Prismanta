@@ -84,7 +84,7 @@ func (a *studio) includedLUTs() int {
 
 func (a *studio) lutThumbnail(i int) {
 	v := a.luts[i]
-	preview(func() request { return request{a.photos[1].thumb, &v.record, v.entry().Tune()} }, ui.Cover)
+	preview(func() request { return request{a.lutPhoto(v.source).thumb, &v.record, v.entry().Tune()} }, ui.Cover)
 }
 
 var trashIcon = glyph("M2 4H14 M6 4V2H10V4 M4 4L4.6 14H11.4L12 4 M6.8 7V11 M9.2 7V11")
