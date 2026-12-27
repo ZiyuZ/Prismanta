@@ -2,9 +2,10 @@
 
 <div align="center">
 
-<img src="docs/assets/Prismanta-symbol.svg" width="72" alt="" />
-
-# Prismanta
+<h1 align="center">
+  <img src="docs/assets/Prismanta-symbol.svg" width="96" alt="" /><br />
+  Prismanta
+</h1>
 
 适用于 Panasonic LUMIX G100D 的第三方固件，支持胶片模拟和自定义 LUT。
 

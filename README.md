@@ -2,9 +2,10 @@
 
 <div align="center">
 
-<img src="docs/assets/Prismanta-symbol.svg" width="72" alt="" />
-
-# Prismanta
+<h1 align="center">
+  <img src="docs/assets/Prismanta-symbol.svg" width="96" alt="" /><br />
+  Prismanta
+</h1>
 
 Third-party firmware for the Panasonic LUMIX G100D with film simulations and custom LUT support.
 
