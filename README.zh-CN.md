@@ -2,6 +2,8 @@
 
 <div align="center">
 
+<img src="docs/assets/Prismanta-symbol.svg" width="72" alt="" />
+
 # Prismanta
 
 适用于 Panasonic LUMIX G100D 的第三方固件，支持胶片模拟和自定义 LUT。
@@ -19,7 +21,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/assets/g100d-zh.gif" alt="G100D 模拟器依次切换彩色和黑白胶片，再预览 Teal &amp; Orange 和 Bleach bypass 两款 LUT" width="720" /><br />
+  <img src="docs/assets/g100d-zh.gif" alt="G100D 模拟器切换彩色和黑白胶片，再根据 Ontario 和 Everything Golden 两款 LUT 自动切换照片格调" width="720" /><br />
   <em>在模拟器中切换胶片和快捷 LUT。实机显示和成像效果可能有所不同。</em>
 </p>
 
@@ -41,6 +43,11 @@
 4. 选择「已确认，开始激活」。关闭相机，保留电池，按住 **Fn4 + WB + DISP** 开机，随后松开按键。工程模式下仍可能显示拍摄画面。Studio 将自动检测并激活。若出现「安装驱动」，请阅读[驱动说明](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.zh-CN.md)并按 Windows 提示授权。
 5. 激活完成后，拔下 USB 线，**关机后再开机**。屏幕显示「Prismanta 已加载」后，短按 **Fn4** 打开菜单。
 
+<p align="center">
+  <img src="docs/assets/g100d-buttons.png" alt="G100D 背面，Fn4 位于左上方，WB 和 DISP 位于右下方" width="404" /><br />
+  <em>按住 Fn4 + WB + DISP 开机，进入工程模式。</em>
+</p>
+
 若激活中断，请按向导提示重新进入工程模式。Studio 会读取相机中的实际进度，再继续写入。
 
 ## 机身操作
@@ -55,6 +62,15 @@
 
 用 USB 连接相机并选择 **PC (Storage)**。在 Studio 中可以调整胶片顺序、整理快捷 LUT 和设置机身快捷键。修改完成后，点击标题栏的同步图标，选择「写入相机」。
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-zh-dark.png" />
+    <img src="docs/assets/studio-zh-light.png" alt="Studio 主页，显示原图与胶片效果的对比滑块、胶片模拟和快捷 LUT" width="900" />
+  </picture>
+</p>
+
+### 浏览和整理 LUT
+
 在「LUT 库」的「发现」中，可以用 Studio 自带的照片或自己的照片离线预览 LUT。打开详情并选择「作者样片」后，Studio 才会从 LUMIX Lab 下载该组样片并缓存到本机。
 
 默认仅显示能在 G100D 上自动切换照片格调的 LUT。取消勾选可查看全部。点击刷新图标可联网更新累计下载量。
@@ -63,8 +79,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-zh-dark.png" />
-    <img src="docs/assets/studio-zh-light.png" alt="Prismanta Studio 主页，显示原图与胶片效果的对比滑块、快捷 LUT 和固件版本" width="900" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/discover-zh-dark.webp" />
+    <img src="docs/assets/discover-zh-light.webp" alt="「发现」页在同一张风光照片上展示适配 G100D 的不同 LUT 效果" width="900" />
   </picture>
 </p>
 

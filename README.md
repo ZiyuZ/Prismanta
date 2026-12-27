@@ -2,6 +2,8 @@
 
 <div align="center">
 
+<img src="docs/assets/Prismanta-symbol.svg" width="72" alt="" />
+
 # Prismanta
 
 Third-party firmware for the Panasonic LUMIX G100D with film simulations and custom LUT support.
@@ -19,7 +21,7 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
 </div>
 
 <p align="center">
-  <img src="docs/assets/g100d-en.gif" alt="G100D simulator switching between color and black-and-white film simulations, then previewing Teal &amp; Orange and Bleach bypass" width="720" /><br />
+  <img src="docs/assets/g100d-en.gif" alt="The G100D simulator cycles through color and monochrome films, then switches Photo Style for the Ontario and Everything Golden LUTs" width="720" /><br />
   <em>Film simulations and Quick LUTs in the simulator. The camera display and final image may differ.</em>
 </p>
 
@@ -41,6 +43,11 @@ You'll need a Windows x64 PC and a USB data cable. For a first installation, sta
 4. Select **Confirm and activate**. Switch the camera off and leave the battery in place. Hold **Fn4 + WB + DISP** while switching it on, then release the buttons. The normal shooting screen may still appear. Studio detects service mode and starts activation automatically. If **Install driver** appears, review the [driver instructions](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.md) and approve the Windows prompt.
 5. When the wizard reports that installation is complete, unplug USB and switch the camera off and back on normally. Look for **Prismanta loaded**, then briefly press **Fn4** to open the menu.
 
+<p align="center">
+  <img src="docs/assets/g100d-buttons.png" alt="G100D rear view with Fn4 at the upper left and WB and DISP at the lower right" width="404" /><br />
+  <em>Hold Fn4 + WB + DISP while switching on the camera to enter service mode.</em>
+</p>
+
 If activation is interrupted, follow the wizard to re-enter service mode. Studio checks the camera’s progress before resuming.
 
 ## Camera controls
@@ -55,6 +62,15 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 
 Connect the camera via USB and select **PC (Storage)**. In Studio, you can reorder films, organize Quick LUTs and set the camera shortcut. Click the sync icon in the title bar, then select **Write to camera**.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-en-dark.png" />
+    <img src="docs/assets/studio-en-light.png" alt="Studio home screen with a before-and-after slider, film simulations and Quick LUTs" width="900" />
+  </picture>
+</p>
+
+### Find and organize LUTs
+
 In **LUTs → Discover**, preview LUTs offline using Studio’s photos or your own. Open a LUT and select **Creator sample** to download that pair of photos from LUMIX Lab. Studio caches the pair locally for later use.
 
 By default, Studio shows LUTs that can switch Photo Style automatically on the G100D. Clear **G100D compatible** to see the full collection. The refresh button updates download counts online.
@@ -63,8 +79,8 @@ Click **+** to add a look to **My LUTs**, or import `.cube` files and ZIP archiv
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-en-dark.png" />
-    <img src="docs/assets/studio-en-light.png" alt="Prismanta Studio home screen with a before-and-after slider, Quick LUTs and the firmware version" width="900" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/discover-en-dark.webp" />
+    <img src="docs/assets/discover-en-light.webp" alt="Discover shows G100D-compatible LUTs applied to the same landscape photo" width="900" />
   </picture>
 </p>
 
