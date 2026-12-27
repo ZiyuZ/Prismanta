@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -20,8 +21,9 @@ const Width = 960
 const Height = 640
 
 type Engine struct {
-	dll  *windows.DLL
-	proc map[string]*windows.Proc
+	dll       *windows.DLL
+	proc      map[string]*windows.Proc
+	lastFrame time.Time
 }
 
 var files map[string][]byte
@@ -55,8 +57,8 @@ func LoadDLL(path string) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{dll: dll, proc: map[string]*windows.Proc{}}
-	for _, key := range []string{"init_pack", "lut_active", "card", "open", "key", "is_open", "touch", "idle", "set_bg_rgb", "set_lang", "lcd", "ready", "render"} {
+	e := &Engine{dll: dll, proc: map[string]*windows.Proc{}, lastFrame: time.Now()}
+	for _, key := range []string{"init_pack", "lut_active", "card", "open", "key", "is_open", "touch", "idle", "set_bg_rgb", "set_lang", "lcd", "ready", "render", "notice_ms"} {
 		p, err := dll.FindProc("prismanta_sim_" + key)
 		if err != nil {
 			dll.Release()
@@ -118,7 +120,15 @@ func (e *Engine) Touch(x, y, phase int) {
 	}
 }
 func (e *Engine) Language(lang int) { e.call("set_lang", uintptr(lang)) }
+func (e *Engine) NoticeDuration() time.Duration {
+	return time.Duration(e.call("notice_ms", 0)) * time.Millisecond
+}
 func (e *Engine) Frame(budget, elapsed int, notice bool) (*image.RGBA, bool) {
+	if elapsed == 0 {
+		now := time.Now()
+		e.call("notice_ms", uintptr(now.Sub(e.lastFrame).Milliseconds()))
+		e.lastFrame = now
+	}
 	dst := image.NewRGBA(image.Rect(0, 0, Width, Height))
 	b := dst.Pix
 	more := false

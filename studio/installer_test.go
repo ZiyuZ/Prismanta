@@ -173,7 +173,7 @@ func testInstall(t *testing.T, interrupt bool) {
 	}
 	click("安装向导")
 	wait(review)
-	click("写入固件")
+	click("重新写入固件")
 	wait(complete)
 	if a.setup.activated || device.phase.Load() != 7 {
 		t.Fatal("file update should skip activation")

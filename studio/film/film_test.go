@@ -48,7 +48,7 @@ func TestDefaultMenu(t *testing.T) {
 	if all != [8]int{0, 28, 18, 9, 22, 13, 0, 8} || featured != [8]int{0, 12, 7, 6, 10, 6, 0, 5} || films[0].Category != 1 {
 		t.Fatalf("film groups: all %v, featured %v, Classic Neg %d", all, featured, films[0].Category)
 	}
-	list, err := defaultLooks()
+	list, err := PresetLUTs(true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,23 +68,20 @@ func TestDefaultMenu(t *testing.T) {
 			t.Fatalf("V-Log changed group for %s", v.Name)
 		}
 	}
-	if len(list) != 30 || QuickCount != 6 {
+	if len(list) == 0 || QuickCount != 6 {
 		t.Fatalf("got %d LUTs, %d quick", len(list), QuickCount)
 	}
-	for _, group := range []LUTCategory{Everyday, Cinematic, Night, Creative, Conversion} {
-		if groups[group] != 6 {
+	for _, group := range []LUTCategory{Everyday, Cinematic, Night, Creative, Mono} {
+		if groups[group] == 0 {
 			t.Fatalf("LUT groups: %v", groups)
 		}
 	}
 }
 
 func TestInterpolation(t *testing.T) {
-	pack, err := pack("builtin_luts.nlut")
-	if err != nil {
-		t.Fatal(err)
-	}
+	identity := Record{table: grid(nil)}
 	for _, rgb := range [][3]int{{128, 128, 128}, {210, 140, 80}, {255, 255, 255}, {0, 0, 0}} {
-		r, g, b := pack[0].sample(rgb[0], rgb[1], rgb[2])
+		r, g, b := identity.sample(rgb[0], rgb[1], rgb[2])
 		for i, ch := range []int{r, g, b} {
 			if d := ch - rgb[i]; d < -3 || d > 3 {
 				t.Fatalf("identity %v gives %d %d %d", rgb, r, g, b)

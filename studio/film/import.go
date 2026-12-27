@@ -19,24 +19,15 @@ var (
 	ErrTooLarge = errors.New("LUT import exceeds limit")
 )
 
-// Source packs include alternate film scans and calibration charts.
+// A camera export may include the same film scans as the built-in library.
 var embeddedTables = sync.OnceValues(func() (map[string]bool, error) {
 	tables := map[string]bool{}
-	for _, load := range []func() ([]Record, error){lutPack, filmPack} {
-		records, err := load()
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range records {
-			tables[string(r.table)] = true
-		}
-	}
-	builtins, err := defaultLooks()
+	records, err := filmPack()
 	if err != nil {
 		return nil, err
 	}
-	for _, v := range builtins {
-		tables[v.key()] = true
+	for _, r := range records {
+		tables[string(r.table)] = true
 	}
 	return tables, nil
 })
@@ -131,7 +122,7 @@ func readPath(path string, budget *int64, limit int) ([]LUT, error) {
 		}
 		var items []LUT
 		for _, v := range records {
-			if !embedded[string(v.table)] {
+			if v.base != 0 || !embedded[string(v.table)] {
 				items = append(items, v.asLUT())
 			}
 		}

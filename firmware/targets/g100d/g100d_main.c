@@ -1090,7 +1090,17 @@ static void ui_task(uint32_t argument) {
             restore_hook_if_ours(&g_font_hook);
         }
         if (changed) last_input = now;
+        /* The target draws OSD bands only, without the simulator's scene pass. */
+        if (prismanta_app_advance_time(&g_app, now - g_app.elapsed_ms) && g_app.menu_open) {
+            previous.count = 0u;
+            changed = true;
+        }
         stage_active_lut_if_changed();
+        /* Base-tag auto-switch: never mid-recording, so a take keeps one
+         * look; pending switches/restores apply once recording stops. */
+        if (!movie_recording()) {
+            prismanta_app_update_photo_style(&g_app);
+        }
         /* Grain can change without altering a single color-table node. */
         atomic_store(&g_jpeg_level, g100d_still_level(&g_app));
         /* Only the running UI task can announce a successful load. Wait for

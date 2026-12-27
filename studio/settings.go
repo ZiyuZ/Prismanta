@@ -14,6 +14,7 @@ type settings struct {
 	ShowWelcome      bool
 	Dark             *bool
 	ManualUpdates    bool
+	Downloads        map[string]int `json:",omitempty"`
 }
 
 func loadSettings(path string, en bool) settings {
@@ -78,25 +79,21 @@ func (a *studio) enterStudio() {
 }
 func (a *studio) resetShelf() {
 	t := lang(a.english.Peek()).t
-	a.ask(t("恢复默认资源与偏好？", "Restore library and preferences?"), t("恢复精选组合和初始顺序。自定义 LUT 将保留，机身设置在同步后生效。", "Restore the featured selection and original order. Imported LUTs are kept. Sync to apply to your camera."), a.cancel(), action{t("恢复默认", "Restore defaults"), func() {
+	a.ask(t("恢复默认资源与偏好？", "Restore library and preferences?"), t("恢复精选资源、初始顺序和机身偏好。保留自定义 LUT 和机身的颗粒、黑柔、光晕设置。同步后生效。", "Restore the featured library, original order and camera preferences. Imported LUTs and the camera’s grain, diffusion and halation settings are kept. Sync to apply."), a.cancel(), action{t("恢复默认", "Restore defaults"), func() {
 		s, err := film.Defaults(a.english.Peek())
 		if err != nil {
 			a.notice("Prismanta", err.Error())
 			return
 		}
-		for i := range s.Films {
-			e := &s.Films[i]
-			e.Grain = int(a.slots[e.Name].Grain) + 1
-			e.Tune.Diffusion, e.Tune.Halation = 1, 1
-		}
-		for i := range s.LUTs {
-			s.LUTs[i].Diffusion, s.LUTs[i].Halation, s.LUTs[i].Grain = 1, 1, 1
-		}
 		for _, v := range a.lutEntries() {
 			if v.Custom != nil {
-				v.Quick = false
+				v.Excluded, v.Quick = true, false
 				s.LUTs = append(s.LUTs, v)
 			}
+		}
+		if s.Equal(a.entries()) {
+			ui.Current().Toast(t("当前已是默认设置", "Already using defaults"))
+			return
 		}
 		a.useCamera(s)
 		ui.Current().Toast(t("已恢复默认设置", "Defaults restored"))

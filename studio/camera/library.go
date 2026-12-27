@@ -1,7 +1,6 @@
 package camera
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"sync"
@@ -107,6 +106,9 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 		return c, l, ErrInvalid
 	}
 	for _, v := range s.LUTs {
+		if v.Excluded {
+			continue
+		}
 		if !v.Tune().Valid(v.Grain) {
 			return c, l, ErrInvalid
 		}
@@ -194,12 +196,13 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 				return err
 			}
 			for i, x := range local.LUTs {
-				if x.Custom != nil && bytes.Equal(x.Custom.Table, v.Custom.Table) {
+				if x.SameLook(v) {
 					used[i] = true
 				}
 			}
 		}
 		p := photo.tune()
+		v.Excluded = false
 		v.Quick, v.Strength = photo[9]&4 == 0, p.Strength
 		v.Shadows, v.Highlights = p.Shadows, p.Highlights
 		v.Diffusion, v.Halation = p.Diffusion, p.Halation
@@ -257,9 +260,12 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 	}
 	for i, v := range local.LUTs {
 		if !used[i] {
-			v.Quick = false
+			v.Excluded, v.Quick = true, false
 			s.LUTs = append(s.LUTs, v)
 		}
+	}
+	if s.LUTs == nil {
+		s.LUTs = []film.LUT{}
 	}
 	unique, err := film.NewLUTs(nil, s.LUTs)
 	if err != nil || len(unique) != len(s.LUTs) {

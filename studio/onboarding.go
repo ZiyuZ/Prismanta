@@ -53,6 +53,9 @@ func (a *studio) installSteps(l lang, st step) {
 	t := l.t
 	w := a.setup
 	labels := []string{t("连接相机", "Connect"), t("写入固件", "Install"), t("功能键设置", "Fn button setup"), t("工程模式", "Service mode"), t("完成安装", "Finish")}
+	if w.reader {
+		labels[0] = t("选择存储卡", "Select card")
+	}
 	index := map[step]int{review: 1, eject: 1, shortcut: 2, service: 3, driver: 3, complete: 4}[st]
 	heading := t("安装 Prismanta 固件", "Install Prismanta firmware")
 	if w.reactivating {
@@ -66,6 +69,10 @@ func (a *studio) installSteps(l lang, st step) {
 	} else if w.archive != "" {
 		heading = t("移除 Prismanta 固件", "Remove Prismanta firmware")
 		labels = []string{labels[0], t("移除固件", "Remove"), t("移除完成", "Finish")}
+		index = min(index, 2)
+	} else if w.sameVersion() || st == review && release.Newer(w.plan.Installed, w.plan.Version) {
+		heading = t("管理 Prismanta 固件", "Manage Prismanta firmware")
+		labels = []string{labels[0], t("选择操作", "Choose action"), t("完成", "Finish")}
 		index = min(index, 2)
 	} else if w.plan != nil && w.plan.Update && !w.activated && (st == review || st == eject || st == complete) {
 		heading = t("更新 Prismanta 固件", "Update Prismanta firmware")
@@ -113,28 +120,41 @@ func (a *studio) installFooter(l lang, st step) {
 			ui.PrimaryButton(label).Style(s.Height(38), s.Padding(0, 18), s.FontSize(15)).OnClick(run)
 		}
 		file := func() { command(folderIcon, t("选择固件文件", "Choose firmware"), a.pickFirmware) }
-		reactivate := func() { ui.Button(t("重新激活", "Reactivate")).OnClick(a.reactivate) }
+		reactivate := t("重新激活", "Reactivate")
 		switch st {
 		case connect:
 			file()
 			ui.Button(t("通过读卡器更新", "Use card reader")).OnClick(a.chooseReader)
-			reactivate()
+			ui.Button(reactivate).OnClick(a.reactivate)
 		case review:
-			if w.plan.Installed != "" {
+			d := w.plan
+			same, newerOnCard := w.sameVersion(), release.Newer(d.Installed, d.Version)
+			canReactivate := !w.reader && d.Installed != "" && d.Existing
+			if d.Installed != "" {
 				ui.Button(t("移除固件…", "Remove firmware…")).OnClick(a.confirmRemoval)
 			}
-			if !w.reader || release.Newer(w.plan.Installed, w.plan.Version) {
+			if !w.reader || newerOnCard {
 				file()
 			}
-			if !w.reader && w.plan.Installed != "" && w.plan.Existing {
-				reactivate()
-			}
-			if !release.Newer(w.plan.Installed, w.plan.Version) {
-				label := t("写入固件和资源", "Write firmware and library")
-				if w.plan.Existing {
-					label = t("写入固件", "Write firmware")
+			if same || newerOnCard {
+				if same {
+					ui.Button(t("重新写入固件", "Rewrite firmware")).OnClick(a.deploy)
 				}
-				primary(label, a.deploy)
+				if same && d.Pending && d.Update && !w.reader {
+					ui.Button(reactivate).OnClick(a.reactivate)
+					primary(t("安全弹出", "Eject"), a.ejectCamera)
+				} else if canReactivate {
+					primary(reactivate, a.reactivate)
+				}
+				return
+			}
+			if canReactivate {
+				ui.Button(reactivate).OnClick(a.reactivate)
+			}
+			if d.Existing {
+				primary(t("写入固件", "Write firmware"), a.deploy)
+			} else {
+				primary(t("写入固件和资源", "Write firmware and library"), a.deploy)
 			}
 		case eject:
 			ui.Button(t("已手动弹出", "Ejected manually")).OnClick(a.afterEject)

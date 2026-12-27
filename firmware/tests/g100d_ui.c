@@ -3,7 +3,7 @@
 #include "g100d_jpeg.h"
 #include "prismanta_photo.h"
 #include "prismanta_library.h"
-#include <stdio.h>
+#include "film_fixture.h"
 #include <string.h>
 #ifdef NDEBUG
 #undef NDEBUG
@@ -15,8 +15,6 @@
 #define MARKER 0x5a3c467du
 static uint32_t front[G100D_LCD_WORDS], back[G100D_LCD_WORDS];
 static uint8_t band[G100D_BAND_BYTES], full[WIDTH * HEIGHT * 4u];
-static uint8_t pack[PRISMANTA_NLUT_HEADER_LEN + PRISMANTA_NLUT_REC_SIZE * 64u];
-static size_t pack_size;
 static unsigned checks;
 static bool swap_midframe(const uint32_t *a, const uint32_t *b) {
     assert(a == front && b == back);
@@ -390,7 +388,7 @@ static void test_events(prismanta_app_t *app) {
     const uint16_t tap[5] = {70u, 330u, 0u, 0u, 1u};
     const uint16_t up[5] = {70u, 330u, 0u, 0u, 2u};
     prismanta_app_init(app, g100d_target_hal());
-    assert(!prismanta_app_attach_lut_pack(app, pack, pack_size));
+    assert(!prismanta_app_attach_lut_pack(app, pack, sizeof(pack)));
     prismanta_app_close_menu(app);
     assert(!g100d_post_touch(&events, tap));
     assert(!post_scan(&events, G100D_KEY_FN4, 0u));
@@ -645,14 +643,10 @@ static void test_update_marker(void) {
 
 int main(int argc, char **argv) {
     assert(argc == 2);
-    FILE *file = fopen(argv[1], "rb");
-    assert(file);
-    pack_size = fread(pack, 1, sizeof(pack), file);
-    assert(pack_size >= PRISMANTA_NLUT_HEADER_LEN);
-    fclose(file);
+    assert(load_test_films(argv[1]));
     prismanta_app_t app;
     prismanta_app_init(&app,g100d_target_hal());
-    assert(!prismanta_app_attach_lut_pack(&app, pack, pack_size));
+    assert(!prismanta_app_attach_lut_pack(&app, pack, sizeof(pack)));
     test_lcd(&app);
     test_triggers(&app);
     test_keys(&app);

@@ -17,13 +17,14 @@ const maxItems = 4096
 type LUT struct {
 	Shadows, Highlights, Diffusion, Halation int
 	Name                                     string
+	Code                                     string `json:",omitempty"`
+	Excluded                                 bool   `json:",omitempty"`
+	Base                                     string `json:",omitempty"`
 	Quick, VLog                              bool
 	Strength                                 int
 	Grain                                    int
 	Custom                                   *Source `json:",omitempty"`
-	builtin                                  *Record
-	featured                                 bool
-	category                                 LUTCategory
+	builtin                                  *CreatorLook
 }
 
 type Source struct {
@@ -33,72 +34,103 @@ type Source struct {
 
 func (l LUT) Record() Record {
 	if l.Custom != nil {
-		return Record{l.Name, l.Custom.Table, l.Custom.Group}
+		return Record{Name: l.Name, table: l.Custom.Table, group: l.Custom.Group}
 	}
-	return *l.builtin
+	return Record{Name: l.Name, table: l.builtin.Table}
 }
 
 func (l LUT) Tune() Tune {
 	return Tune{Strength: l.Strength, VLog: l.VLog, Shadows: l.Shadows, Highlights: l.Highlights, Diffusion: l.Diffusion, Halation: l.Halation}
 }
 
-func (l LUT) Featured() bool { return l.featured }
-
-func (l LUT) Category() LUTCategory {
-	if l.Custom != nil {
-		return Custom
-	}
-	return l.category
-}
-
 func loadLUTs(saved []LUT) ([]LUT, error) {
-	defaults, err := defaultLooks()
+	if saved == nil {
+		return PresetLUTs(false)
+	}
+	lookup, err := catalogByCode()
 	if err != nil {
 		return nil, err
 	}
-	remaining := map[string]LUT{}
-	for _, v := range defaults {
-		remaining[v.Name] = v
-	}
-	seen := map[string]bool{}
-	for i := range saved {
-		v := &saved[i]
-		if strings.TrimSpace(v.Name) == "" || !v.Tune().Valid(v.Grain) {
-			return nil, errors.New("invalid LUT settings")
-		}
+	out := make([]LUT, 0, len(saved))
+	for _, v := range saved {
 		if v.Custom == nil {
-			initial := remaining[v.Name]
-			v.builtin, v.featured = initial.builtin, initial.featured
-			v.category = initial.category
-			if v.builtin == nil {
-				return nil, fmt.Errorf("invalid built-in LUT %q", v.Name)
+			c := lookup[v.Code]
+			if c == nil {
+				continue
 			}
-			delete(remaining, v.Name)
+			v.builtin, v.Name, v.Base, v.VLog = c, c.Title, c.Style, c.Style == "VLOG"
 		} else if len(v.Custom.Table) != tableBytes || slices.Max(v.Custom.Table) > 63 {
 			return nil, fmt.Errorf("invalid LUT data %q", v.Name)
 		}
-		key := v.key()
-		if seen[key] {
-			return nil, fmt.Errorf("duplicate LUT %q", v.Name)
+		if strings.TrimSpace(v.Name) == "" || !v.Tune().Valid(v.Grain) {
+			return nil, errors.New("invalid LUT settings")
 		}
-		seen[key] = true
+		out = append(out, v)
 	}
-	for _, v := range defaults {
-		if remaining[v.Name].builtin != nil {
-			saved = append(saved, v)
-		}
+	if len(saved) > 0 && len(out) == 0 {
+		return PresetLUTs(false)
 	}
-	if len(saved) > maxItems {
-		return nil, ErrTooLarge
-	}
-	return saved, nil
+	return out, nil
 }
 
-// Compare the fixed 9³ color tables directly, ignoring display names and tuning.
-func (l LUT) key() string { return string(l.Record().table) }
+// Identical nodes with different base styles describe different looks.
+func (l LUT) key() string { return l.Base + string(l.Record().table) }
+
+func (l LUT) SameLook(v LUT) bool {
+	return l.Base == v.Base && slices.Equal(l.Record().table, v.Record().table)
+}
+
+func Included(list []LUT) int {
+	n := 0
+	for _, v := range list {
+		if !v.Excluded {
+			n++
+		}
+	}
+	return n
+}
+
+// Protocol order matches PRISMANTA_STYLE_* in hal.h.
+var styles = [...]struct {
+	tag, name string
+	automatic bool
+}{
+	{"", "", false}, {"STD", "Standard", true}, {"NAT", "Natural", true}, {"VLOG", "V-Log L", false},
+	{"CNEV2", "Cinelike V2", false}, {"VIVD", "Vivid", true}, {"LMONOD", "L.Monochrome D", true},
+	{"PORT", "Portrait", false}, {"LAND", "Landscape", false}, {"LMONO", "L.Monochrome", true},
+	{"CNED2", "Cinelike D2", false}, {"LCLASN", "L.Classic Neo", false}, {"709L", "Like709", false},
+	{"FLAT", "Flat", false}, {"LEICAMONO", "Leica Monochrome", false},
+}
+
+func styleCode(tag string) byte {
+	for i, s := range styles {
+		if tag == s.tag {
+			return byte(i)
+		}
+	}
+	return 255
+}
+func (l LUT) StyleName() string {
+	if i := styleCode(l.Base); int(i) < len(styles) {
+		return styles[i].name
+	}
+	return l.Base
+}
+func (l LUT) Adapted() bool {
+	i := styleCode(l.Base)
+	return int(i) < len(styles) && styles[i].automatic
+}
 
 // Merge against the latest list, including edits made while the chooser was open.
 func NewLUTs(existing, batch []LUT) ([]LUT, error) {
+	added := missingLUTs(existing, batch)
+	if len(existing)+len(added) > maxItems {
+		return nil, ErrTooLarge
+	}
+	return added, nil
+}
+
+func missingLUTs(existing, batch []LUT) []LUT {
 	seen := map[string]bool{}
 	for _, v := range existing {
 		seen[v.key()] = true
@@ -112,10 +144,7 @@ func NewLUTs(existing, batch []LUT) ([]LUT, error) {
 		added = append(added, v)
 		seen[k] = true
 	}
-	if len(existing)+len(added) > maxItems {
-		return nil, ErrTooLarge
-	}
-	return added, nil
+	return added
 }
 
 func custom(name string, table []byte, log bool) LUT {
@@ -124,7 +153,7 @@ func custom(name string, table []byte, log bool) LUT {
 		key := sha256.Sum256(table)
 		name = fmt.Sprintf("LUT %08X", binary.LittleEndian.Uint32(key[:4]))
 	}
-	return LUT{Name: name, Strength: 100, Quick: true, Custom: &Source{Table: table, Group: 11}, VLog: log}
+	return LUT{Name: name, Strength: 100, Custom: &Source{Table: table, Group: 11}, VLog: log}
 }
 
 // Standalone NLUTs have no companion layout. Bake the adjustments and
@@ -132,7 +161,7 @@ func custom(name string, table []byte, log bool) LUT {
 func QuickPack(list []LUT) []byte {
 	var out []byte
 	for _, v := range list {
-		if !v.Quick {
+		if v.Excluded || !v.Quick {
 			continue
 		}
 		if out == nil {
@@ -162,6 +191,9 @@ func (r Record) packRow(number int) []byte {
 		copy(row, fmt.Sprintf("LUT %d", number))
 	}
 	row[20] = r.group
+	if r.base != 0 {
+		row[21], row[22], row[23] = 'P', 'S', r.base
+	}
 	copy(row[24:], r.table)
 	return row
 }
@@ -184,6 +216,10 @@ func (r Record) Swatch() [10]byte {
 
 func (l LUT) CameraRecord() (Record, byte) {
 	r := l.Record()
+	if name := shortTitles[l.Code]; name != "" {
+		r.Name = name
+	}
+	r.base = styleCode(l.Base)
 	if l.VLog {
 		r.group = 0x8b
 	}
@@ -195,11 +231,27 @@ func CameraLUT(data []byte) (LUT, error) {
 	if err != nil || len(list) != 1 {
 		return LUT{}, ErrInvalid
 	}
-	return list[0].asLUT(), nil
+	v := list[0].asLUT()
+	// Recover the full name and creator even on a different Studio PC.
+	items, err := Community()
+	if err != nil {
+		return LUT{}, err
+	}
+	for i := range items {
+		if items[i].Style == v.Base && slices.Equal(items[i].Table, v.Custom.Table) {
+			return items[i].LUT(), nil
+		}
+	}
+	return v, nil
 }
 
 func (r Record) asLUT() LUT {
 	v := custom(r.Name, r.table, r.group == 0x8b)
+	if int(r.base) < len(styles) {
+		v.Base = styles[r.base].tag
+	} else if r.base != 0 {
+		v.Base = "UNKNOWN"
+	}
 	if !v.VLog {
 		v.Custom.Group = r.group
 	}

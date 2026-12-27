@@ -4,7 +4,7 @@ set shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
 default:
     just --list
 
-# Build Studio and the standalone simulator.
+# Build the development Studio executable with simulator support.
 build:
     ./studio/build.ps1 -Mode build
 

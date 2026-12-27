@@ -55,7 +55,11 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 
 Connect the camera via USB and select **PC (Storage)**. In Studio, you can reorder films, organize Quick LUTs and set the camera shortcut. Click the sync icon in the title bar, then select **Write to camera**.
 
-In the LUT library, select **Import** to open `.cube` files or ZIP archives containing them, including archives [shared from LUMIX Lab](https://av.jpn.support.panasonic.com/support/global/cs/soft/lumix_lab/en/cts/d0.html). Imported LUTs appear under **Custom**.
+In **LUTs → Discover**, preview LUTs offline using Studio’s photos or your own. Open a LUT and select **Creator sample** to download that pair of photos from LUMIX Lab. Studio caches the pair locally for later use.
+
+By default, Studio shows LUTs that can switch Photo Style automatically on the G100D. Clear **G100D compatible** to see the full collection. The refresh button updates download counts online.
+
+Click **+** to add a look to **My LUTs**, or import `.cube` files and ZIP archives there. Check the LUTs to sync, drag to reorder them and pin favorites to Quick. The G100D uses a 9³ grid, so results may differ from creator samples.
 
 <p align="center">
   <picture>
@@ -69,7 +73,7 @@ In the LUT library, select **Import** to open `.cube` files or ZIP archives cont
 By default, Studio checks for firmware and app updates at startup. You can also select **Check for updates** in **Preferences**.
 
 - **Prismanta firmware** — Connect the camera in **PC (Storage)** mode. Select the new **Prismanta** version, then choose **Write firmware** in the wizard. After safe ejection, disconnect USB and open the Prismanta menu. If update checks are off, select **Reload** in the camera’s Prismanta settings.
-- **Studio** — Close the simulator and save or sync your changes. Select the new **Studio** version. Studio restarts after the update.
+- **Studio** — Save or sync your changes. Select the new **Studio** version. Studio restarts after the update.
 
 ## Uninstall
 
@@ -78,6 +82,8 @@ To remove the firmware from the SD card, connect the camera in **PC (Storage)** 
 To clear only the temporary activation, skip the previous step. After safe ejection, disconnect USB and switch the camera off. Wait for the indicator to go out, then **remove and reinsert the battery**.
 
 ## Credits
+
+Thanks to the [LUMIX Lab](https://www.panasonic.com/global/consumer/lumix/lumix-lab.html) creators. Studio credits each creator alongside their LUT and sample photos.
 
 Prismanta's own code is licensed under the [MIT License](LICENSE). Film data draws on t3mujinpack and NOVA. Thanks to ColorReps for the [GR Positive](https://colorreps.com/lut/ricoh-gr-positive-film) and [GR Negative](https://colorreps.com/lut/ricoh-gr-negative-film) LUTs, adapted to the G100D color grid. GR Hi-Contrast B&W uses a separate monochrome curve developed for Prismanta. NOVA components are subject to the [MIT license with the Commons Clause](third_party/nova/LICENSE). Fonts include Noto Sans SC and Barlow Condensed. Preview photos come from Unsplash.
 

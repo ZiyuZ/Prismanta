@@ -24,7 +24,7 @@ func importMessage(l lang, err error) string {
 	}
 }
 
-func (a *studio) chooseLUTs(l lang, clearFilter func()) {
+func (a *studio) chooseLUTs(l lang) {
 	c := ui.Current()
 	if a.importing.Peek() {
 		return
@@ -45,22 +45,29 @@ func (a *studio) chooseLUTs(l lang, clearFilter func()) {
 			if len(paths) == 0 {
 				return
 			}
-			added, err := film.NewLUTs(a.lutEntries(), batch)
-			if err != nil {
-				c.Toast(importMessage(l, err))
-				return
+			if n := a.addLUTs(l, batch); n > 0 {
+				c.Toast(fmt.Sprintf(l.t("已导入 %d 个 LUT", "Imported %d LUTs"), n))
 			}
-			if len(added) == 0 {
-				c.Toast(l.t("没有可添加的新 LUT", "No new LUTs to add"))
-				return
-			}
-			clearFilter()
-			first := a.nextID
-			a.appendLUTs(added)
-			a.lutIndex.Set(first)
-			c.Toast(fmt.Sprintf(l.t("已导入 %d 个 LUT", "Imported %d LUTs"), len(added)))
 		})
 	}()
+}
+
+func (a *studio) addLUTs(l lang, batch []film.LUT) int {
+	added, err := film.NewLUTs(a.lutEntries(), batch)
+	if err != nil {
+		ui.Current().Toast(importMessage(l, err))
+		return 0
+	}
+	if len(added) == 0 {
+		ui.Current().Toast(l.t("所选 LUT 已在库中", "Already in My LUTs"))
+		return 0
+	}
+	first := a.nextID
+	a.appendLUTs(added)
+	a.lutFilter.clear()
+	a.lutIndex.Set(first)
+	a.lastLUT = true
+	return len(added)
 }
 
 func (a *studio) exportLUTs(l lang) {

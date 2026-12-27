@@ -1,9 +1,6 @@
-#include "prismanta_core.h"
-#include <stdio.h>
+#include "film_fixture.h"
 #include <string.h>
 
-#define TEST_CAPACITY 64u
-static uint8_t pack[PRISMANTA_NLUT_HEADER_LEN + TEST_CAPACITY * PRISMANTA_NLUT_REC_SIZE];
 static uint8_t frame[PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u];
 static uint8_t photo[sizeof(frame)];
 static uint8_t one[PRISMANTA_NLUT_HEADER_LEN + PRISMANTA_NLUT_REC_SIZE];
@@ -283,14 +280,10 @@ static int test_dials(prismanta_app_t *app) {
 
 int main(int argc, char **argv) {
     if (argc != 2) return 1;
-    FILE *fp = fopen(argv[1], "rb");
-    if (fp == NULL) return 2;
-    const size_t bytes = fread(pack, 1u, sizeof(pack), fp);
-    if (fclose(fp) != 0 || bytes < PRISMANTA_NLUT_HEADER_LEN) return 3;
+    if (!load_test_films(argv[1])) return 2;
     prismanta_app_t app;
     prismanta_app_init(&app, NULL);
-    if (prismanta_app_attach_lut_pack(&app, pack, bytes) != 0 ||
-        app.lut_count > TEST_CAPACITY || app.lut_count < 6u) return 4;
+    if (prismanta_app_attach_lut_pack(&app, pack, sizeof(pack)) != 0) return 4;
     const size_t count = app.lut_count;
     const int direct = test_direct_access(&app);
     if (direct) return direct;
@@ -299,14 +292,14 @@ int main(int argc, char **argv) {
     const int result = test_effect_switch(&app);
     if (result != 0) return result;
     prismanta_app_init(&app, NULL);
-    if (prismanta_app_attach_lut_pack(&app, pack, bytes) != 0) return 4;
+    if (prismanta_app_attach_lut_pack(&app, pack, sizeof(pack)) != 0) return 4;
     const int dial_result = test_dials(&app);
     if (dial_result != 0) return dial_result;
     prismanta_app_init(&app, NULL);
     memcpy(one, pack, PRISMANTA_NLUT_HEADER_LEN);
     one[4] = 1u;
     one[5] = 0u;
-    uint32_t hashes[TEST_CAPACITY + 1u];
+    uint32_t hashes[TEST_FILMS + 1u];
     for (size_t i = 0; i <= count; ++i) {
         if (i < count) {
             memcpy(one + PRISMANTA_NLUT_HEADER_LEN,

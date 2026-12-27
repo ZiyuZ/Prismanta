@@ -11,12 +11,12 @@ static int pm_group_columns(const prismanta_app_t *a) {
     return pm_clamp_i32(pm_group_count(a), 1, 5);
 }
 static uint8_t pm_group_for_lut(uint8_t type) {
-    /* Index categories from studio/film/catalog.go. Keep Quick and All first. */
+    /* Index categories from studio/film/looks.go. Keep Quick and All first. */
     switch (type) {
     case 13u: return 2u; /* Everyday */
     case 14u: return 3u; /* Cinematic */
     case 15u: return 4u; /* Night */
-    case 12u: return 6u; /* Conversion */
+    case 12u: return 6u; /* Monochrome */
     case 11u: return 7u; /* Custom */
     default: return 5u; /* Creative, including uncategorized effects */
     }
@@ -34,11 +34,11 @@ static int pm_group_id(const prismanta_app_t *a, int group) {
 static const char *pm_group_label(const prismanta_app_t *a, int id) {
     static const char *const zh[] = {
         "全部","负片","反转片","电影","黑白","即时成像","数码风格","特殊胶片",
-        "快捷","全部","日常","电影感","夜景","创意","色彩转换","自定义"
+        "快捷","全部","日常","电影感","夜景","创意","黑白","自定义"
     };
     static const char *const en[] = {
         "All","Negative","Slide","Cinema","Mono","Instant","Digital","Special",
-        "Quick","All","Everyday","Cinematic","Night","Creative","Conversion","Custom"
+        "Quick","All","Everyday","Cinematic","Night","Creative","Mono","Custom"
     };
     return pm_tr(a->lang_id, zh[id], en[id]);
 }
@@ -124,7 +124,7 @@ static void pm_change_group(prismanta_app_t *a, int dir, int requested) {
 static void pm_draw_groups(const prismanta_app_t *a, pm_layer_t *fb) {
     static const pm_symbol_t icons[] = {
         ICON_ALL, ICON_NEGATIVE, ICON_SLIDE, ICON_CINEMA, ICON_MONO, ICON_INSTANT, ICON_DIGITAL, ICON_SPARK,
-        ICON_QUICK, ICON_ALL, ICON_SUN, ICON_CINEMA, ICON_SHADOW, ICON_SPARK, ICON_CONVERT, ICON_CUSTOM
+        ICON_QUICK, ICON_ALL, ICON_SUN, ICON_CINEMA, ICON_SHADOW, ICON_SPARK, ICON_MONO, ICON_CUSTOM
     };
     const int n = pm_group_columns(a), start = pm_group_start(a);
     const int w = CONTENT_W / n;

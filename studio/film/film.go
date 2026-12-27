@@ -25,19 +25,18 @@ type Record struct {
 	Name  string
 	table []byte
 	group byte
+	base  byte
 }
 
 // Tables are immutable. Build fresh lists for caller-specific order and edits.
-var filmPack = sync.OnceValues(func() ([]Record, error) { return pack("builtin_films.nlut") })
-var lutPack = sync.OnceValues(func() ([]Record, error) { return pack("builtin_luts.nlut") })
-
-func pack(file string) ([]Record, error) {
+var filmPack = sync.OnceValues(func() ([]Record, error) {
+	const file = "builtin_films.nlut"
 	data, err := assets.Files.ReadFile("studio/assets/" + file)
 	if err != nil {
 		return nil, err
 	}
 	return decodePack(file, data)
-}
+})
 
 const size = 2212
 const tableBytes = 9 * 9 * 9 * 3
@@ -54,49 +53,46 @@ func decodePack(file string, data []byte) ([]Record, error) {
 		if slices.Max(table) > 63 {
 			return nil, fmt.Errorf("invalid NLUT record %s[%d]", file, i)
 		}
-		records[i] = Record{strings.TrimSpace(string(name)), table, b[20]}
+		records[i] = Record{Name: strings.TrimSpace(string(name)), table: table, group: b[20]}
+		if b[21] == 'P' && b[22] == 'S' {
+			records[i].base = b[23]
+		}
 	}
 	return records, nil
 }
 
 func Library() ([]Film, error) {
-	original, err := filmPack()
+	records, err := filmPack()
 	if err != nil {
 		return nil, err
 	}
-	luts, err := lutPack()
-	if err != nil {
-		return nil, err
-	}
-	films := make([]Film, 0, len(catalog))
-	order := slices.Clone(featured[:])
-	for i := range catalog {
-		if !slices.Contains(featured[:], i) {
-			order = append(order, i)
+	var stocks [len(catalog)]Film
+	scan := len(catalog)
+	for i, s := range catalog {
+		end := scan + s.Scans
+		if end > len(records) {
+			return nil, fmt.Errorf("missing NLUT for %s", s.Name)
+		}
+		versions := make([]Record, 1+s.Scans)
+		versions[0] = records[i]
+		copy(versions[1:], records[scan:end])
+		scan = end
+		stocks[i] = Film{
+			Name: s.Name, Brand: s.Brand, ISO: s.ISO,
+			Family: byte(i + 1), Grain: s.Grain, Category: s.Category,
+			Default: Tune{Strength: 100, Warm: s.Warm, Tint: s.Tint}, Versions: versions,
 		}
 	}
-	for pos, i := range order {
-		s := catalog[i]
-		f := Film{Name: s.Name, Brand: s.Brand, ISO: s.ISO, Category: s.Category, Default: Tune{Strength: 100, Warm: s.Warm, Tint: s.Tint}}
-		f.Featured = pos < len(featured)
-		f.Family = byte(i + 1)
-		grain := [...]byte{1, 1, 1, 0, 0, 1, 2, 1, 2, 1, 0, 0, 1, 1, 2, 0, 1, 1, 1, 3, 2, 0, 0, 0}
-		if i < len(grain) {
-			f.Grain = grain[i]
-		} else if (s.Category == 1 || s.Category == 4) && s.ISO != "" {
-			f.Grain = 1
+
+	films := make([]Film, 0, len(stocks))
+	for _, i := range featured {
+		stocks[i].Featured = true
+		films = append(films, stocks[i])
+	}
+	for i := range stocks {
+		if !stocks[i].Featured {
+			films = append(films, stocks[i])
 		}
-		for _, idx := range append([]int{s.Record}, s.Scans...) {
-			pack := luts
-			if idx < 0 {
-				pack, idx = original, -idx-1
-			}
-			if idx >= len(pack) {
-				return nil, fmt.Errorf("missing NLUT for %s", s.Name)
-			}
-			f.Versions = append(f.Versions, pack[idx])
-		}
-		films = append(films, f)
 	}
 	return films, nil
 }

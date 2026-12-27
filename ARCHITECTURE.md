@@ -6,6 +6,8 @@ The camera firmware uses statically allocated C11 and a small ARM assembly entry
 
 Studio uses Go and MyGo. The window and event handlers live in `studio/`. The film, camera, simulator and release packages own the library, device protocol, preview and updates. The same assets under `studio/assets/` feed the desktop, simulator and firmware tests.
 
+`builtin_films.nlut` stores film stocks followed by their alternate scans. The creator library in `lumix.zip` contains camera-ready 9³ color tables and catalog metadata. To rebuild it from a local export containing `catalog.json` and `luts/<style>/<code> - <title>/`, run `go run ./studio/cmd/lumix <export-directory>` from the repository root. Each folder supplies a 33³ CUBE file. The gallery renders local thumbnails. Selecting Creator sample fetches the original and graded JPEGs on demand and caches them under the user's cache directory. The shelf stores creator codes and edits, and only checked entries enter the camera index.
+
 On Windows x64, `studio/build.ps1` sets `CGO_ENABLED=1` and `CC=zig cc -target x86_64-windows-gnu`. The native bridge handles photo processing, device enumeration, WinUSB transfers and safe ejection. Only the separate embedded C driver installer requests elevation. Ordinary Studio operations run with user privileges.
 
 ## 2. Target Hardware Constraints: LUMIX G100D (V1.5)
@@ -28,7 +30,7 @@ Measured from the LUMIX G100D V1.5 RAM layout baseline:
 
 ## 3. Simulator C ABI Contract
 
-The camera UI and colour core compile into `prismanta_sim.dll`. Studio loads the required `prismanta_sim_*` functions when the simulator opens. The framebuffer is 960 × 640 pixels.
+The camera UI and colour core compile into `prismanta_sim.dll`. Development builds run the simulator through `just sim` or Studio's `--sim` option in the same executable. The `studio_release` build excludes simulator support and the release ZIP omits the DLL. The framebuffer is 960 × 640 pixels.
 
 - `init_pack` opens an NLUT pack. `card` mounts a virtual card and `idle` prefetches nearby entries. Studio sets the initial selection in the in-memory layout.
 - `open`, `is_open`, `set_lang`, `key` and `touch` drive the shared tabbed menu.

@@ -217,12 +217,18 @@ func TestStudio(t *testing.T) {
 	snap("welcome-hover")
 	click("安装 Prismanta")
 	click("返回 Studio")
-	click("Bleach bypass")
+	click("Everything Golden")
 	if a.page.Peek() != 2 || a.lutIndex.Peek() != 1 {
 		t.Fatal("LUT shortcut")
 	}
 	snap("luts")
-	click("Cool matte")
+	click("发现")
+	snap("discover")
+	click("预览 · Ontario")
+	snap("creator")
+	click("返回列表")
+	click("我的 LUT")
+	click("Fresh Bright")
 	if a.lutIndex.Peek() != 2 {
 		t.Fatal("LUT selection")
 	}
@@ -295,6 +301,13 @@ func TestStudio(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	snap("english")
+	if os.Getenv("PRISMANTA_SNAP_DIR") != "" {
+		click("LUTs")
+		click("Discover")
+		snap("discover-en")
+		click("My LUTs")
+		snap("luts-en")
+	}
 	a.openInstaller()
 	tt.Resize(940, 640)
 	tt.Frame()

@@ -1,9 +1,12 @@
+//go:build !studio_release
+
 package main
 
 import (
 	_ "embed"
 	"fmt"
 	"image"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -30,12 +33,39 @@ type simWindow struct {
 	closed            bool
 }
 
-func (a *studio) currentPhoto() *photo {
-	i := a.sample.Get()
-	if i >= 0 && i < len(a.photos) {
-		return a.photos[i]
+const simulatorHelp = "  --sim             模拟器 / Simulator [--dll FILE] [--card DIR | --lut FILE] [--snap | --check-ui]\n"
+
+type simulatorSupport struct {
+	options launch
+	sim     *simWindow
+}
+
+func (a *studio) startSim(options launch) bool {
+	a.options = options
+	if !options.sim {
+		return false
 	}
-	return a.local.Get()
+	if options.check {
+		if err := a.checkSim(); err != nil {
+			fmt.Fprintln(consoleOutput(os.Stderr), err)
+			os.Exit(1)
+		}
+		mygo.App.Quit()
+	} else {
+		a.openSim()
+	}
+	return true
+}
+
+func (a *studio) simButton(l lang) {
+	ui.ButtonBase().Style(tool).Label(l.t("模拟器", "Simulator")).Tooltip(l.t("在模拟器中预览", "Preview in simulator")).OnClick(a.openSim).Children(func() { ui.Icon(cameraIcon) })
+}
+
+func (a *studio) simOpen() bool { return a.sim != nil }
+func (a *studio) closeSim() {
+	if a.simOpen() {
+		a.sim.window.Close()
+	}
 }
 
 type simPreview struct {
@@ -48,8 +78,26 @@ type simPreview struct {
 func (a *studio) simPreview(linked bool) simPreview {
 	p := simPreview{shelf: a.entries(), photo: a.currentPhoto().pixels, lut: -1}
 	if linked {
-		if page := a.page.Get(); page == 2 || page == 0 && a.lastLUT {
+		page := a.page.Get()
+		discover := page == 2 && a.lutTab.Get() == 0
+		showLUT := page == 2
+		if page == 0 || page == 3 || discover && a.look.Get() == nil {
+			showLUT = a.lastLUT
+		}
+		if showLUT {
 			p.lut = slices.Index(a.lutOrder.Get(), a.lutIndex.Get())
+			// Preview a gallery item without changing the draft or its tuning.
+			if discover && a.look.Get() != nil {
+				look := a.look.Get().LUT()
+				p.lut = slices.IndexFunc(p.shelf.LUTs, look.SameLook)
+				if p.lut < 0 {
+					p.lut = len(p.shelf.LUTs)
+					p.shelf.LUTs = append(p.shelf.LUTs, look)
+				} else {
+					look.Quick = p.shelf.LUTs[p.lut].Quick
+					p.shelf.LUTs[p.lut] = look
+				}
+			}
 		} else {
 			p.stock = a.selected.Get()
 		}
@@ -198,10 +246,17 @@ func (v *simWindow) paint(timed, ready bool) {
 func (a *studio) simView(v *simWindow, l lang) {
 	t := l.t
 	ui.Current().SetTheme(studioTheme(true))
+	// The simulator is event-driven. Only redraw when a visible notice expires.
+	ui.Watch(v.frame.Get, func(_, _ *ui.Bitmap) {
+		if left := v.engine.NoticeDuration(); left > 0 {
+			ui.OnCleanup(ui.Current().After(left, func() {
+				if !v.closed {
+					v.paint(false, false)
+				}
+			}))
+		}
+	})
 	key := func(k int) { v.engine.Key(k); v.paint(true, false) }
-	for k, id := range map[ui.Key]int{ui.KeyUp: 1, ui.KeyDown: 2, ui.KeyLeft: 3, ui.KeyRight: 4, ui.KeyEnter: 5, ui.KeyD: 6, ui.KeyEscape: 7, ui.KeyP: 8, ui.Key1: 9, ui.Key2: 10, ui.KeyQ: 11, ui.KeyE: 12, ui.KeyA: 13, ui.KeyS: 14, ui.Key3: 18, ui.KeySpace: 20, ui.Key4: 0} {
-		ui.Shortcut(0, k, func() { key(id) })
-	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(s.Hex("#111214"))).Children(func() {
 		screen := ui.Box().Style(grow)
 		size := screen.Size()
@@ -241,21 +296,30 @@ func (a *studio) simView(v *simWindow, l lang) {
 			}
 			ui.Switch(v.slow, t("模拟 LCD 刷新", "Simulate LCD timing"))
 			rule()
-			pair := func(left, right string, i, j int) {
+			type control struct {
+				label, shortcut string
+				k               ui.Key
+				id              int
+			}
+			for _, pair := range [][2]control{
+				{{"Fn1", "1", ui.Key1, 9}, {"Fn2", "2", ui.Key2, 10}},
+				{{"Fn3", "3", ui.Key3, 18}, {"Fn4", "4", ui.Key4, 0}},
+				{{"DISP", "D", ui.KeyD, 6}, {t("回放", "Play"), "P", ui.KeyP, 8}},
+				{{t("前拨轮 −", "Front −"), "Q", ui.KeyQ, 11}, {t("前拨轮 +", "Front +"), "E", ui.KeyE, 12}},
+				{{t("后拨轮 −", "Rear −"), "A", ui.KeyA, 13}, {t("后拨轮 +", "Rear +"), "S", ui.KeyS, 14}},
+				{{"↑", "↑", ui.KeyUp, 1}, {"↓", "↓", ui.KeyDown, 2}},
+				{{"←", "←", ui.KeyLeft, 3}, {"→", "→", ui.KeyRight, 4}},
+				{{t("返回", "Back"), "Esc", ui.KeyEscape, 7}, {"SET", "Enter", ui.KeyEnter, 5}},
+				{{t("长按 SET", "Hold SET"), "M", ui.KeyM, 17}, {t("半按快门", "Half press"), "Space", ui.KeySpace, 20}},
+			} {
 				ui.Row().Style(row).Children(func() {
-					ui.Button(left).Style(grow).OnClick(func() { key(i) })
-					ui.Button(right).Style(grow).OnClick(func() { key(j) })
+					for _, b := range pair {
+						press := func() { key(b.id) }
+						ui.Shortcut(0, b.k, press)
+						ui.Button(b.label).Style(grow, s.Height(30), s.Padding(0, 4)).Tooltip(b.shortcut).OnClick(press)
+					}
 				})
 			}
-			pair("Fn1", "Fn2", 9, 10)
-			pair("Fn3", "Fn4", 18, 0)
-			pair("DISP", t("回放", "Play"), 6, 8)
-			pair(t("前拨轮 −", "Front −"), t("前拨轮 +", "Front +"), 11, 12)
-			pair(t("后拨轮 −", "Rear −"), t("后拨轮 +", "Rear +"), 13, 14)
-			pair("↑", "↓", 1, 2)
-			pair("←", "→", 3, 4)
-			pair(t("返回", "Back"), "SET", 7, 5)
-			ui.Button(t("半按快门", "Half press")).OnClick(func() { key(20) })
 			rule()
 			ui.Button(t("启动提示", "Startup notice")).OnClick(func() { v.paint(false, true) })
 			ui.Button(t("保存截图", "Save screenshot")).OnClick(func() {

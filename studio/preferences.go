@@ -68,8 +68,8 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 			ui.Row().Style(row).Children(func() {
 				ui.Text(t("偏好", "Preferences")).Style(title)
 				ui.Box().Style(grow)
-				ui.Button(t("恢复默认资源与偏好", "Restore defaults")).OnClick(a.resetShelf)
-				command(resetIcon, t("重置机身偏好", "Reset preferences"), func() { p.reset(bool(l)) }).Disabled(func() bool { return p.value() == film.DefaultPreferences(bool(l)) })
+				ui.Button(t("恢复默认资源与偏好", "Restore library and preferences")).OnClick(a.resetShelf)
+				command(resetIcon, t("重置机身偏好", "Reset camera preferences"), func() { p.reset(bool(l)) }).Disabled(func() bool { return p.value() == film.DefaultPreferences(bool(l)) })
 			})
 			group(settingsIcon, t("菜单", "Menu"), func() {
 				choice(t("机身菜单语言", "Menu language"), p.language, "简体中文", "English")
@@ -82,22 +82,35 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 				ui.Switch(p.half, t("半按快门退出菜单", "Half-press shutter to close the menu"))
 			})
 			group(filmIcon, t("资源选择", "Library"), func() {
-				set := func(label string, count func() int, total int, selectItems func(bool)) {
+				set := func(label string, counts func() (int, int), selectItems func(bool)) {
 					ui.Row().Style(row).Children(func() {
-						ui.Text(label)
-						ui.Text(func() string { return fmt.Sprintf("%d / %d", count(), total) }).Style(muted, grow)
-						ui.Button(t("精选", "Featured")).Label(label + " · " + t("精选", "Featured")).OnClick(func() { selectItems(false) })
-						ui.Button(t("全选", "Select all")).Label(label + " · " + t("全部", "All")).OnClick(func() { selectItems(true) })
+						ui.Text(label).Style(s.Width(144))
+						ui.Text(func() string {
+							selected, total := counts()
+							return fmt.Sprintf("%d / %d", selected, total)
+						}).Style(muted, grow)
+						empty := ui.NewMemo(func() bool { _, total := counts(); return total == 0 })
+						ui.Button(t("精选", "Featured")).Label(label + " · " + t("精选", "Featured")).Disabled(empty.Get).OnClick(func() { selectItems(false) })
+						ui.Button(t("全选", "Select all")).Label(label + " · " + t("全部", "All")).Disabled(empty.Get).OnClick(func() { selectItems(true) })
 					})
 				}
-				set(t("胶片模拟", "Film simulations"), func() int { return len(a.selectedFilms()) }, len(a.slots), func(all bool) {
+				set(t("胶片模拟", "Film simulations"), func() (int, int) { return len(a.selectedFilms()), len(a.slots) }, func(all bool) {
 					for _, f := range a.slots {
 						f.included.Set(all || f.Featured)
 					}
 				})
-				set(t("快捷 LUT", "Quick LUTs"), func() int { return len(a.quickIDs()) }, len(a.luts), func(all bool) {
+				set(t("同步到相机的 LUT", "LUTs to sync"), func() (int, int) { return a.includedLUTs(), len(a.lutOrder.Get()) }, func(all bool) {
 					for _, v := range a.luts {
-						v.quick.Set(all || v.source.Featured())
+						include := all || v.source.Featured()
+						v.included.Set(include)
+						if !include {
+							v.quick.Set(false)
+						}
+					}
+				})
+				set(t("快捷 LUT", "Quick LUTs"), func() (int, int) { return len(a.quickIDs()), a.includedLUTs() }, func(all bool) {
+					for _, v := range a.luts {
+						v.quick.Set(v.included.Peek() && (all || v.source.Featured()))
 					}
 				})
 			})

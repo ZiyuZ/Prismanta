@@ -33,12 +33,12 @@ $source = Get-Content studio/app.rc -Raw
 $source += "`n10 RCDATA `"$($device.Replace('\','/'))`""
 Set-Content -LiteralPath $rc -Value $source -Encoding utf8
 zig rc /i studio /fo $resource $rc
-go build -ldflags="-H windowsgui -extldflags '`"$resource`"'" -o $exe ./studio
-if ($Package -or $Mode -eq 'build') {
-    $simResource = Join-Path $out 'sim.res'
-    $simRC = Join-Path $out 'sim.rc'
-    Set-Content -LiteralPath $simRC -Value '1 ICON "simulator.ico"' -Encoding utf8
-    zig rc /i studio /fo $simResource $simRC
-    go build -ldflags="-H windowsgui -extldflags '`"$simResource`"'" -o (Join-Path $out 'prismanta-sim.exe') ./studio
+$flags = @()
+$ldflags = "-H windowsgui -extldflags '`"$resource`"'"
+if ($Package) {
+    $exe = Join-Path $out 'release/prismanta-studio.exe'
+    $flags = @('-tags=studio_release', '-trimpath', '-buildvcs=false')
+    $ldflags = "-s -w $ldflags"
 }
+go build @flags "-ldflags=$ldflags" -o $exe ./studio
 if ($Mode -eq 'run') { & $exe @StudioArgs }

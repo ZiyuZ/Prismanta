@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/ZiyuZ/Prismanta/studio/film"
 	"github.com/ZiyuZ/Prismanta/studio/release"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -60,6 +61,11 @@ func (a *studio) wizard(l lang, st step) {
 func (w *installation) taskPanel(l lang, task installOperation) {
 	t := l.t
 	label, detail := "", t("请保持 USB 连接，勿关闭相机。", "Keep the camera on and connected via USB.")
+	checking := t("正在检查相机…", "Checking camera…")
+	if w.reader && (task == deploying || task == removing) {
+		checking = t("正在检查存储卡…", "Checking SD card…")
+		detail = t("请勿移除存储卡。", "Do not remove the SD card.")
+	}
 	switch task {
 	case removing:
 		label = t("正在移除固件", "Removing firmware")
@@ -91,7 +97,9 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 					p := w.transferred.Get()
 					switch {
 					case p.Total == 0:
-						return t("正在检查相机…", "Checking camera…")
+						return checking
+					case task == deploying && p.Done == p.Total:
+						return t("正在完成写入…", "Finishing write…")
 					case p.Done == p.Total:
 						return t("正在校验…", "Verifying…")
 					default:
@@ -122,16 +130,46 @@ func (a *studio) installContent(l lang, st step) {
 		})
 	case review:
 		d := w.plan
-		name := "Prismanta v" + d.Version
-		if d.Update {
+		same, newerOnCard := w.sameVersion(), release.Newer(d.Installed, d.Version)
+		switch {
+		case same:
+			heading(fmt.Sprintf(t("卡上已安装 v%s", "v%s is installed on the card"), d.Installed))
+			ui.Text(t("存储卡   ", "SD card   ") + d.Target.Drive)
+			switch {
+			case d.Pending && w.reader:
+				hint(t("固件待机身加载。请安全弹出存储卡，插回已开机的相机。", "To load the pending update, safely eject the SD card and insert it into the powered-on camera."))
+			case !d.Update:
+				hint(t("固件待首次加载。请确认 Fn4 已设为 AF/AE LOCK，再选择「重新激活」。", "Before the first startup, assign AF/AE LOCK to Fn4 and choose Reactivate."))
+			case d.Pending && d.Preferences.UpdateMode == film.Off:
+				hint(t("固件待机身加载。选择「安全弹出」，断开 USB 后在 Prismanta 设置中选择「重载固件」。", "Choose Eject, disconnect USB, then select Reload firmware in Prismanta settings."))
+			case d.Pending:
+				hint(t("固件待机身加载。选择「安全弹出」，断开 USB 后打开 Prismanta 菜单。", "To load the pending update, choose Eject, disconnect USB and open the Prismanta menu."))
+			}
+			if !w.reader && d.Update {
+				hint(t("若开机后未加载 Prismanta，可直接重新激活。", "If Prismanta doesn't load at startup, choose Reactivate."))
+			}
+		case newerOnCard:
+			heading(t("卡上固件版本较新", "Newer firmware on card"))
+			ui.Text(d.Target.Drive + "   Prismanta v" + d.Installed)
+		case d.Update:
 			heading(t("确认更新内容", "Confirm update"))
 			ui.Text(d.Target.Drive + "   v" + d.Installed + "  →  v" + d.Version)
-		} else {
+		default:
 			heading(t("确认安装内容", "Confirm installation"))
-			ui.Text(d.Target.Drive + "   " + name)
+			ui.Text(d.Target.Drive + "   Prismanta v" + d.Version)
 		}
 		if d.Existing {
-			hint(t("保留相机上的胶片、LUT 和偏好。", "Camera films, LUTs and preferences will be preserved."))
+			language := t("中文", "Chinese")
+			if d.Preferences.English {
+				language = t("英文", "English")
+			}
+			hint(fmt.Sprintf(t("保留机身的胶片、LUT 和偏好，菜单仍为%s。", "Films, LUTs and preferences are preserved. The camera menu stays in %s."), language))
+			if d.Pending && !same {
+				hint(t("卡上的固件仍待机身加载。", "The camera has yet to load the firmware on the card."))
+			}
+			if !newerOnCard {
+				ui.Switch(w.backup, t("写入时备份原固件和启动配置", "Back up firmware and boot settings on write"))
+			}
 		} else {
 			options := []string{t("精选", "Featured"), t("全部", "All")}
 			if w.custom {
@@ -140,27 +178,20 @@ func (a *studio) installContent(l lang, st step) {
 			ui.Segmented(w.selection, options...).FillEqually().Label(t("资源组合", "Library"))
 			ui.Text(func() string {
 				shelf := a.installShelf()
-				return summary(shelf, len(shelf.LUTs), l)
+				return summary(shelf, film.Included(shelf.LUTs), l)
 			}).Style(muted)
-		}
-		en := a.prefs.language.Peek() == 1
-		if d.Existing {
-			en = d.Preferences.English
-		}
-		if en != bool(l) {
-			hint(t("机身菜单为英文，如需更改，请先返回「偏好」修改并同步。", "Camera menus are in Chinese. Change and sync the language in Preferences first if needed."))
-		}
-		if d.Existing {
-			if d.Pending {
-				hint(t("上次更新仍在等待机身加载。", "The previous update is still pending on the camera."))
+			ui.Show(func() bool { return w.selection.Get() == allPreset }, func() {
+				hint(t("部分 LUT 需要手动设置照片格调，或使用 G100D 不支持的格调。", "Some LUTs require manual selection or a Photo Style unavailable on the G100D."))
+			})
+			if a.prefs.language.Peek() != option(bool(l)) {
+				hint(t("本次将安装英文菜单。如需更改，请返回 Studio 修改「偏好」，安装时一并写入。", "The menu will be in Chinese. To change it, open Preferences in Studio before installing."))
 			}
-			ui.Switch(w.backup, t("备份原固件和启动配置", "Back up firmware and boot settings"))
 		}
 		if !d.Update {
 			hint(t("仅适用于 DC-G100D V1.5 / MC3231。临时激活可能随断电失效。", "DC-G100D V1.5 / MC3231 only. Activation may be lost after power-off."))
 		}
-		if release.Newer(d.Installed, d.Version) {
-			hint(t("卡上固件版本较新。请先返回偏好检查更新。", "Newer firmware on card. Check for updates in Preferences first."))
+		if newerOnCard {
+			hint(t("无法写入较旧版本。请选择新版固件，或返回「偏好」检查更新。", "You can’t install an older version. Choose a newer firmware file or check for updates in Preferences."))
 		}
 	case eject:
 		heading(t("请安全弹出相机", "Safely eject your camera"))
@@ -217,12 +248,17 @@ func (a *studio) installContent(l lang, st step) {
 			ui.Text(l.shortcut(p) + t(" 打开菜单。", " to open the menu."))
 			hint(t("可在机身设置或 Studio 偏好中更改快捷键。", "Change the shortcut on the camera or in Studio preferences."))
 		} else {
-			heading(t("固件已写入", "Firmware written"))
+			if w.sameVersion() && w.plan.Pending {
+				heading(t("等待机身加载固件", "Ready to load on the camera"))
+			} else {
+				heading(t("固件已写入", "Firmware written"))
+			}
 			if w.reader {
 				ui.Text(t("安全弹出存储卡，插回已开机的相机以加载新固件。", "Safely eject the card and insert it into the powered-on camera to load the firmware."))
+			} else if w.plan != nil && w.plan.Preferences.UpdateMode == film.Off {
+				ui.Text(t("拔下 USB 线，在机身 Prismanta 设置中选择「重载固件」。", "Disconnect USB and choose Reload firmware in Prismanta settings on the camera."))
 			} else {
 				ui.Text(t("拔下 USB 线并打开 Prismanta 菜单。根据机身设置，固件将提示或自动重载。", "Disconnect USB and open the Prismanta menu. Reload will be prompted or automatic according to camera settings."))
-				hint(t("若已关闭更新检查，请在机身菜单选择「重新加载固件」。", "If update checks are off, choose Reload firmware in the camera menu."))
 			}
 		}
 	}

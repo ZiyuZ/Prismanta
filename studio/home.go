@@ -12,7 +12,12 @@ var arrowIcon = glyph("M6 3.5L10.5 8L6 12.5")
 func (a *studio) home(l lang, enter s.Attr) {
 	a.workspace(l, enter, func() { a.devicePane(l) }, func() {
 		ui.Column().Style(grow).Children(func() {
-			a.photoStage(l, a.lastLUT)
+			ui.DynamicOn(func() int {
+				if id := a.lutIndex.Get(); a.lastLUT && a.luts[id] != nil {
+					return id
+				}
+				return -1
+			}, func(id int) { a.photoStage(l, id >= 0) })
 			ui.Dynamic(func() { a.shortcuts(l) })
 		})
 	})
@@ -72,7 +77,14 @@ func (a *studio) shortcuts(l lang) {
 	strip.Children(func() {
 		shelf := func(icon *ui.SVG, label string, page, n, total int, item func(int)) {
 			ui.Column().Style(grow, s.Padding(10, 15, 12), s.Gap(6)).Children(func() {
-				ui.ButtonBase().Style(tool, s.Justify(s.Start), s.Padding(0, 4)).Label(label).OnClick(func() { a.page.Set(page) }).Children(func() {
+				ui.ButtonBase().Style(tool, s.Justify(s.Start), s.Padding(0, 4)).Label(label).OnClick(func() {
+					if page == 2 {
+						a.openMyLUT(-1)
+						return
+					}
+					a.paneHidden.Set(false)
+					a.page.Set(page)
+				}).Children(func() {
 					ui.Icon(icon).Style(muted)
 					ui.Text(label).Style(s.FontWeight(s.Bold))
 					ui.Text(fmt.Sprintf("%d / %d", n, total)).Style(small, grow)
@@ -80,7 +92,7 @@ func (a *studio) shortcuts(l lang) {
 				})
 				ui.Row().Style(grow, s.Align(s.Stretch), s.Gap(5)).Children(func() {
 					if n == 0 {
-						ui.Button(t("选择快捷 LUT", "Choose quick LUTs")).Style(s.AlignSelf(s.Center)).OnClick(func() { a.page.Set(page) })
+						ui.Button(t("选择快捷 LUT", "Choose quick LUTs")).Style(s.AlignSelf(s.Center)).OnClick(func() { a.openMyLUT(-1) })
 						return
 					}
 					ui.DynamicOn(func() int { return min(4, max(2, int((room.Get().Width-60)/196))) }, func(count int) {
@@ -97,14 +109,19 @@ func (a *studio) shortcuts(l lang) {
 		}
 		shelf(filmIcon, t("胶片模拟", "Film simulations"), 1, len(selected), len(a.slots), func(i int) {
 			name := selected[i]
-			homeTile(name, func() { a.selected.Set(name); a.page.Set(1) }, func() {
+			homeTile(name, func() {
+				a.filmFilter.clear()
+				a.paneHidden.Set(false)
+				a.selected.Set(name)
+				a.page.Set(1)
+			}, func() {
 				ui.Image(a.slots[name].icon).Style(grow, tileLift, s.Width(s.Fill))
 			})
 		})
 		ui.Box().Style(s.Width(1), s.Background(s.Palette.Border))
 		shelf(cubeIcon, t("快捷 LUT", "Quick LUTs"), 2, len(quick), len(a.lutOrder.Get()), func(pos int) {
 			id := quick[pos]
-			homeTile(a.luts[id].source.Name, func() { a.lutIndex.Set(id); a.page.Set(2) }, func() {
+			homeTile(a.luts[id].source.Name, func() { a.openMyLUT(id) }, func() {
 				ui.Box().Style(grow, tileLift, s.Width(s.Fill), s.Radius(3), s.Overflow(s.Clip)).Children(func() { a.lutThumbnail(id) })
 			})
 		})

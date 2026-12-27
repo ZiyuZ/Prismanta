@@ -24,7 +24,11 @@ func Preview(s film.Shelf, stock string, lut int) (map[string][]byte, int, error
 		}
 	}
 	if lut >= 0 && lut < len(s.LUTs) {
-		chosen = n + lut
+		chosen = n + film.Included(s.LUTs[:lut])
+		if s.LUTs[lut].Excluded {
+			s.LUTs = slices.Clone(s.LUTs)
+			s.LUTs[lut].Excluded = false
+		}
 	}
 	c, l, err := build(s, layout{})
 	if err != nil {

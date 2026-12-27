@@ -10,6 +10,7 @@ import (
 const paneWidth float32 = 276
 
 var (
+	marker       = s.LightDark(s.Hex("#984e08"), s.Hex("#ffb555"))
 	pane         = s.Of(grow, s.Background(s.Palette.Background), s.Padding(10, 10, 8), s.Gap(8))
 	dock         = s.Of(s.Background(s.Palette.Background), s.Gap(8), s.Padding(10, 18, 12), s.NoShrink(true))
 	headline     = s.Of(s.FontSize(16), s.FontWeight(s.Bold))
@@ -80,7 +81,7 @@ func (a *studio) workspaceKeys() {
 		})
 	}
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() {
-		if a.flow.Peek() == desktop && a.page.Peek() != 3 {
+		if a.flow.Peek() == desktop && a.page.Peek() != 3 && !(a.page.Peek() == 2 && a.lutTab.Peek() == 0) {
 			a.togglePane()
 		}
 	})
@@ -107,7 +108,7 @@ func (a *studio) tabs(l lang) {
 			ui.Icon(icons[page])
 			ui.Text(name).Style(s.FontSize(14))
 			ui.Show(func() bool { return a.page.Get() == page }, func() {
-				ui.Box().Style(navGlide, s.Position(s.Absolute), s.Left(10), s.Right(10), s.Bottom(0), s.Height(2), s.Background(s.Hex("#e38319")))
+				ui.Box().Style(navGlide, s.Position(s.Absolute), s.Left(10), s.Right(10), s.Bottom(0), s.Height(2), s.Background(marker))
 			})
 		})
 	}

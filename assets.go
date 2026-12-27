@@ -3,7 +3,10 @@ package assets
 
 import "embed"
 
-//go:embed studio/assets/builtin_*.nlut
+//go:embed studio/assets/builtin_films.nlut
 //go:embed studio/assets/samples/*.jpg studio/assets/g100d_hero.png
 //go:embed studio/assets/g100d-fn4.svg
 var Files embed.FS
+
+//go:embed studio/assets/lumix.zip
+var Lumix []byte

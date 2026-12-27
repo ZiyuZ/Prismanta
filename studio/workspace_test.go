@@ -39,6 +39,10 @@ func TestWorkspace(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 	key(ui.Key3)
+	if err := tt.Click("我的 LUT"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
 	if a.page.Peek() != 2 || a.paneHidden.Peek() || a.paneWidth.Peek() != saved {
 		t.Fatal("splitter state lost")
 	}

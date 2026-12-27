@@ -55,7 +55,11 @@
 
 用 USB 连接相机并选择 **PC (Storage)**。在 Studio 中可以调整胶片顺序、整理快捷 LUT 和设置机身快捷键。修改完成后，点击标题栏的同步图标，选择「写入相机」。
 
-在「LUT 库」中选择「导入」，可直接打开 `.cube` 文件或包含它们的 ZIP 压缩包，包括从 [LUMIX Lab 分享](https://av.jpn.support.panasonic.com/support/global/cs/soft/lumix_lab/en/cts/d0.html)的压缩包。导入的 LUT 位于「自定义」中。
+在「LUT 库」的「发现」中，可以用 Studio 自带的照片或自己的照片离线预览 LUT。打开详情并选择「作者样片」后，Studio 才会从 LUMIX Lab 下载该组样片并缓存到本机。
+
+默认仅显示能在 G100D 上自动切换照片格调的 LUT。取消勾选可查看全部。点击刷新图标可联网更新累计下载量。
+
+点击 **＋** 添加到「我的 LUT」，也可以在该页导入 `.cube` 或包含它们的 ZIP 文件。勾选要同步到相机的 LUT，拖动调整顺序，点击图钉加入快捷列表。G100D 使用 9³ 色表，实际效果可能与作者样片不同。
 
 <p align="center">
   <picture>
@@ -69,7 +73,7 @@
 Studio 默认在启动时检查固件和应用更新，也可在「偏好」中选择「检查更新」。
 
 - **Prismanta 固件**　连接相机并选择 **PC (Storage)**，在更新提示中选择新版 **Prismanta**，然后在向导中选择「写入固件」。安全弹出后断开 USB，打开机身上的 Prismanta 菜单。若已关闭更新检查，请在机身 Prismanta 设置中选择「重载固件」。
-- **Studio**　关闭模拟器，保存或同步修改，再选择新版 **Studio**。更新完成后，Studio 会自动重启。
+- **Studio**　保存或同步修改，再选择新版 **Studio**。更新完成后，Studio 会自动重启。
 
 ## 卸载
 
@@ -78,6 +82,8 @@ Studio 默认在启动时检查固件和应用更新，也可在「偏好」中�
 如只需解除临时激活，可跳过上一步。安全弹出后拔下 USB 线并关闭相机，待指示灯熄灭后，**取出电池再装回**。
 
 ## 致谢
+
+感谢 [LUMIX Lab](https://www.panasonic.com/global/consumer/lumix/lumix-lab.html) 社区的创作者。LUT 和样片的作者见 Studio 中的作品详情。
 
 Prismanta 自有代码采用 [MIT 许可](LICENSE)。部分胶片数据来自 t3mujinpack 和 NOVA。感谢 ColorReps 提供 [GR 正片](https://colorreps.com/lut/ricoh-gr-positive-film)和 [GR 负片](https://colorreps.com/lut/ricoh-gr-negative-film)的 LUT，Prismanta 已将其转换为 G100D 使用的色表。GR 高反差黑白采用 Prismanta 独立设计的黑白曲线。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考样片来自 Unsplash。
 

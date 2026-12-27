@@ -2,7 +2,7 @@
  * reversing a selection needs no second set of assets. */
 typedef enum {
     ICON_ALL, ICON_NEGATIVE, ICON_SLIDE, ICON_CINEMA, ICON_MONO, ICON_INSTANT,
-    ICON_SPARK, ICON_QUICK, ICON_CONVERT, ICON_CUSTOM, ICON_LEVEL, ICON_TEMP,
+    ICON_SPARK, ICON_QUICK, ICON_CUSTOM, ICON_LEVEL, ICON_TEMP,
     ICON_TINT, ICON_CONTRAST, ICON_SHADOW, ICON_SUN, ICON_MIST, ICON_HALO,
     ICON_GRAIN, ICON_SCAN, ICON_DIGITAL
 } pm_symbol_t;
@@ -79,15 +79,6 @@ static void pm_symbol(pm_layer_t *fb, pm_symbol_t id, int x, int y, uint8_t c) {
         for (int j=0; j<8; ++j) {
             pm_fill_rect(fb,x+4,y+19+j,10-j,1,c,c,c,255);
             pm_fill_rect(fb,x+14+j,y+19+j,10-j,1,c,c,c,255);
-        }
-        break;
-    case ICON_CONVERT:
-        pm_fill_rect(fb,x+2,y+6,21,3,c,c,c,255);
-        pm_fill_rect(fb,x+5,y+19,21,3,c,c,c,255);
-        for (int j=-6; j<=6; ++j) {
-            const int d = j < 0 ? -j : j;
-            pm_fill_rect(fb,x+22-d,y+7+j,4,1,c,c,c,255);
-            pm_fill_rect(fb,x+2+d,y+20+j,4,1,c,c,c,255);
         }
         break;
     case ICON_CUSTOM:

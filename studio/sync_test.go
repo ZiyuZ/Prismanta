@@ -92,24 +92,23 @@ func TestSyncLifecycle(t *testing.T) {
 	wait("与相机同步")
 	click("写入相机")
 	wait("替换相机设置？")
-	click("取消")
+	click("返回差异列表")
 	if _, err := os.Stat(filepath.Join(v.Root, "PRISM", "USER0.DAT")); !os.IsNotExist(err) {
 		t.Fatal("unexpected write")
 	}
-	click("同步到相机")
 	wait("与相机同步")
 	click("采用相机设置")
 	wait("")
 	if a.pending() || len(a.selectedFilms()) != 1 || a.prefs.value().Key != "Fn2" {
 		t.Fatal("camera settings not reflected")
 	}
-	click("V-Log L")
+	click("加入我的 LUT · ER-ISSA")
 	if !a.pending() {
 		t.Fatal("missing change")
 	}
 	a.askToClose()
 	tt.Advance(time.Second)
-	click("稍后同步")
+	click("保存并退出")
 	if !a.closing {
 		t.Fatal("did not close")
 	}
@@ -123,6 +122,7 @@ func TestSyncLifecycle(t *testing.T) {
 	b.detect = a.detect
 	tt = ui.NewTester(b.view, 940, 640)
 	a = b
+	a.prefs.press.Set(1 - a.prefs.press.Peek())
 	a.askToClose()
 	tt.Advance(time.Second)
 	click("同步并退出")

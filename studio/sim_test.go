@@ -65,6 +65,7 @@ func TestSimulator(t *testing.T) {
 		tt.Key(0, key)
 		tt.Frame()
 	}
+	a.lutTab.Set(1) // Preview My LUTs. Discover remembers the last editor.
 	for _, page := range []int{1, 2} {
 		a.page.Set(page)
 		if err = a.mountPreview(v, true); err != nil {

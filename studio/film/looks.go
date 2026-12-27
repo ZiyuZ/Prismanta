@@ -1,120 +1,196 @@
 package film
 
 import (
+	"archive/zip"
+	"bytes"
+	"cmp"
+	"encoding/json"
 	"fmt"
-	"math"
+	"io/fs"
+	"slices"
+	"strings"
 	"sync"
+
+	assets "github.com/ZiyuZ/Prismanta"
 )
 
-// INDEX.PMI category codes. The NLUT input flag is independent of the menu.
+// INDEX.PMI categories describe the look, independently of its input style.
 type LUTCategory byte
 
 const (
 	Custom LUTCategory = 11 + iota
-	Conversion
+	Mono
 	Everyday
 	Cinematic
 	Night
 	Creative
 )
 
-const QuickCount = 6
+// CreatorLook is the offline subset of the LUMIX Lab directory. A saved
+// selection only stores its code and edits, never a second copy of the grid.
+type CreatorLook struct {
+	Code      string      `json:"code"`
+	Title     string      `json:"title"`
+	Creator   string      `json:"creator_name"`
+	Style     string      `json:"photo_style"`
+	Downloads int         `json:"download_number"`
+	Group     LUTCategory `json:"category"`
+	Table     []byte      `json:"table"`
+}
 
-// Keep the camera's grid as the single source for preview, sync and export.
-// The first six entries are the default Quick list, in display order.
-var defaultLooks = sync.OnceValues(func() ([]LUT, error) {
-	pack, err := lutPack()
+var featuredLooks = [...]string{"lut_0168", "lut_0120", "lut_0184", "lut_0116", "lut_0086", "lut_0037"}
+
+const QuickCount = len(featuredLooks)
+
+// The camera stores 19 ASCII characters. Keep variant suffixes legible
+// there and retain the full creator title everywhere in Studio.
+var shortTitles = map[string]string{
+	"lut_0019": "BlockBuster",
+	"lut_0020": "Nostalgic Bleach",
+	"lut_0049": "BlockBuster-S",
+	"lut_0066": "Warm Contrast Mix",
+	"lut_0067": "Cold Contrast Mix",
+	"lut_0068": "Warm Green Orange",
+	"lut_0069": "Cold Green Orange",
+	"lut_0102": "Classic Teal Orange",
+	"lut_0105": "Classic B&W",
+	"lut_0156": "Natural Reel",
+	"lut_0170": "BlackWalker-S",
+	"lut_0171": "Memento Mori Warm",
+	"lut_0172": "Memento Mori Cool",
+}
+
+func (c *CreatorLook) LUT() LUT {
+	return LUT{Code: c.Code, Name: c.Title, Base: c.Style, VLog: c.Style == "VLOG", Strength: 100, builtin: c}
+}
+
+// The gallery never changes when a user edits the shelf or refreshes counts.
+var Community = sync.OnceValues(func() ([]CreatorLook, error) {
+	archive, err := zip.NewReader(bytes.NewReader(assets.Lumix), int64(len(assets.Lumix)))
+	if err != nil {
+		return nil, err
+	}
+	b, err := fs.ReadFile(archive, "catalog.json")
+	if err != nil {
+		return nil, err
+	}
+	var items []CreatorLook
+	if err = json.Unmarshal(b, &items); err != nil {
+		return nil, err
+	}
+	for _, item := range items {
+		if len(item.Table) != tableBytes {
+			return nil, fmt.Errorf("invalid LUT %s", item.Code)
+		}
+	}
+	return items, nil
+})
+
+var catalogByCode = sync.OnceValues(func() (map[string]*CreatorLook, error) {
+	items, err := Community()
+	byCode := make(map[string]*CreatorLook, len(items))
+	for i := range items {
+		byCode[items[i].Code] = &items[i]
+	}
+	return byCode, err
+})
+
+func (l LUT) Creator() string {
+	if l.builtin == nil {
+		return ""
+	}
+	return l.builtin.Creator
+}
+
+func (l LUT) Featured() bool { return slices.Contains(featuredLooks[:], l.Code) }
+
+func (l LUT) Category() LUTCategory {
+	if l.builtin != nil {
+		return l.builtin.Group
+	}
+	return Custom
+}
+
+func (l LUT) Matches(query string) bool {
+	return query == "" || strings.Contains(strings.ToLower(l.Name+" "+l.Creator()+" "+l.Base+" "+l.StyleName()), query)
+}
+
+// The six initial pins stay first even in an installation of the full catalog.
+func PresetLUTs(all bool) ([]LUT, error) {
+	byCode, err := catalogByCode()
 	if err != nil {
 		return nil, err
 	}
 	var list []LUT
-	add := func(r Record, group LUTCategory) {
-		pin := len(list) < QuickCount
-		list = append(list, LUT{Name: r.Name, builtin: &r, category: group, Strength: 100, Quick: pin, featured: pin})
-	}
-	for _, src := range []struct {
-		id    int
-		group LUTCategory
-	}{
-		{3, Cinematic}, {4, Cinematic}, {5, Everyday}, {6, Everyday}, {7, Creative}, {8, Night},
-		{9, Creative}, {14, Conversion}, {319, Cinematic}, {321, Conversion}, {322, Night},
-	} {
-		if src.id >= len(pack) {
-			return nil, fmt.Errorf("missing LUT %d", src.id)
+	for _, code := range featuredLooks {
+		if c := byCode[code]; c != nil {
+			v := c.LUT()
+			v.Quick = true
+			list = append(list, v)
 		}
-		add(pack[src.id], src.group)
 	}
-	for _, look := range looks {
-		add(Record{Name: look.name, table: grid(look.grade)}, look.group)
-	}
-	// Per-channel transfer and range maps, sampled at the same precision
-	// as other LUTs. These do not apply a gamut or white-point transform.
-	for _, curve := range []struct {
-		name    string
-		convert func(float64) float64
-	}{
-		{"sRGB to linear", func(x float64) float64 {
-			if x <= 0.04045 {
-				return x / 12.92
+	if all {
+		items, _ := Community()
+		for i := range items {
+			if v := items[i].LUT(); !v.Featured() {
+				list = append(list, v)
 			}
-			return math.Pow((x+0.055)/1.055, 2.4)
-		}},
-		{"Linear to sRGB", func(x float64) float64 {
-			if x <= 0.0031308 {
-				return 12.92 * x
-			}
-			return 1.055*math.Pow(x, 1/2.4) - 0.055
-		}},
-		{"Full to 16-235", func(x float64) float64 { return (16 + 219*x) / 255 }},
-		{"16-235 to full", func(x float64) float64 { return (255*x - 16) / 219 }},
-	} {
-		ch := func(v int) int { return clip(int(math.Round(255 * curve.convert(float64(v)/255)))) }
-		table := grid(func(r, g, b int) (int, int, int) { return ch(r), ch(g), ch(b) })
-		add(Record{Name: curve.name, table: table}, Conversion)
+		}
 	}
 	return list, nil
-})
-
-// Five RGB control points map the neutral axis from black through mid-grey
-// to white. Saturation is a percentage of the original chroma. Zero gives
-// a gradient map, used for the monochrome and duotone looks.
-type look struct {
-	name       string
-	group      LUTCategory
-	saturation int
-	ramp       [5]uint32
 }
 
-var looks = [...]look{
-	{"Soft daylight", Everyday, 93, [5]uint32{0x08090a, 0x484747, 0x918c86, 0xcfcac4, 0xfffdf8}},
-	{"Clear sky", Everyday, 117, [5]uint32{0x02050b, 0x323d47, 0x7c858b, 0xc5cbd0, 0xfcfdff}},
-	{"Honey light", Everyday, 101, [5]uint32{0x100d12, 0x503e35, 0xa28167, 0xe5c79e, 0xfff6dc}},
-	{"Pastel mint", Everyday, 76, [5]uint32{0x111b1c, 0x465855, 0x879b91, 0xc7d5c9, 0xfffdf1}},
-
-	{"Dust and sun", Cinematic, 71, [5]uint32{0x150f0d, 0x483727, 0x927255, 0xdcae79, 0xffecc9}},
-	{"Cold steel", Cinematic, 54, [5]uint32{0x020712, 0x203245, 0x607589, 0xb4c5d1, 0xf2f7fa}},
-	{"Rosewood", Cinematic, 86, [5]uint32{0x0f0711, 0x432439, 0x925b63, 0xdaaa98, 0xffecdb}},
-
-	{"Blue hour", Night, 105, [5]uint32{0x030725, 0x14205a, 0x3c5795, 0x829ed0, 0xe7ebff}},
-	{"Neon rain", Night, 138, [5]uint32{0x09051b, 0x221347, 0x733f84, 0xce8fb6, 0xd4fbff}},
-	{"Sodium glow", Night, 78, [5]uint32{0x090705, 0x35200d, 0x8e4615, 0xf19330, 0xffedac}},
-	{"Moon silver", Night, 22, [5]uint32{0x00030a, 0x1a252c, 0x4c646f, 0x98b1b8, 0xe9f3f3}},
-
-	{"Cyanotype", Creative, 0, [5]uint32{0x021237, 0x083870, 0x3178a6, 0x93c1d0, 0xfffbee}},
-	{"Copper teal", Creative, 0, [5]uint32{0x031d25, 0x125356, 0x887259, 0xe79857, 0xffe4ad}},
-	{"Cherry ink", Creative, 0, [5]uint32{0x140b21, 0x510f35, 0xc02450, 0xff8f8a, 0xfff1de}},
-	{"Solar", Creative, 66, [5]uint32{0x040b20, 0x557db3, 0xf5dfbe, 0xb04b27, 0x151320}},
-}
-
-func (l look) grade(r, g, b int) (int, int, int) {
-	y, _, _ := ycc(r, g, b)
-	i := y / 64
-	span := min(64, 255-i*64)
-	t := y - i*64
-	channel := func(in, shift int) int {
-		a := int(l.ramp[i] >> shift & 255)
-		b := int(l.ramp[i+1] >> shift & 255)
-		return clip((a*(span-t)+b*t+span/2)/span + (in-y)*l.saturation/100)
+// An installation preset changes membership without resetting edits or
+// duplicating an imported copy of a catalog entry.
+func SelectLUTs(current []LUT, all bool) []LUT {
+	// The shelf has already loaded this immutable catalog. The camera
+	// builder checks capacity against the combined film and LUT count.
+	preset, _ := PresetLUTs(all)
+	out := slices.Clone(current)
+	for i := range out {
+		v := &out[i]
+		v.Excluded = !all && !v.Featured()
+		v.Quick = v.Featured()
 	}
-	return channel(r, 16), channel(g, 8), channel(b, 0)
+	return append(out, missingLUTs(out, preset)...)
+}
+
+type BrowseOptions struct {
+	Query      string
+	Compatible bool
+	Category   LUTCategory
+	ByName     bool
+	Downloads  map[string]int
+}
+
+func (c *CreatorLook) Count(downloads map[string]int) int {
+	if n, ok := downloads[c.Code]; ok {
+		return n
+	}
+	return c.Downloads
+}
+
+func Browse(items []CreatorLook, filter BrowseOptions) []*CreatorLook {
+	q := strings.ToLower(strings.TrimSpace(filter.Query))
+	var shown []*CreatorLook
+	for i := range items {
+		c := &items[i]
+		if filter.Category != 0 && filter.Category != c.Group {
+			continue
+		}
+		v := c.LUT()
+		if filter.Compatible && !v.Adapted() || !v.Matches(q) {
+			continue
+		}
+		shown = append(shown, c)
+	}
+	slices.SortFunc(shown, func(a, b *CreatorLook) int {
+		if !filter.ByName {
+			if n := cmp.Compare(b.Count(filter.Downloads), a.Count(filter.Downloads)); n != 0 {
+				return n
+			}
+		}
+		return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
+	})
+	return shown
 }

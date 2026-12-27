@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -80,8 +81,7 @@ func (f *slot) apply(e film.Entry) {
 }
 
 type studio struct {
-	options          launch
-	sim              *simWindow
+	simulatorSupport
 	lastLUT          bool
 	paneWidth        *ui.Signal[float32]
 	paneHidden       *ui.Signal[bool]
@@ -117,6 +117,14 @@ type studio struct {
 	nextID           int
 	importing        *ui.Signal[bool]
 	lutIndex         *ui.Signal[int]
+	lutTab           *ui.Signal[int]
+	filmFilter       *libraryFilter
+	lutFilter        *libraryFilter
+	gallery          *galleryState
+	look             *ui.Signal[*film.CreatorLook]
+	refreshing       *ui.Signal[bool]
+	downloads        *ui.Signal[map[string]int]
+	community        []film.CreatorLook
 }
 
 func newStudio(path string) (*studio, error) {
@@ -128,6 +136,10 @@ func openStudio(path string, english bool) (*studio, error) {
 		return nil, err
 	}
 	shelf, err := film.Load(path, films, english)
+	if err != nil {
+		return nil, err
+	}
+	community, err := film.Community()
 	if err != nil {
 		return nil, err
 	}
@@ -154,8 +166,11 @@ func openStudio(path string, english bool) (*studio, error) {
 	}), prefs: makePrefs(shelf.Preferences),
 		selected: ui.NewSignal(names[0]), page: ui.NewSignal(0), sample: ui.NewSignal(0), english: ui.NewSignal(english),
 		compare: ui.NewSignal(false), wipe: ui.NewSignal(50.0), photos: samples(), local: ui.NewSignal[*photo](nil), camera: camera,
-		logo: logo, maximized: ui.NewSignal(false),
+		logo: logo, maximized: ui.NewSignal(false), community: community, lutTab: ui.NewSignal(0), refreshing: ui.NewSignal(false),
 		luts: map[int]*lutSlot{}, lutOrder: ui.NewSignalFunc([]int{}, slices.Equal), lutIndex: ui.NewSignal(0), importing: ui.NewSignal(false)}
+	a.downloads = ui.NewSignalFunc[map[string]int](nil, maps.Equal)
+	a.filmFilter, a.lutFilter = newLibraryFilter(), newLibraryFilter()
+	a.look = ui.NewSignal[*film.CreatorLook](nil)
 	a.appendLUTs(shelf.LUTs)
 	return a, nil
 }
@@ -187,7 +202,7 @@ func (a *studio) confirmClose(e *mygo.CloseEvent) {
 		e.PreventDefault()
 		return
 	}
-	if !a.pending() {
+	if !a.unsaved() {
 		return
 	}
 	e.PreventDefault()
@@ -224,22 +239,13 @@ func main() {
 		}
 		a.detect = camera.Detect
 		a.settings = settings
-		a.options = options
+		a.downloads.Set(settings.Downloads)
 		exe, _ := os.Executable()
 		a.folder = filepath.Dir(exe)
 		a.device = camera.Backend(a.folder)
 		image, _ := release.Preferred(a.folder)
 		a.firmware.Set(release.Firmware(image))
-		if options.sim || strings.EqualFold(filepath.Base(exe), "prismanta-sim.exe") {
-			if options.check {
-				if err := a.checkSim(); err != nil {
-					fmt.Fprintln(consoleOutput(os.Stderr), err)
-					os.Exit(1)
-				}
-				mygo.App.Quit()
-				return
-			}
-			a.openSim()
+		if a.startSim(options) {
 			return
 		}
 		a.start(options)
@@ -262,9 +268,7 @@ func main() {
 		}
 		a.window.OnClosed(func() {
 			a.closing = true
-			if a.sim != nil {
-				a.sim.window.Close()
-			}
+			a.closeSim()
 		})
 	})
 	err = mygo.App.Run()

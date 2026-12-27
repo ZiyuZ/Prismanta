@@ -416,12 +416,38 @@ static void g100d_hal_log_msg(const char *msg) {
     (void)msg;
 }
 
+static void g100d_hal_photo_style_get(uint8_t *s, uint8_t *c) {
+    /* Read the master: it is the sync source and what the stock apply
+     * reads, so it reflects a set() immediately (the live copy lags the
+     * background sync by up to ~0.5 s). */
+    if (s != NULL) {
+        *s = *(const volatile uint8_t *)G100D_STYLE_MASTER_S_RAM;
+    }
+    if (c != NULL) {
+        *c = *(const volatile uint8_t *)G100D_STYLE_MASTER_C_RAM;
+    }
+}
+
+static void g100d_hal_photo_style_set(uint8_t s, uint8_t c) {
+    /* RAM cells only; never Flash. Write the master (sync source, read by
+     * the stock apply on events such as shutter half-press) and the live
+     * copy (instant OSD); the background sync propagates the master to all
+     * other copies within ~0.5 s. */
+    *(volatile uint8_t *)G100D_STYLE_MASTER_S_RAM = s;
+    *(volatile uint8_t *)G100D_STYLE_MASTER_C_RAM = c;
+    *(volatile uint8_t *)G100D_STYLE_S_RAM = s;
+    *(volatile uint8_t *)G100D_STYLE_C_RAM = c;
+}
+
 static const prismanta_hal_t g_g100d_hal = {
     .ticks_ms = g100d_hal_ticks_ms,
     .file_read = g100d_hal_file_read,
     .file_write_atomic = g100d_hal_file_write_atomic,
     .lut3d_apply_9x9x9 = g100d_hal_lut3d_apply_9x9x9,
     .log_msg = g100d_hal_log_msg,
+    .photo_style_map = g100d_photo_style_map,
+    .photo_style_get = g100d_hal_photo_style_get,
+    .photo_style_set = g100d_hal_photo_style_set,
 };
 
 const prismanta_hal_t *g100d_target_hal(void) {

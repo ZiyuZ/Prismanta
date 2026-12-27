@@ -26,13 +26,8 @@ if ($Product -eq 'firmware' -or !$Release) {
     Copy-Item -LiteralPath (Join-Path (./studio/target.ps1 -Preset g100d-arm-gcc) 'G100DLDR.BIN') -Destination $bin
 }
 if ($Product -eq 'studio') {
-    cmake --preset sim-zig-cc
-    cmake --build --preset sim-zig-cc
     ./studio/build.ps1 -Mode build -Package
-    foreach ($file in 'prismanta-studio.exe','prismanta-sim.exe') {
-        Copy-Item -LiteralPath (Join-Path $target "mygo/$file") -Destination (Join-Path $inputDir $file)
-    }
-    Copy-Item -LiteralPath (Join-Path (./studio/target.ps1 -Preset sim-zig-cc) 'prismanta_sim.dll') -Destination $inputDir
+    Copy-Item -LiteralPath (Join-Path $target 'mygo/release/prismanta-studio.exe') -Destination $inputDir
 }
 Copy-Item -LiteralPath 'third_party/nova/LICENSE' -Destination (Join-Path $inputDir 'NOVA-LICENSE.txt')
 Copy-Item -LiteralPath 'third_party/nova/OFL-Barlow.txt' -Destination (Join-Path $inputDir 'Barlow-OFL.txt')

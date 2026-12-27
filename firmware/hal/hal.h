@@ -42,6 +42,25 @@ typedef enum {
     PRISMANTA_TOUCH_MOVE = 3,
 } prismanta_touch_phase_t;
 
+/* NLUT record +23 after 'P','S'. Keep in sync with Studio's base style
+ * codes. These are resource identifiers, independent of a body's menu IDs. */
+enum {
+    PRISMANTA_STYLE_STD = 1,
+    PRISMANTA_STYLE_NAT = 2,
+    PRISMANTA_STYLE_VLOG = 3,
+    PRISMANTA_STYLE_CNEV2 = 4,
+    PRISMANTA_STYLE_VIVD = 5,
+    PRISMANTA_STYLE_LMONOD = 6,
+    PRISMANTA_STYLE_PORT = 7,
+    PRISMANTA_STYLE_LAND = 8,
+    PRISMANTA_STYLE_LMONO = 9,
+    PRISMANTA_STYLE_CNED2 = 10,
+    PRISMANTA_STYLE_LCLASN = 11,
+    PRISMANTA_STYLE_709L = 12,
+    PRISMANTA_STYLE_FLAT = 13,
+    PRISMANTA_STYLE_LEICAMONO = 14,
+};
+
 typedef struct {
     uint16_t width;
     uint16_t height;
@@ -59,6 +78,11 @@ typedef struct {
     int (*file_write_atomic)(const char *path, const void *src, size_t len);
     int (*lut3d_apply_9x9x9)(const uint8_t *packed_lut, size_t len);
     void (*log_msg)(const char *msg);
+    /* Map a base tag (0 untagged, 255 unknown) to the body style byte,
+     * or -1 for notification only. get/set access RAM, never Flash. */
+    int (*photo_style_map)(uint8_t tag);
+    void (*photo_style_get)(uint8_t *s, uint8_t *c);
+    void (*photo_style_set)(uint8_t s, uint8_t c);
 } prismanta_hal_t;
 
 #ifdef __cplusplus

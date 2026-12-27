@@ -44,13 +44,13 @@ func (a *studio) titleBar(l lang) {
 			return t("与相机同步", "Sync with camera")
 		}).Disabled(a.importing.Get).Style(flatButton, s.Width(34), s.Height(30), s.Radius(7), s.Dynamic(func() s.Attr {
 			if pending.Get() {
-				return s.Of(s.Background(s.RGBA(242, 152, 28, .16)), s.TextColor(s.Hex("#d67a0b")), s.Hover(s.Background(s.RGBA(242, 152, 28, .26))))
+				return s.Of(s.Background(s.RGBA(242, 152, 28, .16)), s.TextColor(marker), s.Hover(s.Background(s.RGBA(242, 152, 28, .26))))
 			}
 			return muted
 		})).OnClick(func() { a.beginSync(false) }).Children(func() {
 			ui.Icon(syncIcon).Style(s.Width(18), s.Height(18))
 			ui.Show(pending.Get, func() {
-				ui.Box().Style(reveal, s.Position(s.Absolute), s.Right(3), s.Top(3), s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Hex("#e38319")))
+				ui.Box().Style(reveal, s.Position(s.Absolute), s.Right(3), s.Top(3), s.Width(6), s.Height(6), s.Radius(3), s.Background(marker))
 			})
 		})
 		ui.Box().Style(s.Width(6))

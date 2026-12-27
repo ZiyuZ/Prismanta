@@ -45,11 +45,10 @@ func (a *studio) view() {
 					ui.DynamicOn(a.page.Get, func(page int) {
 						enter := pageEnter(previous, page)
 						previous = page
-						if page == 1 || page == 2 {
-							a.lastLUT = page == 2
-						}
 						if page == 0 {
 							a.home(lang(en), enter)
+						} else if page == 2 {
+							a.lutWorkspace(lang(en), enter)
 						} else if page == 3 {
 							a.preferences(lang(en), enter)
 						} else {

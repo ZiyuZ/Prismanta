@@ -23,6 +23,33 @@ static inline bool g100d_native_log(uint8_t style, uint8_t custom) {
     return style == 14u || (style >= 7u && style <= 10u && custom == 14u);
 }
 
+/* Photo Style bytes. The stock background sync copies the MASTER struct
+ * (base 0x06D09840) over the live struct (base 0x0865EE70) and all other
+ * copies every ~0.1-0.5 s; the stock color apply reads the master on
+ * events (shutter half-press, menu actions). Verified on V1.5 hardware:
+ * writing the master propagates to every copy within ~0.5 s, while writing
+ * only the live copy is reverted by the sync. s is the selected slot, c its
+ * base style; both equal the style byte for the fixed styles:
+ * STD=0, VIVID=1, NAT=2, L.MONOD=16, V-Log L=14. */
+#define G100D_STYLE_MASTER_S_RAM 0x06D09E04u
+#define G100D_STYLE_MASTER_C_RAM 0x06D09E0Eu
+#define G100D_STYLE_S_RAM       0x0865F434u  /* live copy (sync target) */
+#define G100D_STYLE_C_RAM       0x0865F43Eu  /* live copy (sync target) */
+
+/* Fixed stills styles from the MC3231 style table. The stock monochrome
+ * check groups Mono (3), L.Monochrome (4) and L.Monochrome D (16).
+ * V-Log L requires stock ISO/mode checks. Cinelike V/D are not V2/D2. */
+static inline int g100d_photo_style_map(uint8_t tag) {
+    switch (tag) {
+    case PRISMANTA_STYLE_STD: return 0;
+    case PRISMANTA_STYLE_VIVD: return 1;
+    case PRISMANTA_STYLE_NAT: return 2;
+    case PRISMANTA_STYLE_LMONO: return 4;
+    case PRISMANTA_STYLE_LMONOD: return 16;
+    default: return -1;
+    }
+}
+
 /* Any MC3231 movie activity flag inhibits still effects and updates. */
 static inline bool g100d_movie_busy(uint32_t status, uint8_t flag_a,
                                     uint8_t flag_b, uint8_t flag_c) {

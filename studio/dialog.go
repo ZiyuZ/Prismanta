@@ -13,6 +13,7 @@ type action struct {
 type dialog struct {
 	title, detail string
 	busy          bool
+	body          func()
 	actions       []action
 }
 
@@ -25,13 +26,20 @@ func (a *studio) dialogHost() {
 		}
 	})
 	ui.DialogFor(a.dialog, func(d *dialog, panel ui.Element) {
-		panel.Style(s.Width(460), s.Padding(22), s.Gap(16))
+		width := float32(460)
+		if d.body != nil || len(d.actions) > 3 {
+			width = 600
+		}
+		panel.Style(s.Width(width), s.Padding(22), s.Gap(16))
 		ui.Text(d.title).Style(title)
 		if d.busy {
 			ui.ProgressBar(-1).Style(s.Width(s.Fill))
 		}
 		if d.detail != "" {
-			ui.Text(d.detail).Style(muted, s.MaxWidth(416))
+			ui.Text(d.detail).Style(muted, s.MaxWidth(width-46))
+		}
+		if d.body != nil {
+			d.body()
 		}
 		if len(d.actions) == 0 {
 			return

@@ -114,7 +114,7 @@ func TestCameraSync(t *testing.T) {
 
 func TestRefreshCatalog(t *testing.T) {
 	v, old, _ := setup(t)
-	old.LUTs = old.LUTs[:11]
+	old.LUTs = film.SelectLUTs(old.LUTs, true)[:11]
 	old.LUTs[0], old.LUTs[8] = old.LUTs[8], old.LUTs[0]
 	old.LUTs[0].Quick, old.LUTs[0].Strength = true, 73
 	for i := range old.Films {
@@ -149,7 +149,7 @@ func TestRefreshCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.CameraLUTCount() != 11 || len(local.LUTs) != 30 || !slices.Equal(local.LUTs[:11], old.LUTs) {
+	if p.CameraLUTCount() != 11 || len(local.LUTs) != 11 || !slices.Equal(local.LUTs[:11], old.LUTs) {
 		t.Fatal("lost saved LUTs")
 	}
 	saved, err := p.Commit()
@@ -160,7 +160,7 @@ func TestRefreshCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.before.index[12+5] != 1 || p.before.layout.films != 16 || p.CameraLUTCount() != 30 || !slices.Equal(p.Camera.LUTs, local.LUTs) {
+	if p.before.index[12+5] != 1 || p.before.layout.films != 16 || p.CameraLUTCount() != 11 || !slices.Equal(p.Camera.LUTs, local.LUTs) {
 		t.Fatal("catalog refresh changed the selection or missed a category update")
 	}
 }
@@ -209,6 +209,7 @@ func TestDisconnectedAfterWrite(t *testing.T) {
 
 func TestAllFilms(t *testing.T) {
 	_, s, _ := setup(t)
+	s.LUTs = film.SelectLUTs(s.LUTs, true)
 	for i := range s.Films {
 		s.Films[i].Excluded = false
 	}

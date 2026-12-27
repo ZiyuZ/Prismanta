@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -8,12 +9,16 @@ import (
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
 	"github.com/ZiyuZ/Prismanta/studio/film"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
+func (a *studio) unsaved() bool {
+	return !a.saved.Get().Equal(a.entries())
+}
+
 func (a *studio) pending() bool {
-	saved := a.saved.Get()
-	return saved.Pending || !saved.Equal(a.entries())
+	return a.saved.Get().Pending || a.unsaved()
 }
 
 func (a *studio) finishClose() {
@@ -25,17 +30,21 @@ func (a *studio) finishClose() {
 
 func (a *studio) askToClose() {
 	t := lang(a.english.Peek()).t
-	if a.writing || !a.pending() {
+	if a.writing || !a.unsaved() {
 		return
 	}
-	detail := t("可将更改保存在本机，下次连接相机时再同步。", "Keep changes on this computer and sync the next time you connect.")
-	later := action{t("稍后同步", "Sync later"), func() { a.saveDraft(true) }}
+	sync := action{t("同步并退出", "Sync and exit"), func() { a.beginSync(true) }}
 	if a.path == "" {
-		detail = t("临时模式不会保存本次更改。", "Temporary mode does not save changes.")
-		later = action{t("放弃更改", "Discard"), a.finishClose}
+		a.ask(t("有更改尚未同步到相机", "Unsynced changes"), t("临时模式不会保存本次更改。", "Temporary mode does not save changes."),
+			a.cancel(), action{t("放弃更改", "Discard"), a.finishClose}, sync)
+		return
 	}
-	a.ask(t("有更改尚未同步到相机", "Unsynced changes"), detail, a.cancel(), later, action{t("同步并退出", "Sync and exit"), func() { a.beginSync(true) }})
+	a.ask(t("退出前保存更改？", "Save changes before exiting?"),
+		t("可以先保存到本机，稍后再同步。放弃本次修改会保留上次保存的设置。", "Save locally to sync later. Discarding edits keeps your last saved settings."),
+		a.cancel(), action{t("放弃本次修改", "Discard edits"), a.finishClose},
+		action{t("保存并退出", "Save and exit"), func() { a.saveDraft(true) }}, sync)
 }
+
 func (a *studio) saveDraft(exit bool) {
 	t := lang(a.english.Peek()).t
 	shelf := a.entries()
@@ -125,10 +134,10 @@ func (a *studio) syncError(err error, exit bool) {
 		detail = t("相机资源库格式无效或不兼容。请检查存储卡。", "Invalid or incompatible camera library. Check the SD card.")
 	}
 	actions := []action{a.cancel()}
-	if a.pending() && a.path != "" {
+	if a.unsaved() && a.path != "" {
 		label := t("保留在本机", "Keep locally")
 		if exit {
-			label = t("稍后同步", "Sync later")
+			label = t("保存并退出", "Save and exit")
 		}
 		actions = append(actions, action{label, func() { a.saveDraft(exit) }})
 	}
@@ -139,36 +148,142 @@ func (a *studio) syncError(err error, exit bool) {
 	a.ask(title, detail, append(actions, next)...)
 }
 
-func summary(s film.Shelf, totalLUTs int, l lang) string {
-	films, quick := 0, 0
+func selectionCounts(s film.Shelf) (films, quick int) {
 	for _, e := range s.Films {
 		if !e.Excluded {
 			films++
 		}
 	}
 	for _, v := range s.LUTs {
-		if v.Quick {
+		if !v.Excluded && v.Quick {
 			quick++
 		}
 	}
+	return films, quick
+}
+
+func summary(s film.Shelf, totalLUTs int, l lang) string {
+	films, quick := selectionCounts(s)
 	return fmt.Sprintf(l.t("%d 款胶片  ·  %d 个 LUT（%d 个快捷）", "%d films  ·  %d LUTs (%d pinned)"), films, totalLUTs, quick)
+}
+
+type syncRow struct{ field, camera, local string }
+
+func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
+	t := l.t
+	var rows []*syncRow
+	add := func(field, left, right string) {
+		if left != right {
+			rows = append(rows, &syncRow{field, left, right})
+		}
+	}
+	number := func(field string, left, right int) {
+		add(field, fmt.Sprint(left), fmt.Sprint(right))
+	}
+	toggle := func(on bool) string { return []string{t("关", "Off"), t("开", "On")}[option(on)] }
+	language := func(en bool) string { return lang(en).t("简体中文", "English") }
+	mode := []string{film.Prompt: t("提示", "Prompt"), film.Auto: t("自动", "Auto"), film.Off: t("关", "Off")}
+	c, d := p.Camera.Preferences, p.Local.Preferences
+	add(t("菜单快捷键", "Shortcut"), l.shortcut(c), l.shortcut(d))
+	add(t("菜单语言", "Menu language"), language(c.English), language(d.English))
+	add(t("固件更新检查", "Firmware updates"), mode[c.UpdateMode], mode[d.UpdateMode])
+	add(t("开机恢复上次效果", "Restore on startup"), toggle(c.RestoreLast), toggle(d.RestoreLast))
+	add(t("半按快门退出菜单", "Half-press to exit"), toggle(c.HalfExit), toggle(d.HalfExit))
+	cFilms, cQuick := selectionCounts(p.Camera)
+	lFilms, lQuick := selectionCounts(p.Local)
+	number(t("胶片数量", "Films"), cFilms, lFilms)
+	number(t("LUT 数量", "LUTs"), film.Included(p.Camera.LUTs), film.Included(p.Local.LUTs))
+	number(t("快捷 LUT 数量", "Pinned LUTs"), cQuick, lQuick)
+
+	position := func(v film.SyncItem) string {
+		if v.Position == 0 {
+			return "—"
+		}
+		if v.Quick {
+			return fmt.Sprintf(t("#%d · 快捷", "#%d · Pinned"), v.Position)
+		}
+		return fmt.Sprintf("#%d", v.Position)
+	}
+	levels := l.jpegLevels()
+	levels[0] = t("保留机身值", "Keep camera value")
+	input := func(log bool) string { return []string{t("标准", "Standard"), "V-Log L"}[option(log)] }
+	for _, change := range film.ResourceChanges(p.Camera, p.Local) {
+		x, y := change.Camera, change.Local
+		kind, order := t("胶片", "Film"), t("胶片顺序", "Film order")
+		if change.LUT {
+			kind, order = "LUT", t("LUT 顺序", "LUT order")
+		}
+		name := " · " + cmp.Or(x.Name, y.Name)
+		if x.Position == 0 || y.Position == 0 {
+			add(kind+name, position(x), position(y))
+			continue
+		}
+		if x.Name != y.Name {
+			add(t("LUT 名称", "LUT name"), x.Name, y.Name)
+		}
+		if change.Reordered {
+			number(order+name, x.Position, y.Position)
+		}
+		if x.Version != y.Version {
+			scans := a.slots[x.Name].scans
+			add(t("扫描版本", "Scan")+name, scans[x.Version], scans[y.Version])
+		}
+		add(t("快捷 LUT", "Pinned")+name, toggle(x.Quick), toggle(y.Quick))
+		add(t("输入色彩", "Input")+name, input(x.Tune.VLog), input(y.Tune.VLog))
+		add(t("强度", "Strength")+name, fmt.Sprint(x.Tune.Strength)+"%", fmt.Sprint(y.Tune.Strength)+"%")
+		number(t("对比度", "Contrast")+name, x.Tune.Contrast, y.Tune.Contrast)
+		number(t("色温", "Warmth")+name, x.Tune.Warm, y.Tune.Warm)
+		number(t("色调", "Tint")+name, x.Tune.Tint, y.Tune.Tint)
+		number(t("阴影", "Shadows")+name, x.Tune.Shadows, y.Tune.Shadows)
+		number(t("高光", "Highlights")+name, x.Tune.Highlights, y.Tune.Highlights)
+		add(t("JPEG 颗粒", "JPEG grain")+name, levels[x.Grain], levels[y.Grain])
+		add(t("黑柔", "Diffusion")+name, levels[x.Tune.Diffusion], levels[y.Tune.Diffusion])
+		add(t("光晕", "Halation")+name, levels[x.Tune.Halation], levels[y.Tune.Halation])
+	}
+	return rows
+}
+
+func syncTable(rows []*syncRow, l lang, scroll *ui.ScrollState) {
+	if len(rows) == 0 {
+		ui.Text(l.t("所选资源和机身偏好一致。", "Selected resources and camera preferences match."))
+		return
+	}
+	const height = 34
+	line := func(r *syncRow, style s.Attr) {
+		ui.Row().Style(row, s.Height(height), s.Padding(0, 14, 0, 8), style).Children(func() {
+			ui.Text(r.field).Style(grow, s.MaxLines(1)).Tooltip(r.field)
+			for _, v := range []string{r.camera, r.local} {
+				ui.Text(v).Style(s.Width(135), s.MaxLines(1)).Tooltip(v)
+			}
+		})
+	}
+	ui.Column().Children(func() {
+		line(&syncRow{fmt.Sprintf(l.t("差异项 · %d", "Differences · %d"), len(rows)), l.t("相机", "Camera"), "Studio"},
+			s.Of(s.Background(s.Palette.Surface), s.FontWeight(s.Bold)))
+		ui.List(rows, func(r *syncRow) *syncRow { return r }, func(r *syncRow, _ ui.ListRow) {
+			line(r, s.Attr{})
+		}).RowHeight(height).TrackScroll(scroll).Style(s.Height(float32(min(len(rows), 8) * height)))
+	})
 }
 
 func (a *studio) review(p *camera.Plan, exit bool) {
 	l := lang(a.english.Peek())
 	t := l.t
 	title := t("与相机同步", "Sync with camera")
-	detail := "LUMIX DC-G100D  ·  " + p.Target.Drive + "\n" + t("相机  ", "Camera  ") + summary(p.Camera, p.CameraLUTCount(), l) + "\n" + t("本机  ", "Studio  ") + summary(p.Local, len(p.Local.LUTs), l)
-	if p.Conflict {
-		detail += t("\n\n尚未与此配置同步。写入将替换相机上的胶片、LUT 和机身偏好。", "\n\nThis configuration has not been synced. Writing replaces the camera’s films, LUTs and preferences.")
+	detail := "LUMIX DC-G100D  ·  " + p.Target.Drive
+	if p.Conflict && !p.Target.ReadOnly {
+		detail += t("\n尚未与此配置同步。写入将替换相机上的胶片、LUT 和机身偏好。", "\nThis setup hasn’t been synced. Writing replaces camera films, LUTs and preferences.")
 	}
+	rows, scroll := a.syncRows(p, l), ui.NewScrollState()
+	comparison := &dialog{title: title, body: func() { syncTable(rows, l, scroll) }}
+	back := action{t("返回差异列表", "Back to comparison"), func() { a.dialog.Set(comparison) }}
 	actions := []action{a.cancel(), {t("采用相机设置", "Use camera settings"), func() {
 		read := func() { a.applyPlan(p, false, exit) }
 		if !a.pending() {
 			read()
 			return
 		}
-		a.ask(t("替换本机更改？", "Replace local changes?"), t("使用相机上的设置替换尚未同步的本机更改。", "Replace pending local changes with the camera settings."), a.cancel(), action{t("采用相机设置", "Use camera settings"), read})
+		a.ask(t("替换 Studio 中的更改？", "Replace changes in Studio?"), t("相机设置将覆盖 Studio 中尚未同步的更改。", "Camera settings will replace unsynced changes in Studio."), back, action{t("采用相机设置", "Use camera settings"), read})
 	}}}
 	if p.Target.ReadOnly {
 		detail += t("\n存储卡只读。", "\nThe SD card is read-only.")
@@ -179,10 +294,11 @@ func (a *studio) review(p *camera.Plan, exit bool) {
 				write()
 				return
 			}
-			a.ask(t("替换相机设置？", "Replace camera settings?"), t("相机中独有的设置和资源将从菜单中移除。照片和固件不受影响。", "Camera-only settings and resources will be removed from the menu. Photos and firmware are unaffected."), a.cancel(), action{t("确认替换", "Replace"), write})
+			a.ask(t("替换相机设置？", "Replace camera settings?"), t("相机独有的资源将从菜单中移除。标为“保留”的参数沿用机身值，照片和固件不受影响。", "Camera-only resources will leave the menu. Values marked Keep stay unchanged. Photos and firmware are unaffected."), back, action{t("确认替换", "Replace"), write})
 		}})
 	}
-	a.ask(title, detail, actions...)
+	comparison.detail, comparison.actions = detail, actions
+	a.dialog.Set(comparison)
 }
 
 func (a *studio) applyPlan(p *camera.Plan, write, exit bool) {
@@ -240,6 +356,7 @@ func (a *studio) saveLocal(s film.Shelf) error {
 }
 
 func (a *studio) useCamera(s film.Shelf) {
+	a.clearLibraryFilters()
 	names := make([]string, 0, len(s.Films))
 	for _, e := range s.Films {
 		f := a.slots[e.Name]

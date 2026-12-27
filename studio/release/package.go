@@ -13,7 +13,7 @@ import (
 )
 
 var firmwareFiles = []string{File, File + ".version", "NOVA-LICENSE.txt", "Barlow-OFL.txt", "NotoSansSC-OFL.txt", "README.md", "README.zh-CN.md", "manifest.json"}
-var files = append([]string{"prismanta-sim.exe", "prismanta_sim.dll", app}, firmwareFiles...)
+var files = append([]string{app}, firmwareFiles...)
 
 func archiveName(v string, studio bool) string {
 	if studio {

@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 /* Firmware releases are independent of Studio and Panasonic's system version. */
-#define PRISMANTA_FIRMWARE_VERSION "0.2.0"
+#define PRISMANTA_FIRMWARE_VERSION "0.2.1"
 #define PRISMANTA_SIM_WIDTH       960u
 #define PRISMANTA_SIM_HEIGHT      640u
 #define PRISMANTA_STATUS_Y        584u
@@ -191,6 +191,17 @@ int prismanta_app_load_lut_pack(prismanta_app_t *app, const char *path, uint8_t 
 
 void prismanta_app_set_hud(prismanta_app_t *app, uint8_t guide_mode, uint8_t dim_level, uint8_t safe_on);
 int prismanta_app_is_lut_active(const prismanta_app_t *app);
+
+/* Photo Style auto-switch poll. The target calls this once per UI iteration
+ * (never while recording); the simulator calls it once per rendered frame.
+ * Reads the active resource's base-style tag and switches/restores the body
+ * style bytes through the HAL. Safe to call with any HAL (NULL members are
+ * treated as "no auto-switch support"). */
+void prismanta_app_update_photo_style(prismanta_app_t *app);
+/* Advance the OSD clock without rendering the scene. Returns true when
+ * an expired notification needs a full menu repaint. */
+bool prismanta_app_advance_time(prismanta_app_t *app, uint32_t dt_ms);
+uint32_t prismanta_app_notice_ms(const prismanta_app_t *app);
 
 void prismanta_app_close_menu(prismanta_app_t *app);
 void prismanta_app_cancel_menu(prismanta_app_t *app);

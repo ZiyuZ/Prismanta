@@ -4,6 +4,40 @@
 
 _Static_assert(sizeof(prismanta_app_t) <= 72u, "prismanta_app_t must stay <= 72 bytes");
 
+/* Photo Style auto-switch session state. Lives outside prismanta_app_t (hard
+ * 72-byte invariant) as a single-owner file static, mirroring the renderer's
+ * static preview table. The owner pointer binds the session to the live app;
+ * a different app calling in resets the session instead of inheriting another
+ * app's switch. */
+typedef struct {
+    prismanta_app_t *owner;
+    uint8_t tag_active;   /* tag we switched the body for, 0 = none */
+    uint8_t saved_s;      /* body style bytes captured before our switch */
+    uint8_t saved_c;
+    uint8_t conflict;     /* body bytes diverged while we were active */
+    uint8_t warned_tag;   /* last unsupported tag notified, 0 = none */
+    uint8_t notify_id;    /* PM_NOTIFY_*, 0 = no notification */
+    uint8_t notify_tag;   /* tag the current notification refers to */
+    uint16_t notify_ms;   /* remaining notification display time */
+} pm_style_session_t;
+
+static pm_style_session_t g_style;
+
+static void pm_zero_style(void) {
+    uint8_t *p = (uint8_t *)&g_style;
+    for (size_t i = 0u; i < sizeof(g_style); ++i) {
+        p[i] = 0u;
+    }
+}
+
+enum {
+    PM_NOTIFY_NONE = 0,
+    PM_NOTIFY_SWITCHED,
+    PM_NOTIFY_RESTORED,
+    PM_NOTIFY_CONFLICT,
+    PM_NOTIFY_UNSUPPORTED,
+};
+
 /* =========================================================================
  * Static layout constants for 960x640 G100D OSD (Q.MENU-style overlay)
  * ========================================================================= */
@@ -198,6 +232,13 @@ static void pm_str_copy(char *dst, size_t cap, const char *src) {
         }
     }
     dst[i] = '\0';
+}
+
+static void pm_str_append(char *dst, size_t cap, const char *src) {
+    const size_t n = pm_strlen(dst);
+    if (n < cap) {
+        pm_str_copy(dst + n, cap - n, src);
+    }
 }
 
 /* =========================================================================
@@ -1631,7 +1672,7 @@ static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, p
     const uint8_t lang = app->lang_id;
     if (!count) {
         const char *hint = pm_lib(app) && pm_lib(app)->films == app->lut_count
-            ? pm_tr(lang, "请用 Studio 添加自定义 LUT", "Import a .cube in Studio and sync to camera")
+            ? pm_tr(lang, "请用 Studio 添加 LUT", "Add LUTs in Studio and sync to camera")
             : pm_tr(lang, "空", "Empty");
         pm_draw_text_center(fb, CONTENT_X, CONTENT_Y, CONTENT_W, CONTENT_H,
                             hint, 0, 180, 180, 190, 255);
@@ -1993,6 +2034,15 @@ void prismanta_app_init(prismanta_app_t *app, const prismanta_hal_t *hal) {
     if (app == NULL) {
         return;
     }
+    /* Re-initializing the session's owner app: undo any active body switch
+     * before dropping the session, so a re-init never strands the body in a
+     * switched style. */
+    if (g_style.owner == app) {
+        if (g_style.tag_active != 0u && hal != NULL && hal->photo_style_set != NULL) {
+            hal->photo_style_set(g_style.saved_s, g_style.saved_c);
+        }
+        pm_zero_style();
+    }
     pm_zero_app(app);
     app->hal = hal;
     app->menu_open = 1u;
@@ -2076,6 +2126,180 @@ int prismanta_app_is_lut_active(const prismanta_app_t *app) {
         return 0;
     }
     return prismanta_active_table(app) != NULL ? 1 : 0;
+}
+
+/* =========================================================================
+ * Photo Style base-tag auto-switch
+ * ========================================================================= */
+/* Tag protocol bytes live in the camera resource record: +21/+22 hold the
+ * 'P','S' magic and +23 the PRISMANTA_STYLE_* tag.
+ * The record starts PRISMANTA_NLUT_TBL_OFFSET bytes before the node table. */
+#define PM_STYLE_TAG_OFF 21u
+#define PM_STYLE_NOTIFY_MS 2600u
+
+static uint8_t pm_active_style_tag(const prismanta_app_t *app) {
+    if (!prismanta_app_is_lut_active(app)) {
+        return 0u;
+    }
+    const uint8_t *table = prismanta_active_table(app);
+    if (table == NULL) {
+        return 0u;
+    }
+    const uint8_t *rec = table - PRISMANTA_NLUT_TBL_OFFSET;
+    return (rec[PM_STYLE_TAG_OFF] == 'P' && rec[PM_STYLE_TAG_OFF + 1u] == 'S')
+               ? rec[PM_STYLE_TAG_OFF + 2u]
+               : 0u;
+}
+
+static const char *pm_style_tag_name(uint8_t tag) {
+    switch (tag) {
+    case PRISMANTA_STYLE_STD: return "Standard";
+    case PRISMANTA_STYLE_NAT: return "Natural";
+    case PRISMANTA_STYLE_VLOG: return "V-Log L";
+    case PRISMANTA_STYLE_CNEV2: return "Cinelike V2";
+    case PRISMANTA_STYLE_VIVD: return "Vivid";
+    case PRISMANTA_STYLE_LMONOD: return "L.Monochrome D";
+    case PRISMANTA_STYLE_PORT: return "Portrait";
+    case PRISMANTA_STYLE_LAND: return "Landscape";
+    case PRISMANTA_STYLE_LMONO: return "L.Monochrome";
+    case PRISMANTA_STYLE_CNED2: return "Cinelike D2";
+    case PRISMANTA_STYLE_LCLASN: return "L.Classic Neo";
+    case PRISMANTA_STYLE_709L: return "Like709";
+    case PRISMANTA_STYLE_FLAT: return "Flat";
+    case PRISMANTA_STYLE_LEICAMONO: return "Leica Monochrome";
+    default: return "Unknown";
+    }
+}
+
+static void pm_style_notify(prismanta_app_t *app, uint8_t id, uint8_t tag) {
+    g_style.notify_id = id;
+    g_style.notify_tag = tag;
+    g_style.notify_ms = PM_STYLE_NOTIFY_MS;
+    if (app->hal != NULL && app->hal->log_msg != NULL) {
+        char msg[64];
+        const char *name = pm_style_tag_name(tag);
+        switch (id) {
+        case PM_NOTIFY_SWITCHED:
+            pm_str_copy(msg, sizeof(msg), "photo-style: body switched to ");
+            pm_str_append(msg, sizeof(msg), name);
+            break;
+        case PM_NOTIFY_RESTORED:
+            pm_str_copy(msg, sizeof(msg), "photo-style: body style restored");
+            break;
+        case PM_NOTIFY_CONFLICT:
+            pm_str_copy(msg, sizeof(msg), "photo-style: manual body style change detected");
+            break;
+        default:
+            pm_str_copy(msg, sizeof(msg), "photo-style: no auto-switch for ");
+            pm_str_append(msg, sizeof(msg), name);
+            break;
+        }
+        app->hal->log_msg(msg);
+    }
+}
+
+void prismanta_app_update_photo_style(prismanta_app_t *app) {
+    if (app == NULL || app->hal == NULL || app->hal->photo_style_map == NULL ||
+        app->hal->photo_style_get == NULL || app->hal->photo_style_set == NULL) {
+        return;
+    }
+    if (g_style.owner != app) {
+        /* A different app took over: drop any stale session state. */
+        pm_zero_style();
+        g_style.owner = app;
+    }
+    const uint8_t tag = pm_active_style_tag(app);
+    const int mapped = tag != 0u ? app->hal->photo_style_map(tag) : -1;
+
+    if (g_style.tag_active != 0u) {
+        uint8_t s = 0u, c = 0u;
+        app->hal->photo_style_get(&s, &c);
+        if (tag == g_style.tag_active && mapped == (int)s && mapped == (int)c) {
+            return; /* Steady state: our switch is in effect. */
+        }
+        if (tag == g_style.tag_active && mapped >= 0) {
+            /* Same LUT, but the body bytes diverged: the user changed the
+             * style by hand. Never fight them mid-LUT; restore on cancel. */
+            if (g_style.conflict == 0u) {
+                g_style.conflict = 1u;
+                pm_style_notify(app, PM_NOTIFY_CONFLICT, tag);
+            }
+            return;
+        }
+        /* The LUT changed or was deactivated: restore the saved bytes. */
+        app->hal->photo_style_set(g_style.saved_s, g_style.saved_c);
+        pm_style_notify(app, PM_NOTIFY_RESTORED, g_style.tag_active);
+        g_style.tag_active = 0u;
+        g_style.conflict = 0u;
+        /* Fall through: a newly activated LUT may need its own switch. */
+    }
+
+    if (tag == 0u) {
+        g_style.warned_tag = 0u;
+        return;
+    }
+    if (mapped < 0) {
+        if (g_style.warned_tag != tag) {
+            g_style.warned_tag = tag;
+            pm_style_notify(app, PM_NOTIFY_UNSUPPORTED, tag);
+        }
+        return;
+    }
+    g_style.warned_tag = 0u;
+    if (g_style.tag_active == tag) {
+        return;
+    }
+    {
+        uint8_t s = 0u, c = 0u;
+        app->hal->photo_style_get(&s, &c);
+        g_style.saved_s = s;
+        g_style.saved_c = c;
+        app->hal->photo_style_set((uint8_t)mapped, (uint8_t)mapped);
+        g_style.tag_active = tag;
+        pm_style_notify(app, PM_NOTIFY_SWITCHED, tag);
+    }
+}
+
+uint32_t prismanta_app_notice_ms(const prismanta_app_t *app) {
+    return g_style.owner == app ? g_style.notify_ms : 0u;
+}
+
+bool prismanta_app_advance_time(prismanta_app_t *app, uint32_t dt_ms) {
+    app->elapsed_ms += dt_ms;
+    const uint32_t left = prismanta_app_notice_ms(app);
+    if (left == 0u) return false;
+    g_style.notify_ms = dt_ms >= left ? 0u : (uint16_t)(left - dt_ms);
+    return g_style.notify_ms == 0u;
+}
+
+static void pm_draw_style_notify(const prismanta_app_t *app, pm_layer_t *fb) {
+    if (fb->end <= 84 || fb->first >= 118 || !prismanta_app_notice_ms(app)) {
+        return;
+    }
+    const uint8_t lang = app->lang_id;
+    char text[64];
+    const char *name = pm_style_tag_name(g_style.notify_tag);
+    switch (g_style.notify_id) {
+    case PM_NOTIFY_SWITCHED:
+        pm_str_copy(text, sizeof(text), pm_tr(lang, "机身风格已切换 ", "Body style: "));
+        pm_str_append(text, sizeof(text), name);
+        break;
+    case PM_NOTIFY_RESTORED:
+        pm_str_copy(text, sizeof(text), pm_tr(lang, "已恢复原风格", "Body style restored"));
+        break;
+    case PM_NOTIFY_CONFLICT:
+        pm_str_copy(text, sizeof(text), pm_tr(lang, "机身风格已调整", "Manual style change detected"));
+        break;
+    default:
+        pm_str_copy(text, sizeof(text), name);
+        pm_str_append(text, sizeof(text), pm_tr(lang, " 未自动切换", " - no auto-switch"));
+        break;
+    }
+    const int32_t tw = pm_text_w(text, 0);
+    const int32_t w = tw + 32;
+    const int32_t x = ((int32_t)fb->width - w) / 2;
+    pm_fill_rounded_rect(fb, x, 84, w, 34, 10, 16, 19, 22, 234);
+    pm_draw_text_center(fb, x, 84, w, 34, text, 0, 255, 202, 50, 255);
 }
 
 static void pm_enter(prismanta_app_t *a) {
@@ -2447,7 +2671,7 @@ void prismanta_app_render_scene(
     if (app == NULL || fb == NULL || fb->rgba == NULL || fb->width == 0u || fb->height == 0u) {
         return;
     }
-    app->elapsed_ms += dt_ms;
+    (void)prismanta_app_advance_time(app, dt_ms);
 
     const uint32_t w = (uint32_t)fb->width;
     const uint32_t h = (uint32_t)fb->height;
@@ -2528,6 +2752,7 @@ bool prismanta_app_draw_osd_rows(const prismanta_app_t *app, uint8_t *rgba, size
     } else {
         pm_draw_live_view_hud(app, fb);
     }
+    pm_draw_style_notify(app, fb);
     return true;
 }
 

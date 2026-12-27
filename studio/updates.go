@@ -48,8 +48,12 @@ func (a *studio) checkUpdates(manual bool) {
 }
 func (a *studio) installUpdate(u release.Update, app bool) {
 	t := lang(a.english.Peek()).t
-	if app && (a.sim != nil || a.importing.Peek() || !a.saved.Peek().Equal(a.entries())) {
-		a.notice(t("暂时无法重启", "Cannot restart yet"), t("请关闭模拟器，完成导入并保存或同步更改。", "Close the simulator, finish importing and save or sync changes first."))
+	if app && a.simOpen() {
+		a.notice(t("暂时无法重启", "Cannot restart yet"), t("请先关闭模拟器。", "Close the simulator first."))
+		return
+	}
+	if app && (a.importing.Peek() || a.unsaved()) {
+		a.notice(t("暂时无法重启", "Cannot restart yet"), t("请完成导入并保存或同步更改。", "Finish importing and save or sync changes first."))
 		return
 	}
 	a.busy(t("正在下载并安装更新", "Downloading and installing update"), "", func() func() {

@@ -20,6 +20,8 @@ static uint8_t g_lut_pack_buf[SIM_LUT_PACK_CAP];
 static uint8_t g_live_bg_rgba[PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u];
 static int g_has_live_bg = 0;
 
+static void sim_style_tick(void);
+
 /* Host-only LCD timing preview. Capture the real target driver's publication
  * order, including the single border update on a stationary film shelf.
  * Charge all encoded rows to the corresponding commit, and one band for
@@ -51,6 +53,7 @@ PRISMANTA_EXPORT uint32_t prismanta_sim_lcd(uint8_t *out, size_t capacity,
                                             uint32_t budget, uint32_t elapsed) {
     if (!out || capacity < sizeof(panel.scene)) return 0;
     if (!elapsed) {
+        sim_style_tick();
         prismanta_fb_t fb = {PRISMANTA_SIM_WIDTH, PRISMANTA_SIM_HEIGHT, panel.scene};
         prismanta_app_render_scene(&g_sim_app, 0, g_has_live_bg ? g_live_bg_rgba : NULL, &fb);
         const g100d_lcd_t lcd = {.front=panel.front, .back=panel.visible,
@@ -86,12 +89,43 @@ static void sim_log_msg(const char *msg) {
     }
 }
 
+/* Simulated body Photo Style bytes. The host injects them (menu emulation)
+ * and reads back whatever the firmware's auto-switch wrote. The mapping
+ * mirrors the G100D target so tests exercise the real tag table. */
+static uint8_t sim_style_s, sim_style_c;
+
+static void sim_photo_style_get(uint8_t *s, uint8_t *c) {
+    if (s != NULL) {
+        *s = sim_style_s;
+    }
+    if (c != NULL) {
+        *c = sim_style_c;
+    }
+}
+
+static void sim_photo_style_set(uint8_t s, uint8_t c) {
+    sim_style_s = s;
+    sim_style_c = c;
+}
+
+static void sim_style_tick(void) {
+    prismanta_app_update_photo_style(&g_sim_app);
+}
+
+PRISMANTA_EXPORT uint32_t prismanta_sim_notice_ms(uint32_t dt_ms) {
+    if (prismanta_app_advance_time(&g_sim_app, dt_ms)) panel.strip.count = 0u;
+    return prismanta_app_notice_ms(&g_sim_app);
+}
+
 static const prismanta_hal_t g_sim_hal = {
     .ticks_ms = NULL,
     .file_read = NULL,
     .file_write_atomic = NULL,
     .lut3d_apply_9x9x9 = NULL,
     .log_msg = sim_log_msg,
+    .photo_style_map = g100d_photo_style_map,
+    .photo_style_get = sim_photo_style_get,
+    .photo_style_set = sim_photo_style_set,
 };
 
 static void sim_open_impl(void) {
@@ -210,6 +244,7 @@ static void sim_set_bg_rgb_impl(const uint8_t *rgb, int w, int h) {
 }
 
 static void sim_render_impl(uint32_t dt_ms, void *rgba_out) {
+    sim_style_tick();
     prismanta_fb_t fb = {
         .width = (uint16_t)PRISMANTA_SIM_WIDTH,
         .height = (uint16_t)PRISMANTA_SIM_HEIGHT,
@@ -354,4 +389,15 @@ PRISMANTA_EXPORT void prismanta_sim_set_hud_demo(int guides, int dim, int safe) 
 
 PRISMANTA_EXPORT void prismanta_sim_set_bg_rgb(const uint8_t *rgb, int w, int h) {
     sim_set_bg_rgb_impl(rgb, w, h);
+}
+
+/* Body Photo Style bytes for auto-switch tests: inject with set, read back
+ * what the firmware wrote with get. Packed as s | (c << 8). */
+PRISMANTA_EXPORT void prismanta_sim_body_style_set(uint32_t sc) {
+    sim_style_s = (uint8_t)(sc & 0xFFu);
+    sim_style_c = (uint8_t)((sc >> 8) & 0xFFu);
+}
+
+PRISMANTA_EXPORT uint32_t prismanta_sim_body_style_get(void) {
+    return (uint32_t)sim_style_s | ((uint32_t)sim_style_c << 8);
 }

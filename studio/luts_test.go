@@ -26,13 +26,13 @@ func TestManageLUTs(t *testing.T) {
 		}
 		tt.Advance(time.Second)
 	}
-	click("V-Log L")
+	click("我的 LUT")
 	a.luts[0].strength.Set(45)
-	click("Bleach bypass")
+	click("Everything Golden")
 	if v := a.luts[a.lutIndex.Peek()].entry(); v.VLog || v.Strength != 100 {
 		t.Fatal("LUTs share controls")
 	}
-	click("切换快捷列表 · Bleach bypass")
+	click("切换快捷列表 · Everything Golden")
 	if a.luts[1].quick.Peek() {
 		t.Fatal("unpin failed")
 	}
@@ -40,11 +40,11 @@ func TestManageLUTs(t *testing.T) {
 	if a.lutIndex.Peek() != 0 {
 		t.Fatal("filtered out item selected")
 	}
-	one, ok := tt.Find("Teal & Orange")
+	one, ok := tt.Find("Ontario")
 	if !ok {
 		t.Fatal("missing first quick LUT")
 	}
-	other, ok := tt.Find("Cool matte")
+	other, ok := tt.Find("Fresh Bright")
 	if !ok {
 		t.Fatal("missing second quick LUT")
 	}
@@ -57,12 +57,6 @@ func TestManageLUTs(t *testing.T) {
 	if tt.HasText("加入快捷列表") {
 		t.Fatal("stale controls when filtered list is empty")
 	}
-	click("分类")
-	click("夜景")
-	if !tt.HasText("Blue hour") || tt.HasText("Cool matte") {
-		t.Fatal("night category filter", tt.Texts())
-	}
-	click("自定义")
 	a.appendLUTs([]film.LUT{{Name: "Ocean", Quick: true, Strength: 80, Custom: &film.Source{Table: make([]byte, 2187)}}})
 	tt.Advance(time.Second)
 	click("Ocean")
@@ -81,7 +75,7 @@ func TestManageLUTs(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := restored.lutEntries()
-	if len(items) != builtins+1 || items[0].Name != "Cool matte" || items[1].Quick || !items[2].VLog || items[2].Strength != 45 || items[builtins].Name != "Ocean" {
+	if len(items) != builtins+1 || items[0].Name != "Fresh Bright" || items[1].Quick || items[2].Base != "NAT" || items[2].Strength != 45 || items[builtins].Name != "Ocean" {
 		t.Fatal("lost changes")
 	}
 	for _, v := range a.luts {

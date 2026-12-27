@@ -21,6 +21,7 @@ type photo struct {
 	pixels   *image.RGBA
 	original *ui.Bitmap
 	thumb    *image.RGBA
+	preview  *ui.Bitmap
 }
 
 func embedded(name string) []byte {
@@ -50,7 +51,19 @@ func readPhoto(r io.ReadSeeker) (*photo, error) {
 	dst := image.NewRGBA(image.Rect(0, 0, max(1, int(scale*float64(cfg.Width))), max(1, int(scale*float64(cfg.Height)))))
 	draw.Draw(dst, dst.Rect, image.NewUniform(color.White), image.Point{}, draw.Src)
 	xdraw.ApproxBiLinear.Scale(dst, dst.Rect, src, src.Bounds(), draw.Over, nil)
-	return &photo{pixels: dst, original: ui.NewBitmap(dst)}, nil
+	w, h := dst.Rect.Dx(), dst.Rect.Dy()
+	ratio := min(1., 320./float64(w), 320./float64(h))
+	thumb := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(w)*ratio)), max(1, int(float64(h)*ratio))))
+	xdraw.ApproxBiLinear.Scale(thumb, thumb.Rect, dst, dst.Rect, draw.Src, nil)
+	return &photo{pixels: dst, original: ui.NewBitmap(dst), thumb: thumb, preview: ui.NewBitmap(thumb)}, nil
+}
+
+func (a *studio) currentPhoto() *photo {
+	i := a.sample.Get()
+	if i >= 0 && i < len(a.photos) {
+		return a.photos[i]
+	}
+	return a.local.Get()
 }
 
 func openPhoto(path string) (*photo, error) {
@@ -69,11 +82,6 @@ func samples() []*photo {
 		if err != nil {
 			panic(err)
 		}
-		// All home tiles and LUT list rows share these smaller source images.
-		w, h := p.pixels.Rect.Dx(), p.pixels.Rect.Dy()
-		dst := image.NewRGBA(image.Rect(0, 0, 320, 320*h/w))
-		xdraw.ApproxBiLinear.Scale(dst, dst.Rect, p.pixels, p.pixels.Rect, draw.Src, nil)
-		p.thumb = dst
 		out = append(out, p)
 	}
 	return out

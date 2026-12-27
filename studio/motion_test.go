@@ -76,6 +76,7 @@ func TestPhotoWipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.lutTab.Set(1)
 	tt := ui.NewTester(a.view, 1100, 700)
 	toggle := func() {
 		t.Helper()

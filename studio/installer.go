@@ -59,6 +59,13 @@ func newInstallation() *installation {
 		status: ui.NewSignal(""), image: ui.NewSignalFunc[[]byte](nil, nil),
 	}
 }
+
+// A matching firmware file alone is not a complete installation.
+func (w *installation) sameVersion() bool {
+	d := w.plan
+	return d != nil && d.Existing && d.Installed != "" && d.Installed == d.Version
+}
+
 func (a *studio) openInstaller() {
 	if a.writing || a.importing.Peek() {
 		return
@@ -318,12 +325,16 @@ func (a *studio) showReview(plan *camera.Deployment, reader bool) {
 		featured = featured && on == v.Featured
 		all = all && on
 	}
-	for _, id := range a.lutOrder.Peek() {
-		v := a.luts[id]
-		on := v.quick.Peek()
-		featured = featured && on == v.source.Featured()
-		all = all && on
+	builtins := 0
+	for _, v := range a.lutEntries() {
+		if v.Code != "" && !v.Excluded {
+			builtins++
+		}
+		featured = featured && !v.Excluded == v.Featured() && v.Quick == v.Featured()
+		all = all && !v.Excluded && v.Quick == v.Featured()
 	}
+	featured = featured && builtins == film.QuickCount
+	all = all && builtins == len(a.community)
 	w.custom = !featured && !all
 	switch {
 	case featured:
@@ -343,9 +354,7 @@ func (a *studio) installShelf() film.Shelf {
 		for i, e := range s.Films {
 			s.Films[i].Excluded = choice != allPreset && !a.slots[e.Name].Featured
 		}
-		for i, v := range s.LUTs {
-			s.LUTs[i].Quick = choice == allPreset || v.Featured()
-		}
+		s.LUTs = film.SelectLUTs(s.LUTs, choice == allPreset)
 	}
 	return s
 }
