@@ -153,8 +153,10 @@ g100d_reload_switch:
      * It must not reference any symbol inside the application image. */
     .section .text.reload_stub, "ax", %progbits
     .align 2
-    .thumb_func
+    /* C copies this range as bytes. A Thumb function symbol would add 1
+     * to the source address. Only the call to the RAM copy needs bit 0. */
     .global g100d_reload_stub_start
+    .type g100d_reload_stub_start, %object
 g100d_reload_stub_start:
     push {r4-r6, lr}
     ldr r4, =0x0537E000        /* g100d_reload_control_t */
@@ -190,3 +192,4 @@ g100d_reload_stub_start:
     .pool
     .global g100d_reload_stub_end
 g100d_reload_stub_end:
+    .size g100d_reload_stub_start, . - g100d_reload_stub_start
