@@ -1,6 +1,14 @@
 /* Storage for card-backed menus. Raw NLUT previews still use the memory-pack path. */
 /* A library-only LUT can be applied and tuned without pinning it to Quick. */
 enum { PM_UNLISTED = 4, PM_TOGGLE = 1 };
+/* PMS2 byte 9, bits 3..7: film scan or LUT body style (studio/film.BodyStyle).
+ * Zero follows the author's NLUT tag; one leaves the body style untouched. */
+static const uint8_t pm_body_choices[] = {
+    0, 0, PRISMANTA_STYLE_STD, PRISMANTA_STYLE_VIVD, PRISMANTA_STYLE_NAT,
+    PRISMANTA_STYLE_MONO, PRISMANTA_STYLE_LMONO, PRISMANTA_STYLE_LMONOD,
+    PRISMANTA_STYLE_SCNY, PRISMANTA_STYLE_PORT, PRISMANTA_STYLE_CUST,
+    PRISMANTA_STYLE_CNED, PRISMANTA_STYLE_CNEV, PRISMANTA_STYLE_VLOG
+};
 static prismanta_library_t *pm_lib(const prismanta_app_t *a) {
     return a != NULL && a->lut_rec_size == 0u ? a->library : NULL;
 }
@@ -94,7 +102,7 @@ static const uint8_t *lib_scan(prismanta_library_t *l, uint16_t pos, unsigned va
 /* Load on selection only. Never evict the displayed record on a failed read. */
 static int lib_fetch(prismanta_library_t *l, uint16_t pos, int select) {
     const uint8_t *row = lib_row(l, pos);
-    const uint8_t *record = lib_scan(l, pos, row[9] >> 3);
+    const uint8_t *record = lib_scan(l, pos, pos <= l->films ? row[9] >> 3 : 0u);
     if (!record) return 0;
     const uint32_t id = lib_u32(record);
     if (!id)
@@ -249,7 +257,8 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
             (int8_t)row[5] > 12 || (int8_t)row[6] < -12 || (int8_t)row[6] > 12 || (int8_t)row[7] < -20 ||
             (int8_t)row[7] > 20 || row[8] >= PRISMANTA_GRAIN_COUNT)
             return -4;
-        row[9] &= (uint8_t)(i <= l->films ? 0xFAu : PM_UNLISTED | 2u);
+        if (i > l->films && (row[9] >> 3) >= sizeof(pm_body_choices)) return -4;
+        row[9] &= (uint8_t)~PM_TOGGLE;
         const unsigned bits = pm_read_le16(row + 10);
         if (bits > 1023u || lib_tone(bits) == -4 || lib_tone(bits >> 3) == -4) return -4;
         lib_put(row + 10, k, 2u);
@@ -328,7 +337,7 @@ int prismanta_library_save(prismanta_app_t *a) {
     uint16_t count = 0u;
     for (uint16_t i = 1; i <= a->lut_count; ++i) {
         const uint8_t *row = lib_row(l, i);
-        if ((row[9] & PM_UNLISTED) && !(row[9] & 2u) &&
+        if (row[9] == PM_UNLISTED &&
             i != a->lut_index && i != a->last_lut_index) continue;
         uint8_t *dest = out + 24u + (size_t)count * 12u;
         lib_copy(dest, row, 10u);

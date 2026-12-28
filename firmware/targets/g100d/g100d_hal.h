@@ -44,8 +44,14 @@ static inline int g100d_photo_style_map(uint8_t tag) {
     case PRISMANTA_STYLE_STD: return 0;
     case PRISMANTA_STYLE_VIVD: return 1;
     case PRISMANTA_STYLE_NAT: return 2;
+    case PRISMANTA_STYLE_MONO: return 3;
     case PRISMANTA_STYLE_LMONO: return 4;
     case PRISMANTA_STYLE_LMONOD: return 16;
+    case PRISMANTA_STYLE_LAND:
+    case PRISMANTA_STYLE_SCNY: return 5;
+    case PRISMANTA_STYLE_PORT: return 6;
+    case PRISMANTA_STYLE_CNED: return 11;
+    case PRISMANTA_STYLE_CNEV: return 12;
     default: return -1;
     }
 }

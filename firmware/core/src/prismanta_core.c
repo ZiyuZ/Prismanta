@@ -33,6 +33,7 @@ static void pm_zero_style(void) {
 enum {
     PM_NOTIFY_NONE = 0,
     PM_NOTIFY_SWITCHED,
+    PM_NOTIFY_APPROX,
     PM_NOTIFY_RESTORED,
     PM_NOTIFY_CONFLICT,
     PM_NOTIFY_UNSUPPORTED,
@@ -1704,13 +1705,8 @@ static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, p
     }
     if (pm_lib(app) && pm_cursor(app)) {
         const uint8_t *s = lib_row(pm_lib(app), pm_position(app, pm_cursor(app)));
-        const char *hint;
-        if (s[9] & PM_TOGGLE)
-            hint = pm_listed(s) ? pm_tr(lang, "已添加到快捷列表   长按 SET 恢复", "Pinned    Hold SET to undo")
-                                : pm_tr(lang, "已移出快捷列表   长按 SET 恢复", "Unpinned    Hold SET to undo");
-        else
-            hint = pm_listed(s) ? pm_tr(lang, "长按 SET 移出快捷列表", "Hold SET to unpin")
-                                : pm_tr(lang, "长按 SET 添加到快捷列表", "Hold SET to pin");
+        const char *hint = pm_listed(s) ? pm_tr(lang, "长按 SET 移出快捷列表", "Hold SET to unpin")
+                                        : pm_tr(lang, "长按 SET 添加到快捷列表", "Hold SET to pin");
         pm_draw_text_center(fb, CONTENT_X, LUT_HINT_Y, CONTENT_W, CONTENT_Y + CONTENT_H - LUT_HINT_Y,
                             hint, 0, COL_MUTED_R, COL_MUTED_G, COL_MUTED_B, 255);
     }
@@ -2145,6 +2141,11 @@ static uint8_t pm_active_style_tag(const prismanta_app_t *app) {
     if (table == NULL) {
         return 0u;
     }
+    prismanta_library_t *l = pm_lib(app);
+    if (l && app->lut_index > l->films) {
+        const unsigned choice = lib_row(l, app->lut_index)[9] >> 3;
+        if (choice) return pm_body_choices[choice];
+    }
     const uint8_t *rec = table - PRISMANTA_NLUT_TBL_OFFSET;
     return (rec[PM_STYLE_TAG_OFF] == 'P' && rec[PM_STYLE_TAG_OFF + 1u] == 'S')
                ? rec[PM_STYLE_TAG_OFF + 2u]
@@ -2166,7 +2167,12 @@ static const char *pm_style_tag_name(uint8_t tag) {
     case PRISMANTA_STYLE_LCLASN: return "L.Classic Neo";
     case PRISMANTA_STYLE_709L: return "Like709";
     case PRISMANTA_STYLE_FLAT: return "Flat";
-    case PRISMANTA_STYLE_LEICAMONO: return "Leica Monochrome";
+    case PRISMANTA_STYLE_LEICAMONO: return "LEICA Monochrome";
+    case PRISMANTA_STYLE_MONO: return "Monochrome";
+    case PRISMANTA_STYLE_CNED: return "Cinelike D";
+    case PRISMANTA_STYLE_CNEV: return "Cinelike V";
+    case PRISMANTA_STYLE_CUST: return "Custom";
+    case PRISMANTA_STYLE_SCNY: return "Scenery";
     default: return "Unknown";
     }
 }
@@ -2181,6 +2187,10 @@ static void pm_style_notify(prismanta_app_t *app, uint8_t id, uint8_t tag) {
         switch (id) {
         case PM_NOTIFY_SWITCHED:
             pm_str_copy(msg, sizeof(msg), "photo-style: body switched to ");
+            pm_str_append(msg, sizeof(msg), name);
+            break;
+        case PM_NOTIFY_APPROX:
+            pm_str_copy(msg, sizeof(msg), "photo-style: approximating with ");
             pm_str_append(msg, sizeof(msg), name);
             break;
         case PM_NOTIFY_RESTORED:
@@ -2209,7 +2219,18 @@ void prismanta_app_update_photo_style(prismanta_app_t *app) {
         g_style.owner = app;
     }
     const uint8_t tag = pm_active_style_tag(app);
-    const int mapped = tag != 0u ? app->hal->photo_style_map(tag) : -1;
+    uint8_t applied = tag;
+    int mapped = tag != 0u ? app->hal->photo_style_map(tag) : -1;
+    /* Prefer a native match. Keep the original tag for session tracking. */
+    if (mapped < 0) {
+        switch (tag) {
+        case PRISMANTA_STYLE_LEICAMONO: applied = PRISMANTA_STYLE_LMONOD; break;
+        case PRISMANTA_STYLE_CNED2: applied = PRISMANTA_STYLE_CNED; break;
+        case PRISMANTA_STYLE_CNEV2: applied = PRISMANTA_STYLE_CNEV; break;
+        default: break;
+        }
+        if (applied != tag) mapped = app->hal->photo_style_map(applied);
+    }
 
     if (g_style.tag_active != 0u) {
         uint8_t s = 0u, c = 0u;
@@ -2239,6 +2260,7 @@ void prismanta_app_update_photo_style(prismanta_app_t *app) {
         return;
     }
     if (mapped < 0) {
+        if (tag == PRISMANTA_STYLE_VLOG && app->native_log) return;
         if (g_style.warned_tag != tag) {
             g_style.warned_tag = tag;
             pm_style_notify(app, PM_NOTIFY_UNSUPPORTED, tag);
@@ -2256,7 +2278,7 @@ void prismanta_app_update_photo_style(prismanta_app_t *app) {
         g_style.saved_c = c;
         app->hal->photo_style_set((uint8_t)mapped, (uint8_t)mapped);
         g_style.tag_active = tag;
-        pm_style_notify(app, PM_NOTIFY_SWITCHED, tag);
+        pm_style_notify(app, applied == tag ? PM_NOTIFY_SWITCHED : PM_NOTIFY_APPROX, applied);
     }
 }
 
@@ -2284,6 +2306,10 @@ static void pm_draw_style_notify(const prismanta_app_t *app, pm_layer_t *fb) {
         pm_str_copy(text, sizeof(text), pm_tr(lang, "机身风格已切换 ", "Body style: "));
         pm_str_append(text, sizeof(text), name);
         break;
+    case PM_NOTIFY_APPROX:
+        pm_str_copy(text, sizeof(text), pm_tr(lang, "模拟风格: ", "Approx. style: "));
+        pm_str_append(text, sizeof(text), name);
+        break;
     case PM_NOTIFY_RESTORED:
         pm_str_copy(text, sizeof(text), pm_tr(lang, "已恢复原风格", "Body style restored"));
         break;
@@ -2291,8 +2317,13 @@ static void pm_draw_style_notify(const prismanta_app_t *app, pm_layer_t *fb) {
         pm_str_copy(text, sizeof(text), pm_tr(lang, "机身风格已调整", "Manual style change detected"));
         break;
     default:
-        pm_str_copy(text, sizeof(text), name);
-        pm_str_append(text, sizeof(text), pm_tr(lang, " 未自动切换", " - no auto-switch"));
+        if (g_style.notify_tag == PRISMANTA_STYLE_CUST || g_style.notify_tag == PRISMANTA_STYLE_VLOG) {
+            pm_str_copy(text, sizeof(text), pm_tr(lang, "请用机身选择 ", "Select on camera: "));
+            pm_str_append(text, sizeof(text), name);
+        } else {
+            pm_str_copy(text, sizeof(text), name);
+            pm_str_append(text, sizeof(text), pm_tr(lang, " 未自动切换", " - no auto-switch"));
+        }
         break;
     }
     const int32_t tw = pm_text_w(text, 0);

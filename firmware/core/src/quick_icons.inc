@@ -4,7 +4,7 @@ typedef enum {
     ICON_ALL, ICON_NEGATIVE, ICON_SLIDE, ICON_CINEMA, ICON_MONO, ICON_INSTANT,
     ICON_SPARK, ICON_QUICK, ICON_CUSTOM, ICON_LEVEL, ICON_TEMP,
     ICON_TINT, ICON_CONTRAST, ICON_SHADOW, ICON_SUN, ICON_MIST, ICON_HALO,
-    ICON_GRAIN, ICON_SCAN, ICON_DIGITAL
+    ICON_GRAIN, ICON_SCAN, ICON_DIGITAL, ICON_PORTRAIT, ICON_LANDSCAPE
 } pm_symbol_t;
 
 /* 36 px main menu symbols, with a shared 3 px stroke and optical center. */
@@ -46,6 +46,21 @@ static void pm_symbol(pm_layer_t *fb, pm_symbol_t id, int x, int y, uint8_t c) {
         pm_stroke_rect(fb,x,y+3,28,22,3,c,c,c,255);
         pm_fill_rect(fb,x+7,y+12,14,4,c,c,c,255);
         if (id==ICON_SLIDE) pm_fill_rect(fb,x+12,y+7,4,14,c,c,c,255);
+        break;
+    case ICON_PORTRAIT:
+        pm_fill_rounded_rect(fb,x+8,y+1,12,13,6,c,c,c,255);
+        pm_fill_rounded_rect(fb,x+2,y+16,24,11,5,c,c,c,255);
+        break;
+    case ICON_LANDSCAPE:
+        pm_fill_rounded_rect(fb,x+3,y+2,7,7,3,c,c,c,255);
+        for (int j=0; j<18; ++j) {
+            const int r = j*9/17;
+            pm_fill_rect(fb,x+18-r,y+7+j,2*r+1,1,c,c,c,255);
+            if (j>=6) {
+                const int left = (j-6)*7/11;
+                pm_fill_rect(fb,x+7-left,y+7+j,2*left+1,1,c,c,c,255);
+            }
+        }
         break;
     case ICON_CINEMA:
         pm_stroke_rect(fb,x,y+2,28,24,2,c,c,c,255);
