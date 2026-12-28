@@ -17,11 +17,12 @@ Thumbs.db
 *.tmp
 *.log
 
-# Compiled binaries & firmware artifacts accidentally dropped in root
+# Compiled binaries and firmware build outputs
 *.bin
 *.BIN
 *.elf
 *.o
+*.obj
 *.a
 *.dll
 *.so
@@ -30,3 +31,10 @@ Thumbs.db
 *.pdb
 *.su
 *.map
+
+# Generated listings and disassembly, including misdirected local exports
+*.lst
+*.disasm
+*.objdump
+*.elf.asm
+*-elf.asm
