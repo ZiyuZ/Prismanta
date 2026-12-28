@@ -53,7 +53,7 @@ If activation is interrupted, follow the wizard to re-enter service mode. Studio
 
 ## Camera controls
 
-You can change the menu shortcut in Prismanta **Settings** on the camera or **Preferences** in Studio. Firmware updates preserve the camera’s shortcut. Choose **Film Simulation** or **LUT** and press **MENU/SET**.
+You can change the menu shortcut in Prismanta **Settings** on the camera or **Preferences** in Studio. Firmware updates preserve the camera’s shortcut by default. Choose **Film Simulation** or **LUT** and press **MENU/SET**.
 
 - Use the **front dial** or up/down to switch categories and the **rear dial** or left/right to choose a look.
 - Press **Fn1** to fine-tune the current look. For films with multiple scans, choose **Version** to switch between them. Press **MENU/SET** or half-press the shutter to apply and exit. Press **Back** to cancel the current change.
@@ -61,7 +61,7 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 
 ## Manage the camera in Studio
 
-Connect the camera via USB and select **PC (Storage)**. In Studio, you can reorder films, organize Quick LUTs and set the camera shortcut. Click the sync icon in the title bar, then select **Write to camera**.
+Connect the camera via USB and select **PC (Storage)**. If camera settings have changed since the last sync, the sync icon in the title bar lights up. Click it to review the differences. Select **Use camera settings** to bring changes into Studio or **Write to camera** to apply Studio’s films, Quick LUTs and preferences to the camera.
 
 <p align="center">
   <picture>
@@ -72,11 +72,21 @@ Connect the camera via USB and select **PC (Storage)**. In Studio, you can reord
 
 ### Find and organize LUTs
 
-In **LUTs → Discover**, Studio matches each LUT to a scene by default. To compare LUTs on the same photo, choose a sample under **By scene** or select **Open photo** to use your own. Your selection also applies to the home screen and film simulations. Open a LUT and select **Creator sample** to download that pair of photos from LUMIX Lab. Studio caches the pair locally for later use.
+Prismanta groups LUTs by subject or look on both the camera and in Studio. Everyday, Portrait, Landscape, Night, Cinematic, Creative and Monochrome are independent of the input Photo Style. To compare LUTs on the same photo, click the photo thumbnail in the toolbar to choose a built-in sample or select **Open photo** to use your own. Your selection also applies to the home screen and film simulations.
 
-By default, Studio shows LUTs that can switch Photo Style automatically on the G100D. Clear **G100D compatible** to see the full collection. The refresh button updates download counts online.
+Open a LUT to see its base Photo Style and creator notes offline in English or Chinese. Select **Creator sample** in the photo picker to download and cache the original and graded photos. **Auto photo** uses the creator’s cached original when available and otherwise picks a built-in photo for the LUT. **Discover** compares the creator’s original and graded photos. **My LUTs** previews your edits on the original.
+
+Clear **Auto-switch only** to see the full collection. In **My LUTs**, choose a **Photo Style** for each LUT and sync to apply. **Approx.** indicates a similar style. **Unassigned** leaves the current camera style in place until you choose one.
+
+Select V-Log L or Custom on the camera. V-Log L requires at least ISO 400. When V-Log L is off, the firmware approximates log input for LUTs that require it.
 
 Click **+** to add a look to **My LUTs**, or import `.cube` files and ZIP archives there. Check the LUTs to sync, drag to reorder them and pin favorites to Quick. The G100D uses a 9³ grid, so results may differ from creator samples.
+
+To switch back to the featured set, go to **Preferences → Library** and select **Featured** next to **LUTs to sync**. Studio keeps your other LUTs and edits.
+
+**Preferences → Restore library and preferences** resets films, LUTs and camera preferences in Studio, removing added and imported entries. Your original files stay intact. The camera changes only after you sync.
+
+To start over, choose **Preferences → Clear local settings**. After confirmation, Studio clears import and sync history, discards unsynced changes, resets all preferences and returns to Welcome. If a damaged configuration prevents startup, run `prismanta-studio.exe --reset`. To try the defaults temporarily, use `prismanta-studio.exe --fresh`.
 
 <p align="center">
   <picture>
@@ -89,8 +99,10 @@ Click **+** to add a look to **My LUTs**, or import `.cube` files and ZIP archiv
 
 By default, Studio checks for firmware and app updates at startup. You can also select **Check for updates** in **Preferences**.
 
-- **Prismanta firmware** — Connect the camera in **PC (Storage)** mode. Select the new **Prismanta** version, then choose **Write firmware** in the wizard. After safe ejection, disconnect USB and open the Prismanta menu. If update checks are off, select **Reload** in the camera’s Prismanta settings.
+- **Prismanta firmware** — Connect the camera in **PC (Storage)** mode. Select the new **Prismanta** version, then choose **Write firmware** to keep your settings. After safe ejection, disconnect USB and open the Prismanta menu. If update checks are off, select **Reload** in the camera’s Prismanta settings.
 - **Studio** — Save or sync your changes. Select the new **Studio** version. Studio restarts after the update.
+
+When updating or reinstalling the same version, choose **Restore latest defaults**, then **Write firmware and restore defaults**. Studio and the camera will use the featured films, LUTs and default camera preferences bundled with this version of Studio. The menu language follows Studio and the shortcut returns to a short press of Fn4. Added LUTs and unsynced edits are removed from Studio. Photos and source files are kept.
 
 ## Uninstall
 
