@@ -218,7 +218,7 @@ func TestStudio(t *testing.T) {
 	snap("welcome-hover")
 	click("安装 Prismanta")
 	click("返回 Studio")
-	click("Everything Golden")
+	click("Fresh Bright")
 	if a.page.Peek() != 2 || a.lutIndex.Peek() != 1 {
 		t.Fatal("LUT shortcut")
 	}
@@ -229,7 +229,7 @@ func TestStudio(t *testing.T) {
 	snap("creator")
 	click("返回列表")
 	click("我的 LUT")
-	click("Fresh Bright")
+	click("Old Cinema-S")
 	if a.lutIndex.Peek() != 2 {
 		t.Fatal("LUT selection")
 	}

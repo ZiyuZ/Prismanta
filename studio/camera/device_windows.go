@@ -1,7 +1,7 @@
 package camera
 
 /*
-#cgo LDFLAGS: -lwinusb -lsetupapi -lcfgmgr32 -lole32 -lshell32 -ladvapi32
+#cgo LDFLAGS: -lwinusb -lsetupapi -lcfgmgr32 -lole32 -lshell32 -ladvapi32 -lcomctl32
 #include "bridge.h"
 */
 import "C"
@@ -20,6 +20,12 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+// WatchVolumes is installed once on Studio's main window, on its owning thread.
+func WatchVolumes(window uintptr, changed func()) bool {
+	notify := windows.NewCallback(func() uintptr { changed(); return 0 })
+	return C.pm_watch_volumes(C.UINT_PTR(window), C.UINT_PTR(notify)) != 0
+}
 
 type ServiceState string
 
@@ -242,10 +248,9 @@ func (d *USB) Eject(root string) error {
 		return err
 	}
 	var node, disk C.DWORD
-	for _, delay := range []time.Duration{0, 750 * time.Millisecond, 1500 * time.Millisecond} {
-		if delay > 0 {
-			time.Sleep(delay)
-		}
+	// Give Windows time to release the volume after the last file closes.
+	for _, delay := range []time.Duration{750 * time.Millisecond, 750 * time.Millisecond, 1500 * time.Millisecond} {
+		time.Sleep(delay)
 		code := windows.Errno(C.pm_eject((*C.WCHAR)(unsafe.Pointer(p)), &node, &disk))
 		if code == 0 {
 			return nil

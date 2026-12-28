@@ -120,7 +120,10 @@ func decodeLayout(b []byte, file int) (layout, error) {
 	seen := make(map[uint32]bool, count)
 	for i := range l.rows {
 		r := row(b[layoutHeader+i*layoutRowSize:])
-		if r.id() == 0 || seen[r.id()] || !r.tune().Valid(int(r[8])+1) || i < l.films && r[9]&4 != 0 {
+		if r.id() == 0 || seen[r.id()] || !r.tune().Valid(int(r[8])+1) {
+			return layout{}, ErrInvalid
+		}
+		if i < l.films && r[9]&4 != 0 || i >= l.films && !film.BodyStyle(r[9]>>3).Valid() {
 			return layout{}, ErrInvalid
 		}
 		seen[r.id()] = true
@@ -198,12 +201,15 @@ type cardFile struct {
 	data []byte
 }
 
-// Both the simulator and a fresh installation use the first layout slot.
-// Publish the resources before the index, and the layout last.
-func (c catalog) initialFiles(settings []byte) []cardFile {
+func (c catalog) resourceFiles() []cardFile {
 	files := make([]cardFile, 0, len(c.resources)+3)
 	for id, data := range c.resources {
 		files = append(files, cardFile{lutName(id), data})
 	}
-	return append(files, cardFile{"SWATCH.PMI", c.swatches}, cardFile{"INDEX.PMI", c.index}, cardFile{"USER1.DAT", settings})
+	return files
+}
+
+// Both the simulator and a fresh installation use the first layout slot.
+func (c catalog) initialFiles(settings []byte) []cardFile {
+	return append(c.resourceFiles(), cardFile{"SWATCH.PMI", c.swatches}, cardFile{"INDEX.PMI", c.index}, cardFile{"USER1.DAT", settings})
 }

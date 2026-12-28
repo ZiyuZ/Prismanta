@@ -11,14 +11,20 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func styleStatus(l lang, v film.LUT) string {
+func styleBadge(l lang, v film.LUT) string {
 	switch {
-	case v.Adapted():
-		return l.t("自动切换", "Auto-switch")
-	case v.Base == "VLOG":
-		return l.t("近似转换", "Approximation")
+	case v.ApproximateStyle():
+		tag := v.Base
+		if tag == "LEICAMONO" {
+			tag = "LEICA"
+		}
+		return tag + l.t(" · 近似", " · Approx.")
+	case v.DefaultStyle() == film.StyleKeep:
+		return v.Base + l.t(" · 待指定", " · Unassigned")
+	case v.DefaultStyle().Manual():
+		return v.Base + l.t(" · 手动", " · Manual")
 	default:
-		return l.t("不自动切换", "No auto-switch")
+		return v.Base
 	}
 }
 
@@ -57,7 +63,7 @@ type galleryState struct {
 
 func lutCategories(l lang) []string {
 	t := l.t
-	return []string{t("全部分类", "All categories"), t("日常", "Everyday"), t("电影感", "Cinematic"), t("夜景", "Night"), t("创意", "Creative"), t("黑白", "Monochrome")}
+	return []string{t("全部分类", "All categories"), t("日常", "Everyday"), t("人像", "Portrait"), t("风景", "Landscape"), t("夜景", "Night"), t("电影感", "Cinematic"), t("创意", "Creative"), t("黑白", "Monochrome")}
 }
 
 func (a *studio) lutWorkspace(l lang, enter s.Attr) {
@@ -101,7 +107,7 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 					}
 					ui.SearchField(g.query).Label(t("搜索 LUT", "Search LUTs")).Placeholder(t("搜索名称或作者", "LUT or creator")).Style(s.Grow(1), s.Basis(168), s.MinWidth(168), s.MaxWidth(320))
 					ui.Box().Style(grow)
-					ui.Checkbox(g.adapted, t("仅显示适配 G100D 的 LUT", "G100D compatible")).Tooltip(t("只显示能在 G100D 上自动切换照片格调的 LUT", "Only show LUTs with automatic Photo Style switching"))
+					ui.Checkbox(g.adapted, t("仅显示可自动切换格调的 LUT", "Auto-switch only")).Tooltip(t("只显示能在 G100D 上自动切换照片格调的 LUT", "Only show LUTs with automatic Photo Style switching"))
 					indexSelect(g.category, lutCategories(l), t("分类", "Category")).Style(s.MinWidth(0), s.Width(132), s.Padding(6, 10))
 					indexSelect(g.order, sort, t("排序", "Sort by")).Style(s.MinWidth(0), s.Width(116), s.Padding(6, 10))
 					ui.ButtonBase().Label(t("刷新下载量", "Refresh download counts")).Tooltip(t("刷新下载量", "Refresh download counts")).Style(tool).Disabled(a.refreshing.Get).OnClick(a.refreshDownloads).Children(func() {
@@ -131,7 +137,7 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 					ui.Text("LUMIX Lab").Style(headline)
 					ui.Text(func() string { return fmt.Sprintf("%d / %d", len(shown.Get()), len(a.community)) }).Style(small)
 					divider()
-					a.photoPicker(l, nil, true)
+					a.photoPicker(l, true)
 					ui.Box().Style(grow)
 					a.addGalleryButton(l, shown)
 				})
@@ -247,12 +253,21 @@ func (a *studio) creatorTile(l lang, item *film.CreatorLook, open, byAuthor func
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(6)).Children(func() {
 		ui.ButtonBase().Group().Label(t("预览", "Preview")+" · "+item.Title).Style(grow, s.Width(s.Fill), s.Radius(5), s.Overflow(s.Clip), s.Background(s.Palette.Surface)).OnClick(open).Children(func() {
 			v := item.LUT()
-			record := v.Record()
-			preview(func() request { return request{a.lutPhoto(v).thumb, &record, v.Tune()} }, ui.Cover)
 			hover := s.Of(s.Opacity(0), s.GroupHover(s.Opacity(1)), ui.Animate(&ui.Transition{Animation: feedback, Opacity: true}))
-			ui.Image(func() ui.ImageSource { return a.lutPhoto(v).preview }).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Insets(0), s.Width(s.Fill), s.Height(s.Fill), hover)
+			a.sampleCover(item, func(pair samplePair) {
+				if pair.after != nil {
+					ui.Image(pair.after).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
+				} else {
+					record := v.Record()
+					preview(func() request { return request{a.lutPhoto(v, pair).thumb, &record, v.Tune()} }, ui.Cover)
+				}
+				ui.Image(func() ui.ImageSource {
+					return a.lutPhoto(v, pair).preview
+				}).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Insets(0), s.Width(s.Fill), s.Height(s.Fill), hover)
+			})
+
 			badge := s.Of(s.Position(s.Absolute), s.Top(7), s.Padding(2, 6), s.FontSize(12), s.Background(s.RGBA(0, 0, 0, .68)), s.TextColor(s.Hex("#ffffff")), s.Radius(3))
-			ui.Text(item.Style).Style(badge, s.Left(7))
+			ui.Text(styleBadge(l, v)).Style(badge, s.Left(7))
 			ui.Text(t("原图", "Original")).Style(badge, s.Right(7), hover)
 		})
 		ui.Row().Style(row, s.Gap(6)).Children(func() {
@@ -305,84 +320,98 @@ func (a *studio) addLookButton(l lang, item *film.CreatorLook, full bool) {
 
 func (a *studio) creatorDetail(l lang, item *film.CreatorLook, byAuthor func()) {
 	t := l.t
-	mode := ui.NewSignal(0)
-	initial := true
-	ui.Watch(a.local.Get, func(_, _ *photo) {
-		if !initial {
-			mode.Set(0)
+	graded := func() *ui.Bitmap {
+		if pair := a.samples.Get(); pair.item == item && a.sample.Get() == autoSample {
+			return pair.after
 		}
-		initial = false
-	})
+		return nil
+	}
 	v := item.LUT()
 	record := v.Record()
-	footer := s.Of(row, s.Height(56), s.NoShrink(true))
+	footer := s.Of(row, s.Height(52), s.NoShrink(true))
 	ui.Row().Style(grow, s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(grow).Children(func() {
-			ui.DynamicOn(mode.Get, func(m int) {
-				if m == 1 {
-					a.creatorSamples(l, item)
-					return
-				}
-				a.comparison(l, "LUT", a.currentPhoto, func() {
+			a.comparison(l, "LUT", a.currentPhoto, func() {
+				ui.DynamicOn(graded, func(after *ui.Bitmap) {
+					if after != nil {
+						ui.Image(after).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
+						return
+					}
 					preview(func() request { return request{a.currentPhoto().pixels, &record, v.Tune()} }, ui.Contain)
 				})
 			})
-			ui.Row().Style(footer, s.Padding(0, 12)).Children(func() {
-				a.photoPicker(l, mode, true)
+			ui.Row().Style(footer, s.Padding(0, 12), s.Gap(7)).Children(func() {
+				a.photoPicker(l, true)
 				ui.Box().Style(grow)
 				a.simButton(l)
 				a.compareButton(l)
 			})
 		})
-		ui.Column().Style(s.Width(300), s.Padding(20, 20, 0), s.Gap(12)).Children(func() {
+		ui.Column().Style(s.Width(316), s.Padding(18, 18, 0), s.Gap(12)).Children(func() {
 			ui.Text(item.Title).Style(title)
-			ui.ButtonBase().Style(s.AlignSelf(s.Start), s.TextColor(s.Palette.Accent)).Label(item.Creator).OnClick(byAuthor).Children(func() { ui.Text(item.Creator) })
-			ui.Text(func() string {
-				return fmt.Sprintf(t("%s 次下载", "%s downloads"), downloadLabel(item.Count(a.downloads.Get())))
-			}).Style(muted)
+			ui.Row().Style(row).Children(func() {
+				ui.ButtonBase().Style(grow, s.Justify(s.Start), s.TextColor(s.Palette.Accent)).Label(item.Creator).OnClick(byAuthor).Children(func() { ui.Text(item.Creator).Style(s.MaxLines(1)) })
+				ui.Text(func() string {
+					return fmt.Sprintf(t("%s 次下载", "%s downloads"), downloadLabel(item.Count(a.downloads.Get())))
+				}).Style(small)
+			})
 			rule()
-			ui.Text(v.StyleName() + " · " + styleStatus(l, v)).Style(small)
+			styleInfo(l, v)
 			rule()
-			ui.Segmented(mode, t("Studio 预览", "Studio preview"), t("作者样片", "Creator sample")).FillEqually().Label(t("预览来源", "Preview source"))
-			ui.Text(t("首次查看作者样片时从 LUMIX Lab 下载并缓存到本机。", "Creator samples are downloaded from LUMIX Lab on first view and cached locally.")).Style(small)
-			ui.Box().Style(grow)
+			creatorOverview(l, item)
 			ui.Row().Style(footer).Children(func() { a.addLookButton(l, item, true) })
 		})
 	})
 }
 
-func (a *studio) creatorSamples(l lang, item *film.CreatorLook) {
-	center := s.Of(grow, s.Align(s.Center), s.Justify(s.Center), s.Gap(12))
-	ui.Errored(func(_ error, retry func()) {
-		ui.Column().Style(center).Children(func() {
-			ui.Text(l.t("无法加载作者样片", "Could not load creator samples")).Style(headline)
-			ui.Button(l.t("重试", "Retry")).OnClick(retry)
+func styleInfo(l lang, v film.LUT) {
+	t := l.t
+	ui.Row().Style(row).Children(func() {
+		ui.Text(t("基础格调", "Photo Style")).Style(small)
+		ui.Text(v.StyleName()).Style(grow, s.FontWeight(s.Bold), s.TextAlign(s.End))
+	})
+	style := v.BodyStyle
+	if style == film.StyleAuto {
+		style = v.DefaultStyle()
+	}
+	name := bodyStyleNames(l)[style]
+	var note string
+	switch {
+	case style == film.StyleVLog:
+		note = t("请在机身选择 V-Log L（最低 ISO 400）。", "Select V-Log L on the camera (minimum ISO 400).")
+		if v.VLog {
+			note += t("使用其他格调时，固件会近似转换输入。", " Other styles use an approximate log conversion.")
+		}
+	case style == film.StyleCustom:
+		note = t("请在机身选择已保存的自定义格调。", "Select your saved Custom style on the camera.")
+	case v.BodyStyle == film.StyleKeep:
+		note = t("保持机身当前格调。", "Keeps the current Photo Style.")
+	case style == film.StyleKeep:
+		note = t("待指定。可在「我的 LUT」中选择机身格调，未指定时保持当前格调。", "Unassigned. Choose a Photo Style in My LUTs or keep the current camera style.")
+	case v.BodyStyle == film.StyleAuto && v.ApproximateStyle():
+		note = fmt.Sprintf(t("近似适配。机身将切换到 %s，影调可能与作者样片不同。", "The camera uses %s as an approximation. Tones may differ from the creator sample."), name)
+	default:
+		note = fmt.Sprintf(t("拍照时自动切换到%s。半按快门可刷新取景画面。", "Switches to %s for photos. Half-press the shutter to refresh the preview."), name)
+	}
+	ui.Text(note).Style(small, s.LineHeight(1.45))
+}
+
+func creatorOverview(l lang, item *film.CreatorLook) {
+	t := l.t
+	english := ui.NewSignal(bool(l))
+	ui.Row().Style(row).Children(func() {
+		ui.Text(t("作者介绍", "Creator notes")).Style(grow, s.FontWeight(s.Bold))
+		ui.ButtonBase().Label(t("切换介绍语言", "Switch notes language")).Style(tool, s.TextColor(s.Palette.Accent)).OnClick(func() { english.Set(!english.Peek()) }).Children(func() {
+			ui.Text(func() string { return lang(english.Get()).t("English", "中文") })
 		})
-	}, func() {
-		ui.Loading(func() {
-			ui.Column().Style(center).Children(func() {
-				ui.Spinner()
-				ui.Text(l.t("正在加载作者样片…", "Loading creator samples…")).Style(muted)
-			})
-		}, func() {
-			type pair struct{ before, after *ui.Bitmap }
-			samples := ui.NewAsync(func() *film.CreatorLook { return item }, func(ctx context.Context, c *film.CreatorLook) (pair, error) {
-				before, err := c.Sample(ctx, true)
-				if err != nil {
-					return pair{}, err
-				}
-				after, err := c.Sample(ctx, false)
-				if err != nil {
-					return pair{}, err
-				}
-				return pair{ui.NewBitmap(before), ui.NewBitmap(after)}, nil
-			})
-			ui.DynamicOn(samples.Get, func(p pair) {
-				before := &photo{original: p.before}
-				a.comparison(l, "LUT", func() *photo { return before }, func() {
-					ui.Image(p.after).Style(s.Width(s.Fill), s.Height(s.Fill))
-				})
-			})
+	})
+	ui.DynamicOn(english.Get, func(en bool) {
+		ui.Column().Style(grow, s.Overflow(s.Scroll), s.Padding(0, 6, 0, 0)).Children(func() {
+			text := item.Overview
+			if !en {
+				text = item.OverviewZH
+			}
+			ui.Text(text).Style(s.Width(s.Fill), s.LineHeight(1.55), s.NoShrink(true))
 		})
 	})
 }

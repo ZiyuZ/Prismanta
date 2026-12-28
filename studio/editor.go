@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var lutGroups = []film.LUTCategory{0, film.Everyday, film.Cinematic, film.Night, film.Creative, film.Mono}
+var lutGroups = []film.LUTCategory{0, film.Everyday, film.Portrait, film.Landscape, film.Night, film.Cinematic, film.Creative, film.Mono}
 
 // Filters belong to the workspace, not the lifetime of a translated page.
 type libraryFilter struct {
@@ -195,7 +195,7 @@ func (a *studio) photoToolbar(l lang, isLUT bool) {
 	ui.Row().Style(row, s.Gap(7), s.Padding(0, 12), s.Height(46), s.NoShrink(true), s.Background(s.Palette.Background)).Children(func() {
 		a.sidebarButton(l)
 		divider()
-		a.photoPicker(l, nil, isLUT)
+		a.photoPicker(l, isLUT)
 		if a.page.Peek() == 0 {
 			name := a.selected.Peek()
 			if a.lastLUT && len(a.lutOrder.Peek()) > 0 {
@@ -211,13 +211,15 @@ func (a *studio) photoToolbar(l lang, isLUT bool) {
 	})
 }
 
+var sampleIcon = glyph("M1.5 2.5H14.5V13.5H1.5Z M1.5 11.5L6 7L9 10L11 8L14.5 11.5 M11.5 5.5A1 1 0 1 1 9.5 5.5A1 1 0 1 1 11.5 5.5")
 var photoArrow = glyph("M3 6L8 11L13 6")
 
-func (a *studio) photoPicker(l lang, mode *ui.Signal[int], byScene bool) {
+func (a *studio) photoPicker(l lang, byScene bool) {
 	t := l.t
 	command(folderIcon, t("打开照片", "Open photo"), a.choosePhoto).Tooltip("Ctrl+O")
 	divider()
 	open := ui.NewSignal(false)
+	author := t("作者样片", "Creator sample")
 	selected := func(i int) int {
 		if !byScene && i == autoSample {
 			return film.SceneCity
@@ -227,7 +229,7 @@ func (a *studio) photoPicker(l lang, mode *ui.Signal[int], byScene bool) {
 	label := func(i int) string {
 		switch i {
 		case autoSample:
-			return t("按场景", "By scene")
+			return t("自动选图", "Auto photo")
 		case localSample:
 			return t("我的照片", "My photo")
 		}
@@ -235,41 +237,67 @@ func (a *studio) photoPicker(l lang, mode *ui.Signal[int], byScene bool) {
 		return t(p.zh, p.en)
 	}
 	choose := func(i int) {
+		a.loadingSample.Set(false)
 		a.sample.Set(i)
-		if mode != nil {
-			mode.Set(0)
-		}
 		open.Set(false)
 	}
 	button := ui.ButtonBase().Label(t("选择照片", "Choose photo")).Style(tool).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-		ui.DynamicOn(func() int { return selected(a.sample.Get()) }, func(i int) {
-			if i == autoSample {
-				ui.Icon(glyph("M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z"))
-			} else {
-				ui.Image(func() ui.ImageSource { return a.samplePhoto(i).preview }).Fit(ui.Cover).Style(s.Width(30), s.Height(20), s.Radius(3))
-			}
-			ui.Text(label(i))
+		ui.Show(a.loadingSample.Get, func() {
+			ui.Spinner().Style(s.Width(16), s.Height(16))
+			ui.Text(t("正在下载", "Downloading"))
+		}, func() {
+			ui.Image(func() ui.ImageSource { return a.currentPhoto().preview }).Fit(ui.Cover).Style(s.Width(30), s.Height(20), s.Radius(3))
+			ui.Text(func() string {
+				i := selected(a.sample.Get())
+				if i == autoSample && a.samples.Get().before != nil {
+					return author
+				}
+				return label(i)
+			})
 		})
 		ui.Icon(photoArrow).Style(s.Width(13))
 	})
 	ui.Popover(button, open, func(panel ui.Element) {
-		panel.Style(s.Padding(8), s.Gap(6))
+		panel.Style(s.Padding(6), s.Gap(3))
 		if byScene {
-			command(cubeIcon, t("按 LUT 选择场景", "Match scene to LUT"), func() { choose(autoSample) }).Style(s.AlignSelf(s.Start), s.When(a.sample.Peek() == autoSample, s.TextColor(s.Palette.Accent)))
+			ui.Row().Style(row, s.Gap(4)).Children(func() {
+				ui.Dynamic(func() {
+					p, item := a.samples.Get(), a.currentLUT().CreatorLook()
+					auto := a.sample.Get() == autoSample
+					command(cubeIcon, label(autoSample), func() { choose(autoSample) }).
+						Tooltip(t("优先使用已缓存的作者原图，否则按 LUT 匹配内置照片", "Use the cached creator original when available, otherwise match a built-in photo to the LUT")).
+						Style(s.When(auto && p.before == nil, s.TextColor(s.Palette.Accent)))
+					if item != nil {
+						icon, tip := installIcon, t("下载并缓存作者原图和成片", "Download and cache the original and graded photos")
+						if p.after != nil {
+							icon, tip = sampleIcon, t("使用已缓存的作者原图", "Use the cached creator original")
+						}
+						command(icon, author, func() {
+							if p.after != nil {
+								choose(autoSample)
+								return
+							}
+							open.Set(false)
+							a.loadingSample.Set(true)
+						}).Tooltip(tip).Disabled(a.loadingSample.Get).
+							Style(s.When(auto && p.before != nil, s.TextColor(s.Palette.Accent)))
+					}
+				})
+			})
 		}
 		active := selected(a.sample.Peek())
 		const columns = 5
 		for start := 0; start < len(samplePhotos); start += columns {
-			ui.Row().Style(s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Gap(3)).Children(func() {
 				for i := start; i < min(start+columns, len(samplePhotos)); i++ {
-					ui.ButtonBase().Label(label(i)).Style(flatButton, s.Width(100), s.Padding(4), s.Gap(4), s.Radius(5), s.Direction(s.Vertical),
-						s.When(active == i, s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Accent))).OnClick(func() { choose(i) }).Children(func() {
-						ui.Image(a.samplePhoto(i).preview).Fit(ui.Cover).Style(s.Width(92), s.Height(58), s.Radius(3))
-						ui.Text(label(i)).Style(s.FontSize(13))
+					ui.ButtonBase().Label(label(i)).Tooltip(label(i)).Style(flatButton, s.Width(64), s.Height(44), s.Radius(5), s.Padding(3),
+						s.When(active == i, s.Background(s.Palette.Accent))).OnClick(func() { choose(i) }).Children(func() {
+						ui.Image(a.samplePhoto(i).preview).Fit(ui.Cover).Style(s.Width(58), s.Height(38), s.Radius(3))
 					})
 				}
 			})
 		}
+
 		if a.local.Peek() != nil {
 			command(folderIcon, label(localSample), func() { choose(localSample) }).Style(s.AlignSelf(s.Start))
 		}

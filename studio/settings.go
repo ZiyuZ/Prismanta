@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
 	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,6 +17,58 @@ type settings struct {
 	Dark             *bool
 	ManualUpdates    bool
 	Downloads        map[string]int `json:",omitempty"`
+}
+
+// Limit removal to Studio's settings files. Other tools keep backups here too.
+func clearStudioConfig(path string) error {
+	if path == "" {
+		return os.ErrInvalid
+	}
+	for _, file := range []string{filepath.Join(filepath.Dir(path), "studio.json"), path + ".ui", path} {
+		if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func resetPrompt(l lang) (string, string) {
+	return l.t("清空 Studio 本地配置？", "Clear local Studio settings?"),
+		l.t("将删除资源库配置、导入记录、同步记录和所有偏好，丢弃未同步的更改，并返回欢迎页。此操作无法撤销。原始文件和相机上的内容不受影响。",
+			"Clear the library, import and sync history, and all preferences, then return to Welcome. Unsynced changes will be lost. This cannot be undone. Original files and camera contents are unaffected.")
+}
+
+func resetBeforeLaunch(path string, l lang) bool {
+	title, detail := resetPrompt(l)
+	answer, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Type: mygo.MessageWarning, Title: "Prismanta Studio", Message: title, Detail: detail,
+		Buttons:       []string{l.t("清空配置", "Clear settings"), l.t("取消", "Cancel")},
+		DefaultButton: 1, CancelButton: 1,
+	})
+	if err == nil {
+		if answer.Button != 0 {
+			return false
+		}
+		err = clearStudioConfig(path)
+	}
+	if err != nil {
+		mygo.Dialog.Error("Prismanta Studio", err.Error())
+		return false
+	}
+	return true
+}
+
+func (a *studio) resetStudio() {
+	l := lang(a.english.Peek())
+	title, detail := resetPrompt(l)
+	a.ask(title, detail, a.cancel(), action{l.t("清空并重启", "Clear and restart"), func() {
+		if err := clearStudioConfig(a.path); err != nil {
+			a.notice(l.t("无法清空本地配置", "Could not clear settings"), err.Error())
+			return
+		}
+		a.closing = true
+		mygo.App.Relaunch("--welcome")
+	}})
 }
 
 func loadSettings(path string, en bool) settings {
@@ -74,28 +128,40 @@ func (a *studio) enterStudio() {
 	}
 	a.setup = nil
 	a.flow.Set(desktop)
+	a.checkConnection()
 	a.settings.Started = true
 	a.storeSettings()
 }
 func (a *studio) resetShelf() {
 	t := lang(a.english.Peek()).t
-	a.ask(t("恢复默认资源与偏好？", "Restore library and preferences?"), t("恢复精选资源、初始顺序和机身偏好。保留自定义 LUT 和机身的颗粒、黑柔、光晕设置。同步后生效。", "Restore the featured library, original order and camera preferences. Imported LUTs and the camera’s grain, diffusion and halation settings are kept. Sync to apply."), a.cancel(), action{t("恢复默认", "Restore defaults"), func() {
+	detail := t("恢复精选胶片、默认 LUT 和机身偏好。「我的 LUT」中额外添加和导入的项目将被移除，原始文件不变。相机仅在同步后更新。",
+		"Restore featured films, default LUTs and camera preferences. This removes added and imported entries from My LUTs. Original files are kept. The camera changes only after you sync.")
+	a.ask(t("恢复默认资源与偏好？", "Restore library and preferences?"), detail, a.cancel(), action{t("恢复默认", "Restore defaults"), func() {
 		s, err := film.Defaults(a.english.Peek())
 		if err != nil {
 			a.notice("Prismanta", err.Error())
 			return
 		}
-		for _, v := range a.lutEntries() {
-			if v.Custom != nil {
-				v.Excluded, v.Quick = true, false
-				s.LUTs = append(s.LUTs, v)
-			}
-		}
-		if s.Equal(a.entries()) {
-			ui.Current().Toast(t("当前已是默认设置", "Already using defaults"))
+		prev := a.saved.Peek()
+		s.CameraStamp = prev.CameraStamp
+		s.Pending = prev.Pending || !s.Equal(prev)
+		if err := a.saveLocal(s); err != nil {
+			a.notice(t("无法恢复默认设置", "Could not restore defaults"), err.Error())
 			return
 		}
+		a.resetPreview()
 		a.useCamera(s)
-		ui.Current().Toast(t("已恢复默认设置", "Defaults restored"))
+		a.saved.Set(s)
+		ui.Current().Toast(t("已恢复默认资源与偏好", "Library and preferences restored"))
 	}})
+}
+
+func (a *studio) resetPreview() {
+	a.look.Set(nil)
+	a.gallery = nil
+	a.lastLUT = false
+	a.sample.Set(autoSample)
+	a.local.Set(nil)
+	a.compare.Set(false)
+	a.wipe.Set(50)
 }

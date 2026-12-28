@@ -2,6 +2,7 @@
 
 package main
 
+const developmentBuild = false
 const simulatorHelp = ""
 
 type simulatorSupport struct{}

@@ -26,7 +26,19 @@ func (a *studio) home(l lang, enter s.Attr) {
 func (a *studio) devicePane(l lang) {
 	t := l.t
 	ui.Column().Style(grow, s.Background(s.Palette.Background), s.Padding(18, 18, 14), s.Gap(13)).Children(func() {
-		ui.Text(t("设备信息", "Camera details")).Style(headline)
+		ui.Row().Style(row).Children(func() {
+			ui.Text(t("设备信息", "Camera details")).Style(headline, grow)
+			ui.Text(func() string {
+				c := a.connection.Get()
+				if c.Multiple {
+					return t("多台相机", "Multiple")
+				}
+				if c.Drive != "" {
+					return t("已连接", "Connected")
+				}
+				return t("未连接", "Offline")
+			}).Style(small)
+		})
 		ui.Column().Style(s.Gap(9), s.Padding(5, 0, 6), s.Align(s.Center)).Children(func() {
 			ui.Image(a.camera).Style(s.Width(s.Fill), s.Height(178))
 			ui.Text("LUMIX DC-G100D").Style(title)
@@ -39,8 +51,6 @@ func (a *studio) devicePane(l lang) {
 		ui.DynamicOn(a.firmware.Get, func(fw string) {
 			if fw != "" {
 				info(t("本机固件", "Local firmware"), "Prismanta "+fw)
-			} else {
-				info(t("固件编号", "Firmware ID"), "MC3231")
 			}
 		})
 		info(t("启动模式", "Boot mode"), t("RAM 临时模式", "RAM mode"))
@@ -50,21 +60,12 @@ func (a *studio) devicePane(l lang) {
 			info(t("菜单快捷键", "Shortcut"), l.shortcut(p))
 			info(t("菜单语言", "Menu language"), lang(p.English).t("简体中文", "English"))
 		})
-		ui.ButtonBase().Style(tool, s.AlignSelf(s.Start), s.Padding(0, 0), muted).Label(t("机身偏好", "Camera preferences")).OnClick(func() { a.page.Set(3) }).Children(func() {
-			ui.Icon(settingsIcon)
-			ui.Text(t("机身偏好", "Camera preferences"))
-			ui.Icon(arrowIcon)
-		})
 		ui.Box().Style(grow)
 		rule()
-		ui.Row().Style(row).Children(func() {
-			ui.Icon(syncIcon).Style(muted)
-			ui.Text(func() string {
-				if a.pending() {
-					return t("有更改待同步", "Sync pending")
-				}
-				return t("本机配置", "Local settings")
-			}).Style(small)
+		ui.ButtonBase().Style(tool, s.Justify(s.Start)).Label(t("机身偏好", "Camera preferences")).OnClick(func() { a.page.Set(3) }).Children(func() {
+			ui.Icon(settingsIcon).Style(muted)
+			ui.Text(t("机身偏好", "Camera preferences")).Style(grow)
+			ui.Icon(arrowIcon).Style(muted)
 		})
 	})
 }
@@ -122,7 +123,9 @@ func (a *studio) shortcuts(l lang) {
 		shelf(cubeIcon, t("快捷 LUT", "Quick LUTs"), 2, len(quick), len(a.lutOrder.Get()), func(pos int) {
 			id := quick[pos]
 			homeTile(a.luts[id].source.Name, func() { a.openMyLUT(id) }, func() {
-				ui.Box().Style(grow, tileLift, s.Width(s.Fill), s.Radius(3), s.Overflow(s.Clip)).Children(func() { a.lutThumbnail(id) })
+				ui.Box().Style(grow, tileLift, s.Width(s.Fill), s.Radius(3), s.Overflow(s.Clip)).Children(func() {
+					a.lutThumbnail(id)
+				})
 			})
 		})
 	})

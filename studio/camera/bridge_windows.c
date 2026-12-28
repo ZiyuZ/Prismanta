@@ -2,6 +2,26 @@
 #include <winusb.h>
 #include <winioctl.h>
 #include <shellapi.h>
+#include <commctrl.h>
+#include <dbt.h>
+
+// Top-level windows already receive volume broadcasts. Ignore other PnP
+// traffic, including the camera's engineering interface.
+static LRESULT CALLBACK volume_change(HWND window,UINT msg,WPARAM event,LPARAM data,
+                                      UINT_PTR id,DWORD_PTR notify) {
+    if (msg==WM_DEVICECHANGE && (event==DBT_DEVICEARRIVAL || event==DBT_DEVICEREMOVECOMPLETE)) {
+        const DEV_BROADCAST_HDR *header=(const DEV_BROADCAST_HDR *)data;
+        if (header && header->dbch_devicetype==DBT_DEVTYP_VOLUME)
+            ((void (CALLBACK *)(void))notify)();
+    } else if (msg==WM_NCDESTROY) {
+        RemoveWindowSubclass(window,volume_change,id);
+    }
+    return DefSubclassProc(window,msg,event,data);
+}
+
+BOOL pm_watch_volumes(UINT_PTR window,UINT_PTR notify) {
+    return SetWindowSubclass((HWND)window,volume_change,1,notify);
+}
 
 enum pm_device pm_state(void) { return pm_detect(NULL); }
 int pm_classify(WCHAR *ids,WCHAR *service,ULONG code) { return pm_identify(ids,service,code); }

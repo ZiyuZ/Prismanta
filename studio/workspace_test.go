@@ -71,7 +71,7 @@ func TestWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	for _, name := range []string{"Preferences", "Install", "Sync with camera", "Close", "Compare", "Quick LUTs", "Local settings"} {
+	for _, name := range []string{"Preferences", "Install", "Sync with camera", "Close", "Compare", "Quick LUTs", "Camera preferences"} {
 		r, ok := tt.Find(name)
 		if !ok || r.X < 0 || r.X+r.W > 940 || r.Y+r.H > 640 {
 			t.Fatalf("%s: %+v", name, r)

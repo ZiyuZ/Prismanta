@@ -118,7 +118,7 @@ func TestLocalShelf(t *testing.T) {
 		t.Fatal(err)
 	}
 	shelf, err := Load(path, films, true)
-	if err != nil || shelf.Films[0] != e || !shelf.Preferences.English || len(shelf.LUTs) != QuickCount {
+	if err != nil || shelf.Films[0] != e || !shelf.Preferences.English || len(shelf.LUTs) != len(featuredLooks) {
 		t.Fatal("lost existing edits", err)
 	}
 	lut, err := readCube("Test.cube", strings.NewReader(identityCube))
@@ -132,10 +132,10 @@ func TestLocalShelf(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := Load(path, films, false)
-	if err != nil || result.Preferences != shelf.Preferences || len(result.LUTs) != QuickCount+1 || result.LUTs[QuickCount].Strength != 65 || result.LUTs[QuickCount].Custom == nil {
+	if err != nil || result.Preferences != shelf.Preferences || len(result.LUTs) != len(featuredLooks)+1 || result.LUTs[len(featuredLooks)].Strength != 65 || result.LUTs[len(featuredLooks)].Custom == nil {
 		t.Fatal("lost settings", err)
 	}
-	result.LUTs[QuickCount].Custom.Table = nil
+	result.LUTs[len(featuredLooks)].Custom.Table = nil
 	if _, err := loadLUTs(result.LUTs); err == nil {
 		t.Fatal("missing table accepted")
 	}

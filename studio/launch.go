@@ -10,19 +10,22 @@ import (
 )
 
 type launch struct {
-	fresh, sim     bool
-	page           int
-	start          step
-	updated        bool
-	dll, source    string
-	capture, check bool
+	fresh, reset, sim bool
+	page              int
+	start             step
+	updated           bool
+	dll, source       string
+	capture, check    bool
 }
 
 const help = `Prismanta Studio (MyGo)
   prismanta-studio [--fresh] [--films | --luts | --preferences]
+  prismanta-studio --reset
 
   --fresh           临时使用默认设置，不读写本机配置
                     Use defaults without reading or saving local settings.
+  --reset           确认后清空本地配置，返回欢迎页
+                    Confirm clearing local settings and return to Welcome.
 ` + simulatorHelp + `  --welcome         欢迎页 / Welcome
   --install         安装向导 / Installer
   -V, --version     版本 / Version
@@ -44,10 +47,14 @@ func parseLaunch(args []string) (launch, string, error) {
 		l.updated = true
 		return l, "", nil
 	}
+	if len(args) == 1 && args[0] == "--reset" {
+		l.reset = true
+		return l, "", nil
+	}
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]
-		if simulatorHelp != "" && (arg == "--dll" || arg == "--lut" || arg == "--card" || arg == "--check-ui" || arg == "--snap") {
+		if developmentBuild && (arg == "--dll" || arg == "--lut" || arg == "--card" || arg == "--check-ui" || arg == "--snap") {
 			if l.page != 0 || l.start != desktop {
 				return l, "", fmt.Errorf("choose one start page")
 			}
@@ -83,7 +90,7 @@ func parseLaunch(args []string) (launch, string, error) {
 		}
 		switch arg {
 		case "--sim":
-			if simulatorHelp == "" {
+			if !developmentBuild {
 				return l, "", fmt.Errorf("unknown option %q", arg)
 			}
 			l.sim = true

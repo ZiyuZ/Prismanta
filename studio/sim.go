@@ -33,6 +33,7 @@ type simWindow struct {
 	closed            bool
 }
 
+const developmentBuild = true
 const simulatorHelp = "  --sim             模拟器 / Simulator [--dll FILE] [--card DIR | --lut FILE] [--snap | --check-ui]\n"
 
 type simulatorSupport struct {
@@ -95,6 +96,7 @@ func (a *studio) simPreview(linked bool) simPreview {
 					p.shelf.LUTs = append(p.shelf.LUTs, look)
 				} else {
 					look.Quick = p.shelf.LUTs[p.lut].Quick
+					look.BodyStyle = p.shelf.LUTs[p.lut].BodyStyle
 					p.shelf.LUTs[p.lut] = look
 				}
 			}

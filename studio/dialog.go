@@ -13,9 +13,12 @@ type action struct {
 type dialog struct {
 	title, detail string
 	busy          bool
+	destructive   bool
 	body          func()
 	actions       []action
 }
+
+var dangerText = s.LightDark(s.Hex("#b4232a"), s.Hex("#ff9994"))
 
 // The last action is primary. Keep cancel first for safe keyboard focus.
 // Escape and outside clicks may dismiss a prompt, never an active write.
@@ -56,7 +59,11 @@ func (a *studio) dialogHost() {
 					}
 				}
 				if i == len(d.actions)-1 {
-					ui.PrimaryButton(item.label).OnClick(click)
+					button := ui.PrimaryButton(item.label).OnClick(click)
+					if d.destructive {
+						button.Style(s.TextColor(s.Hex("#ffffff")), s.Background(s.Hex("#b4232a")),
+							s.Hover(s.Background(s.Hex("#991d24"))), s.Pressed(s.Background(s.Hex("#81171e"))))
+					}
 				} else {
 					ui.Button(item.label).OnClick(click)
 				}
@@ -67,6 +74,11 @@ func (a *studio) dialogHost() {
 func (a *studio) ask(title, detail string, actions ...action) {
 	a.dialog.Set(&dialog{title: title, detail: detail, actions: actions})
 }
+
+func (a *studio) confirmDestructive(title, detail string, confirm action) {
+	a.dialog.Set(&dialog{title: title, detail: detail, destructive: true, actions: []action{a.cancel(), confirm}})
+}
+
 func (a *studio) notice(title, detail string) {
 	a.ask(title, detail, action{lang(a.english.Peek()).t("知道了", "OK"), nil})
 }

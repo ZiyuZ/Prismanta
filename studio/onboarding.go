@@ -81,7 +81,11 @@ func (a *studio) installSteps(l lang, st step) {
 	}
 	ui.Column().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
 		ui.Text(heading).Style(s.FontSize(26), s.FontWeight(s.Bold))
-		ui.Text("LUMIX DC-G100D").Style(s.FontSize(15), muted)
+		model := "LUMIX DC-G100D"
+		if st == review && w.firstInstall() {
+			model += "  ·  V1.5 / MC3231"
+		}
+		ui.Text(model).Style(s.FontSize(15), muted)
 	})
 	ui.Row().Style(s.Height(64)).Children(func() {
 		for i, label := range labels {
@@ -109,64 +113,82 @@ func (a *studio) installSteps(l lang, st step) {
 	})
 }
 
+func (a *studio) firmwareFileButton(l lang) {
+	command(folderIcon, l.t("选择固件文件", "Choose firmware"), a.pickFirmware)
+}
+
 func (a *studio) installFooter(l lang, st step) {
 	w, t := a.setup, l.t
 	ui.Row().Style(row, s.Height(40), reveal).Children(func() {
 		if st != complete {
 			command(glyph("M10.5 3L5.5 8L10.5 13"), t("返回 Studio", "Back to Studio"), a.enterStudio)
 		}
+		if st == review && w.plan.Installed != "" {
+			ui.Show(func() bool { return w.configuration.Get() == 0 }, func() {
+				divider()
+				command(trashIcon, t("移除固件…", "Remove firmware…"), a.confirmRemoval).Style(s.TextColor(dangerText))
+			})
+		}
 		ui.Box().Style(grow)
 		primary := func(label string, run func()) {
 			ui.PrimaryButton(label).Style(s.Height(38), s.Padding(0, 18), s.FontSize(15)).OnClick(run)
 		}
-		file := func() { command(folderIcon, t("选择固件文件", "Choose firmware"), a.pickFirmware) }
 		reactivate := t("重新激活", "Reactivate")
 		switch st {
 		case connect:
-			file()
-			ui.Button(t("通过读卡器更新", "Use card reader")).OnClick(a.chooseReader)
+			a.firmwareFileButton(l)
+			command(nil, t("通过读卡器更新", "Use card reader"), a.chooseReader)
 			ui.Button(reactivate).OnClick(a.reactivate)
 		case review:
 			d := w.plan
 			same, newerOnCard := w.sameVersion(), release.Newer(d.Installed, d.Version)
 			canReactivate := !w.reader && d.Installed != "" && d.Existing
-			if d.Installed != "" {
-				ui.Button(t("移除固件…", "Remove firmware…")).OnClick(a.confirmRemoval)
-			}
-			if !w.reader || newerOnCard {
-				file()
-			}
-			if same || newerOnCard {
+			ui.DynamicOn(w.configuration.Get, func(choice int) {
+				if choice == 1 {
+					primary(t("写入固件并恢复默认配置", "Write firmware and restore defaults"), a.deploy)
+					return
+				}
 				if same {
-					ui.Button(t("重新写入固件", "Rewrite firmware")).OnClick(a.deploy)
+					rewrite := t("重新写入固件", "Rewrite firmware")
+					if w.reader {
+						primary(rewrite, a.deploy)
+						return
+					}
+					command(nil, rewrite, a.deploy)
+					if d.Pending && d.Update {
+						command(nil, reactivate, a.reactivate)
+						primary(t("安全弹出", "Eject"), a.ejectCamera)
+					} else {
+						primary(reactivate, a.reactivate)
+					}
+					return
 				}
-				if same && d.Pending && d.Update && !w.reader {
-					ui.Button(reactivate).OnClick(a.reactivate)
-					primary(t("安全弹出", "Eject"), a.ejectCamera)
-				} else if canReactivate {
-					primary(reactivate, a.reactivate)
+				if newerOnCard {
+					if canReactivate {
+						primary(reactivate, a.reactivate)
+					}
+					return
 				}
-				return
-			}
-			if canReactivate {
-				ui.Button(reactivate).OnClick(a.reactivate)
-			}
-			if d.Existing {
-				primary(t("写入固件", "Write firmware"), a.deploy)
-			} else {
-				primary(t("写入固件和资源", "Write firmware and library"), a.deploy)
-			}
+				if canReactivate {
+					command(nil, reactivate, a.reactivate)
+				}
+				if d.Existing {
+					primary(t("写入固件", "Write firmware"), a.deploy)
+				} else {
+					primary(t("写入固件和资源", "Write firmware and library"), a.deploy)
+				}
+			})
 		case eject:
-			ui.Button(t("已手动弹出", "Ejected manually")).OnClick(a.afterEject)
+			command(nil, t("已手动弹出", "Ejected manually"), a.afterEject)
 			primary(t("重试弹出", "Retry eject"), a.ejectCamera)
 		case shortcut:
 			primary(t("已确认，开始激活", "Confirm and activate"), a.startService)
 		case driver:
-			ui.Button(t("重新检测", "Detect again")).OnClick(a.startService)
+			command(nil, t("重新检测", "Detect again"), a.startService)
 			primary(t("安装驱动", "Install driver"), a.bindDriver)
 		case complete:
 			if w.archive == "" {
-				ui.Button(t("重启后未加载？重新激活", "Reactivate after restart")).OnClick(a.reactivate)
+				command(nil, t("重启后未加载？重新激活", "Reactivate after restart"), a.reactivate)
 			}
 			primary(t("完成", "Done"), a.enterStudio)
 		}

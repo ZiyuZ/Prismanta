@@ -26,6 +26,7 @@ type Deployment struct {
 	detect                       Detector
 	image                        []byte
 	before                       map[string][]byte
+	prior                        snapshot
 }
 
 func capture(root *os.Root) (map[string][]byte, error) {
@@ -80,6 +81,7 @@ func Prepare(detect Detector, image []byte) (*Deployment, error) {
 		if _, err = decodeIndex(s.index); err != nil {
 			return nil, err
 		}
+		d.prior = s
 		d.Preferences = s.layout.prefs
 	} else if files["INDEX.PMI"] != nil && d.Installed != "" {
 		return nil, ErrInvalid
@@ -174,10 +176,21 @@ func (d *Deployment) RemoveFirmware() (string, error) {
 	return archive, nil
 }
 
-// Existing user layouts are never replaced during a firmware deployment.
-// Library changes always go through the separate sync conflict prompt.
-// Report files after flushing, closing and publishing them.
+// A normal update leaves the card's library and preferences untouched.
 func (d *Deployment) Commit(local film.Shelf, backup bool, report func(Progress)) (film.Shelf, error) {
+	return d.commit(local, false, backup, report)
+}
+
+// RestoreDefaults uses the bundled selection, never a saved or edited shelf.
+func (d *Deployment) RestoreDefaults(english, backup bool, report func(Progress)) (film.Shelf, error) {
+	defaults, err := film.Defaults(english)
+	if err != nil {
+		return film.Shelf{}, err
+	}
+	return d.commit(defaults, true, backup, report)
+}
+
+func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Progress)) (film.Shelf, error) {
 	var saved film.Shelf
 	if release.Newer(d.Installed, d.Version) {
 		return saved, ErrDowngrade
@@ -195,15 +208,24 @@ func (d *Deployment) Commit(local film.Shelf, backup bool, report func(Progress)
 		return saved, err
 	}
 	defer dir.Close()
-	var files []cardFile
+	var files, revision []cardFile
 	p := d.Preferences
-	if !d.Existing {
-		c, l, err := build(local, layout{})
+	if !d.Existing || reset {
+		// Advance the slot revision without inheriting tuning or active selections.
+		c, l, err := build(local, layout{revision: d.prior.layout.revision})
 		if err != nil {
 			return saved, err
 		}
 		settings := l.encode()
-		files = c.initialFiles(settings)
+		if d.Existing {
+			revision, err = c.revisionFiles(d.prior.index, l, settings)
+			if err != nil {
+				return saved, err
+			}
+			files = c.resourceFiles()
+		} else {
+			files = c.initialFiles(settings)
+		}
 		p = local.Preferences
 		saved = local
 		saved.CameraStamp = stamp(d.Target, c.index, settings)
@@ -218,21 +240,36 @@ func (d *Deployment) Commit(local film.Shelf, backup bool, report func(Progress)
 			files = append(files, cardFile{"BOOT.BAK", old})
 		}
 	}
-	writer := cardWriter{dir: dir, report: report, progress: Progress{Total: len(files) + 3}} // config, firmware, update request
+	writer := cardWriter{dir: dir, report: report, progress: Progress{Total: len(files) + len(revision) + 3}} // config, firmware, update request
 	if err = writer.publish(files...); err != nil {
 		return saved, err
+	}
+	if reset && d.Existing {
+		if err = checkSnapshot(dir, d.prior.index, d.prior.settings); err != nil {
+			return saved, err
+		}
 	}
 	if d.Pending {
 		if err = dir.Remove("UPD.REQ"); err != nil {
 			return saved, err
 		}
 	}
-	if err = writer.publish(cardFile{"BOOT.CFG", cfg}, cardFile{"FW.BIN", d.image}); err != nil {
+	if !reset {
+		if err = writer.publish(cardFile{"BOOT.CFG", cfg}); err != nil {
+			return saved, err
+		}
+	}
+	if err = writer.publish(cardFile{"FW.BIN", d.image}); err != nil {
 		return saved, err
 	}
 	// Never advertise a firmware update until the published image matches.
 	if err = verifyFile(dir, "FW.BIN", d.image); err != nil {
 		return saved, err
+	}
+	if reset {
+		if err = writer.publish(append(revision, cardFile{"BOOT.CFG", cfg})...); err != nil {
+			return saved, err
+		}
 	}
 	if err = d.detect.check(d.Target); err != nil {
 		return saved, err

@@ -48,7 +48,7 @@ func TestDefaultMenu(t *testing.T) {
 	if all != [8]int{0, 28, 18, 9, 22, 13, 0, 8} || featured != [8]int{0, 12, 7, 6, 10, 6, 0, 5} || films[0].Category != 1 {
 		t.Fatalf("film groups: all %v, featured %v, Classic Neg %d", all, featured, films[0].Category)
 	}
-	list, err := PresetLUTs(true)
+	list, err := AllLUTs.LUTs()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestDefaultMenu(t *testing.T) {
 	if len(list) == 0 || QuickCount != 6 {
 		t.Fatalf("got %d LUTs, %d quick", len(list), QuickCount)
 	}
-	for _, group := range []LUTCategory{Everyday, Cinematic, Night, Creative, Mono} {
+	for _, group := range []LUTCategory{Everyday, Portrait, Landscape, Night, Cinematic, Creative, Mono} {
 		if groups[group] == 0 {
 			t.Fatalf("LUT groups: %v", groups)
 		}

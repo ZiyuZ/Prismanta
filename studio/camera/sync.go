@@ -18,6 +18,30 @@ type Volume struct {
 }
 type Detector func() (Volume, error)
 
+type Connection struct {
+	Drive, Stamp string
+	Multiple     bool
+}
+
+// Probe reads only the library index and settings. Firmware and LUT files
+// are opened only when the user asks to review or install.
+func Probe(detect Detector) Connection {
+	v, err := detect()
+	if err != nil {
+		return Connection{Multiple: errors.Is(err, ErrMultiple)}
+	}
+	c := Connection{Drive: v.Drive}
+	dir, err := openLibrary(v)
+	if err != nil {
+		return c
+	}
+	defer dir.Close()
+	if s, err := current(dir); err == nil {
+		c.Stamp = stamp(v, s.index, s.settings)
+	}
+	return c
+}
+
 func (detect Detector) check(target Volume) error {
 	v, err := detect()
 	if err != nil {
@@ -213,6 +237,24 @@ func transitionIndex(before []byte, next catalog) ([]byte, error) {
 	return idx, nil
 }
 
+func (next catalog) revisionFiles(before []byte, l layout, settings []byte) ([]cardFile, error) {
+	bridge, err := transitionIndex(before, next)
+	if err != nil {
+		return nil, err
+	}
+	// Keep both revisions mountable until the new layout is in place.
+	var files []cardFile
+	if !bytes.Equal(bridge, before) {
+		files = append(files, cardFile{"INDEX.PMI", bridge})
+	}
+	files = append(files, cardFile{fmt.Sprintf("USER%d.DAT", l.revision%2), settings})
+	if !bytes.Equal(bridge, next.index) {
+		files = append(files, cardFile{"INDEX.PMI", next.index})
+	}
+	files = append(files, cardFile{"SWATCH.PMI", next.swatches})
+	return files, nil
+}
+
 // Commit runs only after the user confirms the exact snapshot in this plan.
 func (p *Plan) Commit() (film.Shelf, error) {
 	var empty film.Shelf
@@ -224,7 +266,7 @@ func (p *Plan) Commit() (film.Shelf, error) {
 		return empty, err
 	}
 	settings := l.encode()
-	bridge, err := transitionIndex(p.before.index, next)
+	files, err := next.revisionFiles(p.before.index, l, settings)
 	if err != nil {
 		return empty, err
 	}
@@ -260,16 +302,6 @@ func (p *Plan) Commit() (film.Shelf, error) {
 			return empty, err
 		}
 	}
-	// Keep both revisions mountable until the new layout is in place.
-	var files []cardFile
-	if !bytes.Equal(bridge, p.before.index) {
-		files = append(files, cardFile{"INDEX.PMI", bridge})
-	}
-	files = append(files, cardFile{fmt.Sprintf("USER%d.DAT", l.revision%2), settings})
-	if !bytes.Equal(bridge, next.index) {
-		files = append(files, cardFile{"INDEX.PMI", next.index})
-	}
-	files = append(files, cardFile{"SWATCH.PMI", next.swatches})
 	writer := cardWriter{dir: dir}
 	if err = writer.publish(files...); err != nil {
 		return empty, err

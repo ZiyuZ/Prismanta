@@ -114,7 +114,7 @@ func TestCameraSync(t *testing.T) {
 
 func TestRefreshCatalog(t *testing.T) {
 	v, old, _ := setup(t)
-	old.LUTs = film.SelectLUTs(old.LUTs, true)[:11]
+	old.LUTs = film.AllLUTs.Select(old.LUTs)[:11]
 	old.LUTs[0], old.LUTs[8] = old.LUTs[8], old.LUTs[0]
 	old.LUTs[0].Quick, old.LUTs[0].Strength = true, 73
 	for i := range old.Films {
@@ -209,7 +209,7 @@ func TestDisconnectedAfterWrite(t *testing.T) {
 
 func TestAllFilms(t *testing.T) {
 	_, s, _ := setup(t)
-	s.LUTs = film.SelectLUTs(s.LUTs, true)
+	s.LUTs = film.AllLUTs.Select(s.LUTs)
 	for i := range s.Films {
 		s.Films[i].Excluded = false
 	}

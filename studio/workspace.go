@@ -60,7 +60,9 @@ func rule() {
 
 func command(icon *ui.SVG, name string, fn func()) ui.Element {
 	return ui.ButtonBase().Label(name).Style(tool).OnClick(fn).Children(func() {
-		ui.Icon(icon)
+		if icon != nil {
+			ui.Icon(icon)
+		}
 		ui.Text(name).Style(s.FontSize(14))
 	})
 }

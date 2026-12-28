@@ -17,9 +17,10 @@ const maxItems = 4096
 type LUT struct {
 	Shadows, Highlights, Diffusion, Halation int
 	Name                                     string
-	Code                                     string `json:",omitempty"`
-	Excluded                                 bool   `json:",omitempty"`
-	Base                                     string `json:",omitempty"`
+	Code                                     string    `json:",omitempty"`
+	Excluded                                 bool      `json:",omitempty"`
+	Base                                     string    `json:",omitempty"`
+	BodyStyle                                BodyStyle `json:",omitempty"`
 	Quick, VLog                              bool
 	Strength                                 int
 	Grain                                    int
@@ -45,7 +46,7 @@ func (l LUT) Tune() Tune {
 
 func loadLUTs(saved []LUT) ([]LUT, error) {
 	if saved == nil {
-		return PresetLUTs(false)
+		return FeaturedLUTs.LUTs()
 	}
 	lookup, err := catalogByCode()
 	if err != nil {
@@ -62,13 +63,13 @@ func loadLUTs(saved []LUT) ([]LUT, error) {
 		} else if len(v.Custom.Table) != tableBytes || slices.Max(v.Custom.Table) > 63 {
 			return nil, fmt.Errorf("invalid LUT data %q", v.Name)
 		}
-		if strings.TrimSpace(v.Name) == "" || !v.Tune().Valid(v.Grain) {
+		if !v.BodyStyle.Valid() || strings.TrimSpace(v.Name) == "" || !v.Tune().Valid(v.Grain) {
 			return nil, errors.New("invalid LUT settings")
 		}
 		out = append(out, v)
 	}
 	if len(saved) > 0 && len(out) == 0 {
-		return PresetLUTs(false)
+		return FeaturedLUTs.LUTs()
 	}
 	return out, nil
 }
@@ -90,16 +91,44 @@ func Included(list []LUT) int {
 	return n
 }
 
-// Protocol order matches PRISMANTA_STYLE_* in hal.h.
+// PMS2 LUT row flags, bits 3..7. Values after Keep follow the G100D menu.
+// These are choices, not raw camera IDs. Keep in sync with pm_active_style_tag.
+type BodyStyle uint8
+
+const (
+	StyleAuto BodyStyle = iota
+	StyleKeep
+	StyleStandard
+	StyleVivid
+	StyleNatural
+	StyleMono
+	StyleLMono
+	StyleLMonoD
+	StyleScenery
+	StylePortrait
+	StyleCustom
+	StyleCineD
+	StyleCineV
+	StyleVLog
+	StyleCount
+)
+
+func (s BodyStyle) Valid() bool  { return s < StyleCount }
+func (s BodyStyle) Manual() bool { return s == StyleVLog || s == StyleCustom }
+
+// NLUT tags identify the author's input, independently of the PMS2 choice.
+// The order matches PRISMANTA_STYLE_* in hal.h.
 var styles = [...]struct {
 	tag, name string
-	automatic bool
+	body      BodyStyle
 }{
-	{"", "", false}, {"STD", "Standard", true}, {"NAT", "Natural", true}, {"VLOG", "V-Log L", false},
-	{"CNEV2", "Cinelike V2", false}, {"VIVD", "Vivid", true}, {"LMONOD", "L.Monochrome D", true},
-	{"PORT", "Portrait", false}, {"LAND", "Landscape", false}, {"LMONO", "L.Monochrome", true},
-	{"CNED2", "Cinelike D2", false}, {"LCLASN", "L.Classic Neo", false}, {"709L", "Like709", false},
-	{"FLAT", "Flat", false}, {"LEICAMONO", "Leica Monochrome", false},
+	{"", "", StyleKeep}, {"STD", "Standard", StyleStandard}, {"NAT", "Natural", StyleNatural}, {"VLOG", "V-Log L", StyleVLog},
+	{"CNEV2", "Cinelike V2", StyleCineV}, {"VIVD", "Vivid", StyleVivid}, {"LMONOD", "L.Monochrome D", StyleLMonoD},
+	{"PORT", "Portrait", StylePortrait}, {"LAND", "Landscape", StyleScenery}, {"LMONO", "L.Monochrome", StyleLMono},
+	{"CNED2", "Cinelike D2", StyleCineD}, {"LCLASN", "L.Classic Neo", StyleKeep}, {"709L", "Like709", StyleKeep},
+	{"FLAT", "Flat", StyleKeep}, {"LEICAMONO", "LEICA Monochrome", StyleLMonoD},
+	{"MONO", "Monochrome", StyleMono}, {"CNED", "Cinelike D", StyleCineD}, {"CNEV", "Cinelike V", StyleCineV},
+	{"CUST", "Custom", StyleCustom}, {"SCNY", "Scenery", StyleScenery},
 }
 
 func styleCode(tag string) byte {
@@ -116,9 +145,20 @@ func (l LUT) StyleName() string {
 	}
 	return l.Base
 }
+func (l LUT) DefaultStyle() BodyStyle {
+	if i := styleCode(l.Base); int(i) < len(styles) {
+		return styles[i].body
+	}
+	return StyleKeep
+}
+
 func (l LUT) Adapted() bool {
-	i := styleCode(l.Base)
-	return int(i) < len(styles) && styles[i].automatic
+	style := l.DefaultStyle()
+	return style != StyleKeep && !style.Manual()
+}
+
+func (l LUT) ApproximateStyle() bool {
+	return l.Base == "LEICAMONO" || l.Base == "CNEV2" || l.Base == "CNED2"
 }
 
 // Merge against the latest list, including edits made while the chooser was open.

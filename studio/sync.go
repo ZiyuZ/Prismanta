@@ -21,6 +21,41 @@ func (a *studio) pending() bool {
 	return a.saved.Get().Pending || a.unsaved()
 }
 
+func (a *studio) cameraChanged() bool {
+	stamp := a.connection.Get().Stamp
+	saved := a.saved.Get().CameraStamp
+	return stamp != "" && saved != "" && stamp != saved
+}
+
+// The desktop only reads on entry and mount changes. A late result must
+// not undo a disconnect or a completed sync.
+func (a *studio) checkConnection() {
+	if a.closing || a.flow.Peek() != desktop || a.detect == nil {
+		return
+	}
+	a.probeID++
+	id, c, detect := a.probeID, ui.Current(), a.detect
+	go func() {
+		next := camera.Probe(detect)
+		c.Post(func() {
+			if a.closing || id != a.probeID || a.flow.Peek() != desktop {
+				return
+			}
+			prev := a.connection.Peek()
+			a.connection.Set(next)
+			if next.Drive == "" || prev == next || a.dialog.Peek() != nil {
+				return
+			}
+			t := lang(a.english.Peek()).t
+			if a.cameraChanged() {
+				c.Toast(t("已连接 G100D，机身设置有变化。点击同步图标查看差异。", "G100D connected. Camera settings changed. Select Sync to review."))
+			} else if prev.Drive != next.Drive {
+				c.Toast(t("已连接 LUMIX G100D", "LUMIX G100D connected"))
+			}
+		})
+	}()
+}
+
 func (a *studio) finishClose() {
 	a.closing = true
 	if a.window != nil {
@@ -207,6 +242,7 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 	levels := l.jpegLevels()
 	levels[0] = t("保留机身值", "Keep camera value")
 	input := func(log bool) string { return []string{t("标准", "Standard"), "V-Log L"}[option(log)] }
+	styles := bodyStyleNames(l)
 	for _, change := range film.ResourceChanges(p.Camera, p.Local) {
 		x, y := change.Camera, change.Local
 		kind, order := t("胶片", "Film"), t("胶片顺序", "Film order")
@@ -230,6 +266,7 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 		}
 		add(t("快捷 LUT", "Pinned")+name, toggle(x.Quick), toggle(y.Quick))
 		add(t("输入色彩", "Input")+name, input(x.Tune.VLog), input(y.Tune.VLog))
+		add(t("机身格调", "Photo Style")+name, styles[x.BodyStyle], styles[y.BodyStyle])
 		add(t("强度", "Strength")+name, fmt.Sprint(x.Tune.Strength)+"%", fmt.Sprint(y.Tune.Strength)+"%")
 		number(t("对比度", "Contrast")+name, x.Tune.Contrast, y.Tune.Contrast)
 		number(t("色温", "Warmth")+name, x.Tune.Warm, y.Tune.Warm)
@@ -308,6 +345,7 @@ func (a *studio) applyPlan(p *camera.Plan, write, exit bool) {
 		return
 	}
 	c := ui.Current()
+	probe := a.probeID
 	op := p.Read
 	if write {
 		op = p.Commit
@@ -330,6 +368,12 @@ func (a *studio) applyPlan(p *camera.Plan, write, exit bool) {
 			}
 		}
 		return func() {
+			if probe == a.probeID {
+				a.probeID++
+				a.connection.Set(camera.Connection{Drive: p.Target.Drive, Stamp: result.CameraStamp})
+			} else {
+				a.checkConnection()
+			}
 			if !write {
 				a.useCamera(result)
 			}
@@ -367,9 +411,13 @@ func (a *studio) useCamera(s film.Shelf) {
 	a.order.Set(names)
 	a.selected.Set(names[0])
 	a.prefs = makePrefs(s.Preferences)
+	a.replaceLUTs(s.LUTs)
+}
+
+func (a *studio) replaceLUTs(entries []film.LUT) {
 	a.luts = map[int]*lutSlot{}
 	a.lutOrder = ui.NewSignalFunc([]int{}, slices.Equal)
 	a.lutIndex = ui.NewSignal(a.nextID)
-	a.appendLUTs(s.LUTs)
+	a.appendLUTs(entries)
 	a.reload.Set(a.reload.Peek() + 1)
 }

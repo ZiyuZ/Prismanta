@@ -22,7 +22,7 @@ var (
 
 func (a *studio) titleBar(l lang) {
 	t := l.t
-	pending := ui.NewMemo(a.pending)
+	pending := ui.NewMemo(func() bool { return a.cameraChanged() || a.pending() })
 	ui.Row().DragWindow().Style(s.Height(44), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 0, 0, 12),
 		s.Background(s.Palette.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
 		ui.Image(a.logo).Style(s.Width(24), s.Height(24))
@@ -38,6 +38,9 @@ func (a *studio) titleBar(l lang) {
 		command(installIcon, t("安装向导", "Install"), a.openInstaller)
 		ui.Box().Style(s.Width(3))
 		ui.ButtonBase().Label(t("同步到相机", "Sync with camera")).Tooltip(func() string {
+			if a.cameraChanged() {
+				return t("相机设置已变化，查看同步差异", "Camera settings changed. Review differences")
+			}
 			if pending.Get() {
 				return t("有更改尚未同步到相机", "Changes waiting to sync")
 			}

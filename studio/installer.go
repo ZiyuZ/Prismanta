@@ -43,21 +43,25 @@ type installation struct {
 	image                          *ui.Signal[[]byte]
 	plan                           *camera.Deployment
 	backup                         *ui.Signal[bool]
-	selection                      *ui.Signal[int]
+	selection, configuration       *ui.Signal[int]
 	status                         *ui.Signal[string]
 	reader, waitRemoval, activated bool
 	reactivating                   bool
 	archive                        string
-	custom                         bool
+	initialPreset                  int
 	generation                     int
 }
 
 func newInstallation() *installation {
 	return &installation{
 		task: ui.NewSignal(idle), transferred: ui.NewSignal(camera.Progress{}),
-		backup: ui.NewSignal(true), selection: ui.NewSignal(featuredPreset),
+		backup: ui.NewSignal(true), selection: ui.NewSignal(featuredPreset), configuration: ui.NewSignal(0),
 		status: ui.NewSignal(""), image: ui.NewSignalFunc[[]byte](nil, nil),
 	}
+}
+
+func (w *installation) firstInstall() bool {
+	return w.plan != nil && !w.plan.Existing && w.plan.Installed == ""
 }
 
 // A matching firmware file alone is not a complete installation.
@@ -311,50 +315,46 @@ func (a *studio) installTask(task installOperation, work func(func(camera.Progre
 }
 
 const (
-	featuredPreset = iota
-	allPreset
-	customPreset
+	featuredPreset  = int(film.FeaturedLUTs)
+	allPreset       = int(film.AllLUTs)
+	styleTestPreset = int(film.StyleTestLUTs)
 )
+
+var customPreset = styleTestPreset + option(developmentBuild)
 
 func (a *studio) showReview(plan *camera.Deployment, reader bool) {
 	w := a.setup
 	w.plan, w.reader = plan, reader
+	w.configuration.Set(0)
 	featured, all := true, true
 	for _, v := range a.slots {
 		on := v.included.Peek()
 		featured = featured && on == v.Featured
 		all = all && on
 	}
-	builtins := 0
-	for _, v := range a.lutEntries() {
-		if v.Code != "" && !v.Excluded {
-			builtins++
-		}
-		featured = featured && !v.Excluded == v.Featured() && v.Quick == v.Featured()
-		all = all && !v.Excluded && v.Quick == v.Featured()
-	}
-	featured = featured && builtins == film.QuickCount
-	all = all && builtins == len(a.community)
-	w.custom = !featured && !all
+	list := a.lutEntries()
 	switch {
-	case featured:
-		w.selection.Set(featuredPreset)
-	case all:
-		w.selection.Set(allPreset)
+	case featured && film.FeaturedLUTs.Matches(list, len(a.community)):
+		w.initialPreset = featuredPreset
+	case all && film.AllLUTs.Matches(list, len(a.community)):
+		w.initialPreset = allPreset
+	case developmentBuild && featured && film.StyleTestLUTs.Matches(list, len(a.community)):
+		w.initialPreset = styleTestPreset
 	default:
-		w.selection.Set(customPreset)
+		w.initialPreset = customPreset
 	}
+	w.selection.Set(w.initialPreset)
 	a.flow.Set(review)
 }
 
 func (a *studio) installShelf() film.Shelf {
 	s := a.entries()
 	choice := a.setup.selection.Get()
-	if choice != customPreset {
+	if choice != a.setup.initialPreset {
 		for i, e := range s.Films {
 			s.Films[i].Excluded = choice != allPreset && !a.slots[e.Name].Featured
 		}
-		s.LUTs = film.SelectLUTs(s.LUTs, choice == allPreset)
+		s.LUTs = film.LUTPreset(choice).Select(s.LUTs)
 	}
 	return s
 }
@@ -362,24 +362,33 @@ func (a *studio) installShelf() film.Shelf {
 func (a *studio) deploy() {
 	t := lang(a.english.Peek()).t
 	w := a.setup
-	s := a.installShelf()
-	backup := w.backup.Peek()
+	reset := w.plan.Existing && w.configuration.Peek() == 1
+	english, backup := a.english.Peek(), w.backup.Peek()
+	var shelf film.Shelf
+	if !w.plan.Existing {
+		shelf = a.installShelf()
+	}
 	a.installTask(deploying, func(report func(camera.Progress)) func() {
-		saved, err := w.plan.Commit(s, backup, report)
+		var saved film.Shelf
+		var err error
+		if reset {
+			saved, err = w.plan.RestoreDefaults(english, backup, report)
+		} else {
+			saved, err = w.plan.Commit(shelf, backup, report)
+		}
 		if err != nil || saved.CameraStamp == "" {
 			return func() { a.finishCardTask(err) }
 		}
 		saveErr := a.saveLocal(saved)
 		return func() {
+			if reset {
+				a.resetPreview()
+			}
 			a.useCamera(saved)
 			if saveErr == nil {
 				a.saved.Set(saved)
 			} else {
 				a.notice(t("无法保存本机配置", "Could not save local settings"), saveErr.Error())
-				if !w.reader {
-					a.flow.Set(eject)
-					return
-				}
 			}
 			a.finishCardTask(nil)
 		}
@@ -388,11 +397,11 @@ func (a *studio) deploy() {
 func (a *studio) confirmRemoval() {
 	w, t := a.setup, lang(a.english.Peek()).t
 	d := w.plan
-	a.ask(t("从存储卡移除 Prismanta？", "Remove Prismanta from the card?"),
+	a.confirmDestructive(t("从存储卡移除 Prismanta？", "Remove Prismanta from the card?"),
 		d.Target.Drive+"   Prismanta v"+d.Installed+"\n\n"+
 			t("删除当前固件，将 PRISM 文件夹中的其余内容备份到卡上。照片和 Studio 本机设置不变。下次安装时可重新选择资源。",
 				"The current firmware will be deleted. The rest of PRISM will be saved in a backup folder on the card. Photos and Studio settings are unchanged. You can choose a new library when reinstalling."),
-		a.cancel(), action{t("确认移除", "Remove"), func() {
+		action{t("确认移除", "Remove"), func() {
 			a.installTask(removing, func(_ func(camera.Progress)) func() {
 				archive, err := d.RemoveFirmware()
 				return func() {

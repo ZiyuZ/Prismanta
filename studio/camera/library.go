@@ -109,7 +109,7 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 		if v.Excluded {
 			continue
 		}
-		if !v.Tune().Valid(v.Grain) {
+		if !v.BodyStyle.Valid() || !v.Tune().Valid(v.Grain) {
 			return c, l, ErrInvalid
 		}
 		rec, group := v.CameraRecord()
@@ -134,7 +134,8 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 		}
 		le.PutUint32(r[:], id)
 		r.applyPhoto(v.Tune(), v.Grain)
-		r[9] = r[9]&2 | flag(!v.Quick)<<2 | flag(v.Strength != 100 || r[8] != 0 || r[10] != 0 || r[11] != 0)<<1
+		// LUTs use the film scan bits for the user-selected Photo Style.
+		r[9] = byte(v.BodyStyle)<<3 | r[9]&2 | flag(!v.Quick)<<2 | flag(v.Strength != 100 || r[8] != 0 || r[10] != 0 || r[11] != 0)<<1
 		l.rows = append(l.rows, r)
 	}
 	c.finish()
@@ -202,6 +203,7 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 			}
 		}
 		p := photo.tune()
+		v.BodyStyle = film.BodyStyle(photo[9] >> 3)
 		v.Excluded = false
 		v.Quick, v.Strength = photo[9]&4 == 0, p.Strength
 		v.Shadows, v.Highlights = p.Shadows, p.Highlights

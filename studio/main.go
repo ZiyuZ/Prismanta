@@ -88,6 +88,8 @@ type studio struct {
 	dialog           *ui.Signal[*dialog]
 	reload           *ui.Signal[int]
 	detect           camera.Detector
+	connection       *ui.Signal[camera.Connection]
+	probeID          int
 	flow             *ui.Signal[step]
 	setup            *installation
 	device           camera.Device
@@ -108,6 +110,8 @@ type studio struct {
 	english, compare *ui.Signal[bool]
 	wipe             *ui.Signal[float64]
 	photos           [len(samplePhotos)]*photo
+	samples          *ui.Signal[samplePair]
+	loadingSample    *ui.Signal[bool]
 	local            *ui.Signal[*photo]
 	camera           *ui.Bitmap
 	logo             *ui.Bitmap
@@ -153,7 +157,7 @@ func openStudio(path string, english bool) (*studio, error) {
 		slots[e.Name] = makeSlot(byName[e.Name], e)
 		names = append(names, e.Name)
 	}
-	camera, err := ui.DecodeBitmap(embedded("studio/assets/g100d_hero.png"))
+	body, err := ui.DecodeBitmap(embedded("studio/assets/g100d_hero.png"))
 	if err != nil {
 		return nil, err
 	}
@@ -165,12 +169,15 @@ func openStudio(path string, english bool) (*studio, error) {
 		return a.Pending == b.Pending && a.CameraStamp == b.CameraStamp && a.Equal(b)
 	}), prefs: makePrefs(shelf.Preferences),
 		selected: ui.NewSignal(names[0]), page: ui.NewSignal(0), sample: ui.NewSignal(autoSample), english: ui.NewSignal(english),
-		compare: ui.NewSignal(false), wipe: ui.NewSignal(50.0), local: ui.NewSignal[*photo](nil), camera: camera,
+		compare: ui.NewSignal(false), wipe: ui.NewSignal(50.0), local: ui.NewSignal[*photo](nil), camera: body,
 		logo: logo, maximized: ui.NewSignal(false), community: community, lutTab: ui.NewSignal(0), refreshing: ui.NewSignal(false),
 		luts: map[int]*lutSlot{}, lutOrder: ui.NewSignalFunc([]int{}, slices.Equal), lutIndex: ui.NewSignal(0), importing: ui.NewSignal(false)}
 	a.downloads = ui.NewSignalFunc[map[string]int](nil, maps.Equal)
 	a.filmFilter, a.lutFilter = newLibraryFilter(), newLibraryFilter()
 	a.look = ui.NewSignal[*film.CreatorLook](nil)
+	a.samples = ui.NewSignal(samplePair{})
+	a.loadingSample = ui.NewSignal(false)
+	a.connection = ui.NewSignal(camera.Connection{})
 	a.appendLUTs(shelf.LUTs)
 	return a, nil
 }
@@ -230,6 +237,11 @@ func main() {
 	mygo.App.WhenReady(func() {
 		langs := mygo.App.PreferredLanguages()
 		english := len(langs) > 0 && !strings.HasPrefix(strings.ToLower(langs[0]), "zh")
+		// A broken shelf must not prevent recovery from the command line.
+		if options.reset && !resetBeforeLaunch(path, lang(english)) {
+			mygo.App.Quit()
+			return
+		}
 		settings := loadSettings(path, english)
 		a, err := openStudio(path, settings.English)
 		if err != nil {
@@ -262,6 +274,11 @@ func main() {
 		a.window.OnMaximize(func() { a.maximized.Set(true) })
 		a.window.OnUnmaximize(func() { a.maximized.Set(false) })
 		a.window.OnClose(a.confirmClose)
+		changed := func() { a.window.Update(a.checkConnection) }
+		if !camera.WatchVolumes(a.window.NativeHandle(), changed) {
+			a.window.OnFocus(changed)
+		}
+		changed()
 		release.Started(exe, options.updated)
 		if !options.fresh && !a.settings.ManualUpdates && a.flow.Peek() == desktop {
 			a.window.Update(func() { a.checkUpdates(false) })

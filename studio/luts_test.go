@@ -28,11 +28,11 @@ func TestManageLUTs(t *testing.T) {
 	}
 	click("我的 LUT")
 	a.luts[0].strength.Set(45)
-	click("Everything Golden")
+	click("Fresh Bright")
 	if v := a.luts[a.lutIndex.Peek()].entry(); v.VLog || v.Strength != 100 {
 		t.Fatal("LUTs share controls")
 	}
-	click("切换快捷列表 · Everything Golden")
+	click("切换快捷列表 · Fresh Bright")
 	if a.luts[1].quick.Peek() {
 		t.Fatal("unpin failed")
 	}
@@ -44,7 +44,7 @@ func TestManageLUTs(t *testing.T) {
 	if !ok {
 		t.Fatal("missing first quick LUT")
 	}
-	other, ok := tt.Find("Fresh Bright")
+	other, ok := tt.Find("Old Cinema-S")
 	if !ok {
 		t.Fatal("missing second quick LUT")
 	}
@@ -75,7 +75,7 @@ func TestManageLUTs(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := restored.lutEntries()
-	if len(items) != builtins+1 || items[0].Name != "Fresh Bright" || items[1].Quick || items[2].Base != "NAT" || items[2].Strength != 45 || items[builtins].Name != "Ocean" {
+	if len(items) != builtins+1 || items[0].Name != "Old Cinema-S" || items[1].Quick || items[2].Base != "NAT" || items[2].Strength != 45 || items[builtins].Name != "Ocean" {
 		t.Fatal("lost changes")
 	}
 	for _, v := range a.luts {

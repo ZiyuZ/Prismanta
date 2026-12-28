@@ -1,6 +1,7 @@
 #include "g100d.h"
 typedef struct pm_usb pm_usb;
 enum pm_device pm_state(void);
+BOOL pm_watch_volumes(UINT_PTR,UINT_PTR);
 int pm_classify(WCHAR *,WCHAR *,ULONG);
 pm_usb *pm_open(void);
 USHORT pm_packet(pm_usb *);

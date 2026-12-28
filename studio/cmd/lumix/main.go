@@ -1,5 +1,5 @@
 // Command lumix builds Studio's offline creator library from a local export.
-// Run from the repository root: go run ./studio/cmd/lumix <catalog-directory>
+// Run from the repository root: go run ./studio/cmd/lumix <catalog-directory> <zh-CN-directory>
 package main
 
 import (
@@ -19,15 +19,15 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		log.Fatal("usage: lumix <catalog-directory>")
+	if len(os.Args) != 3 {
+		log.Fatal("usage: lumix <catalog-directory> <zh-CN-directory>")
 	}
-	if err := build(os.Args[1]); err != nil {
+	if err := build(os.Args[1], os.Args[2]); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func build(root string) error {
+func build(root, chineseNotes string) error {
 	data, err := os.ReadFile(filepath.Join(root, "catalog.json"))
 	if err != nil {
 		return err
@@ -72,6 +72,14 @@ func build(root string) error {
 			return fmt.Errorf("%s: expected %s, got %s", path, c.Style, v.Base)
 		}
 		c.Title, c.Creator = strings.TrimSpace(c.Title), strings.TrimSpace(c.Creator)
+		// The English export includes the original overview. Match the zh-CN
+		// detail export by stable code, e.g. lut_0168.txt.
+		zh, err := os.ReadFile(filepath.Join(chineseNotes, c.Code+".txt"))
+		if err != nil {
+			return err
+		}
+		c.Overview = strings.TrimSpace(c.Overview)
+		c.OverviewZH = strings.TrimSpace(string(zh))
 		c.Table = v.Custom.Table
 		c.Group = category(c.Code)
 		if v.Adapted() {
@@ -96,24 +104,30 @@ func build(root string) error {
 	return nil
 }
 
-// Editorial camera groups, independent of the creator's input Photo Style.
+// Group by the creator's primary use, independently of the input Photo Style.
+// Reserve Night for low-light shooting and Mono for monochrome output.
 // New entries go to Everyday until curated.
 func category(code string) film.LUTCategory {
 	id, _ := strconv.Atoi(strings.TrimPrefix(code, "lut_"))
 	switch id {
-	case 23, 24, 50, 51, 65, 99, 105, 126, 151, 153, 165, 176, 196, 204:
+	case 22, 26, 42, 57, 59, 60, 72, 112, 116, 128, 174, 184, 187, 190, 194, 195:
+		return film.Portrait
+	case 5, 7, 10, 11, 12, 13, 28, 31, 45, 55, 62, 76, 79, 103, 104,
+		121, 122, 123, 150, 152, 164, 167, 175, 189, 201, 203, 205, 206, 207:
+		return film.Landscape
+	case 23, 24, 65, 84, 85, 99, 105, 151, 153, 165, 176, 196, 204:
 		return film.Mono
-	case 14, 15, 16, 30, 39, 82, 114, 154, 161, 170, 189:
+	case 14, 15, 30, 39, 70, 71, 114, 154, 161, 170:
 		return film.Night
-	case 1, 2, 4, 8, 9, 17, 18, 19, 20, 27, 29, 37, 43, 44,
-		48, 49, 63, 64, 83, 97, 100, 101, 102, 110, 111, 113, 117, 119,
-		124, 130, 131, 132, 133, 134, 135, 137, 138, 142, 143, 144, 145, 156,
-		158, 159, 160, 186, 199, 209:
+	case 1, 2, 4, 8, 9, 17, 18, 19, 20, 27, 29, 35, 37, 43, 44,
+		48, 49, 50, 51, 53, 54, 63, 64, 83, 97, 100, 101, 102, 110,
+		111, 113, 117, 124, 127, 130, 131, 132, 133, 134, 135, 137, 138,
+		139, 141, 142, 143, 144, 145, 171, 172, 180, 182, 186, 191, 193,
+		198, 199, 209:
 		return film.Cinematic
-	case 6, 7, 21, 25, 32, 34, 35, 36, 38, 40, 46, 53, 54, 58,
-		66, 67, 68, 69, 70, 71, 77, 80, 81, 84, 85, 88, 89, 90,
-		96, 98, 107, 109, 125, 127, 129, 140, 141, 155, 171, 172, 181, 182,
-		194, 195, 197, 198:
+	case 6, 21, 32, 34, 36, 38, 40, 46, 58, 66, 67, 68, 69, 77,
+		80, 81, 82, 88, 89, 90, 98, 107, 109, 125, 126, 129, 140, 155,
+		169, 181:
 		return film.Creative
 	default:
 		return film.Everyday

@@ -41,7 +41,7 @@ func (a *studio) wizard(l lang, st step) {
 							ui.Image(a.camera).Style(s.Width(404), s.Height(292))
 						}
 					})
-					ui.Column().Style(grow, installEnter(13), s.Gap(13), s.FontSize(16)).Children(func() {
+					ui.Column().Style(grow, installEnter(13), s.Gap(13), s.FontSize(16), s.When(st == review && w.firstInstall(), s.Gap(8))).Children(func() {
 						a.installContent(l, st)
 					})
 				})
@@ -71,7 +71,7 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 		label = t("正在移除固件", "Removing firmware")
 	case deploying:
 		label = t("正在写入固件和资源", "Writing firmware and library")
-		if w.plan.Existing {
+		if w.plan.Existing && w.configuration.Peek() == 0 {
 			label = t("正在写入固件", "Writing firmware")
 		}
 	case activating:
@@ -131,61 +131,58 @@ func (a *studio) installContent(l lang, st step) {
 	case review:
 		d := w.plan
 		same, newerOnCard := w.sameVersion(), release.Newer(d.Installed, d.Version)
+		version := d.Target.Drive + "   Prismanta v" + d.Version
 		switch {
 		case same:
 			heading(fmt.Sprintf(t("卡上已安装 v%s", "v%s is installed on the card"), d.Installed))
-			ui.Text(t("存储卡   ", "SD card   ") + d.Target.Drive)
-			switch {
-			case d.Pending && w.reader:
-				hint(t("固件待机身加载。请安全弹出存储卡，插回已开机的相机。", "To load the pending update, safely eject the SD card and insert it into the powered-on camera."))
-			case !d.Update:
-				hint(t("固件待首次加载。请确认 Fn4 已设为 AF/AE LOCK，再选择「重新激活」。", "Before the first startup, assign AF/AE LOCK to Fn4 and choose Reactivate."))
-			case d.Pending && d.Preferences.UpdateMode == film.Off:
-				hint(t("固件待机身加载。选择「安全弹出」，断开 USB 后在 Prismanta 设置中选择「重载固件」。", "Choose Eject, disconnect USB, then select Reload firmware in Prismanta settings."))
-			case d.Pending:
-				hint(t("固件待机身加载。选择「安全弹出」，断开 USB 后打开 Prismanta 菜单。", "To load the pending update, choose Eject, disconnect USB and open the Prismanta menu."))
-			}
-			if !w.reader && d.Update {
-				hint(t("若开机后未加载 Prismanta，可直接重新激活。", "If Prismanta doesn't load at startup, choose Reactivate."))
-			}
+			version = t("存储卡   ", "SD card   ") + d.Target.Drive
 		case newerOnCard:
 			heading(t("卡上固件版本较新", "Newer firmware on card"))
-			ui.Text(d.Target.Drive + "   Prismanta v" + d.Installed)
+			version = d.Target.Drive + "   Prismanta v" + d.Installed
 		case d.Update:
 			heading(t("确认更新内容", "Confirm update"))
-			ui.Text(d.Target.Drive + "   v" + d.Installed + "  →  v" + d.Version)
+			version = d.Target.Drive + "   v" + d.Installed + "  →  v" + d.Version
 		default:
 			heading(t("确认安装内容", "Confirm installation"))
-			ui.Text(d.Target.Drive + "   Prismanta v" + d.Version)
+		}
+		ui.Row().Style(row, s.Height(30)).Children(func() {
+			ui.Text(version).Style(grow)
+			if !w.reader || newerOnCard {
+				ui.Show(func() bool { return w.configuration.Get() == 0 }, func() { a.firmwareFileButton(l) })
+			}
+		})
+		if w.firstInstall() {
+			modes := ui.Segmented(ui.NewSignal(0), t("RAM 体验模式", "RAM trial"), t("持久化模式", "Persistent")).FillEqually()
+			modes.Label(t("安装模式", "Installation mode"))
+			modes.Choice(1).Disabled(true)
+			hint(t("仅在内存中临时激活。深度休眠或断电后可能需要重新激活，卡上的资源和设置会保留。", "Deep sleep or power loss may end temporary activation. Your library and settings stay on the SD card."))
+			a.installLibrary(l, hint)
+			return
 		}
 		if d.Existing {
-			language := t("中文", "Chinese")
-			if d.Preferences.English {
-				language = t("英文", "English")
-			}
-			hint(fmt.Sprintf(t("保留机身的胶片、LUT 和偏好，菜单仍为%s。", "Films, LUTs and preferences are preserved. The camera menu stays in %s."), language))
-			if d.Pending && !same {
-				hint(t("卡上的固件仍待机身加载。", "The camera has yet to load the firmware on the card."))
-			}
 			if !newerOnCard {
+				ui.Segmented(w.configuration, t("保留现有配置", "Keep current settings"), t("恢复最新默认配置", "Restore latest defaults")).FillEqually().Label(t("配置", "Configuration"))
+				ui.DynamicOn(w.configuration.Get, func(choice int) {
+					if choice == 1 {
+						hint(t("相机和 Studio 将恢复本版精选胶片、LUT 和默认机身偏好。菜单为中文，快捷键为短按 Fn4。", "Restore featured films, LUTs and camera preferences in Studio and on the camera. The menu will use English. Press Fn4 to open it."))
+						hint(t("移除自选 LUT 和未同步的调整，保留照片和源文件。", "Added LUTs and unsynced edits will be removed. Photos and source files are kept."))
+						return
+					}
+					language := t("中文", "Chinese")
+					if d.Preferences.English {
+						language = t("英文", "English")
+					}
+					hint(fmt.Sprintf(t("保留机身的胶片、LUT 和偏好，菜单仍为%s。", "Keep camera films, LUTs and preferences. The menu stays in %s."), language))
+					if same {
+						w.pendingHint(l, hint)
+					} else if d.Pending {
+						hint(t("卡上的固件仍待机身加载。", "The camera has yet to load the firmware on the card."))
+					}
+				})
 				ui.Switch(w.backup, t("写入时备份原固件和启动配置", "Back up firmware and boot settings on write"))
 			}
 		} else {
-			options := []string{t("精选", "Featured"), t("全部", "All")}
-			if w.custom {
-				options = append(options, t("我的配置", "My selection"))
-			}
-			ui.Segmented(w.selection, options...).FillEqually().Label(t("资源组合", "Library"))
-			ui.Text(func() string {
-				shelf := a.installShelf()
-				return summary(shelf, film.Included(shelf.LUTs), l)
-			}).Style(muted)
-			ui.Show(func() bool { return w.selection.Get() == allPreset }, func() {
-				hint(t("部分 LUT 需要手动设置照片格调，或使用 G100D 不支持的格调。", "Some LUTs require manual selection or a Photo Style unavailable on the G100D."))
-			})
-			if a.prefs.language.Peek() != option(bool(l)) {
-				hint(t("本次将安装英文菜单。如需更改，请返回 Studio 修改「偏好」，安装时一并写入。", "The menu will be in Chinese. To change it, open Preferences in Studio before installing."))
-			}
+			a.installLibrary(l, hint)
 		}
 		if !d.Update {
 			hint(t("仅适用于 DC-G100D V1.5 / MC3231。临时激活可能随断电失效。", "DC-G100D V1.5 / MC3231 only. Activation may be lost after power-off."))
@@ -238,7 +235,7 @@ func (a *studio) installContent(l lang, st step) {
 				return
 			}
 			p := ui.Untrack(a.prefs.value)
-			if w.plan.Existing {
+			if w.plan.Existing && w.configuration.Peek() == 0 {
 				p = w.plan.Preferences
 			}
 			ui.Row().Style(row, s.AlignSelf(s.Start), s.Gap(7), s.Background(s.Hex("#101010")), s.BorderWidth(1), s.BorderColor(s.Hex("#868686")), s.Padding(6, 10)).Children(func() {
@@ -248,7 +245,9 @@ func (a *studio) installContent(l lang, st step) {
 			ui.Text(l.shortcut(p) + t(" 打开菜单。", " to open the menu."))
 			hint(t("可在机身设置或 Studio 偏好中更改快捷键。", "Change the shortcut on the camera or in Studio preferences."))
 		} else {
-			if w.sameVersion() && w.plan.Pending {
+			if w.configuration.Peek() == 1 {
+				heading(t("已写入固件并恢复默认配置", "Firmware written and defaults restored"))
+			} else if w.sameVersion() && w.plan.Pending {
 				heading(t("等待机身加载固件", "Ready to load on the camera"))
 			} else {
 				heading(t("固件已写入", "Firmware written"))
@@ -353,4 +352,48 @@ func cameraDiagram(all bool) {
 			})
 		}
 	})
+}
+
+func (w *installation) pendingHint(l lang, hint func(string)) {
+	d, t := w.plan, l.t
+	switch {
+	case d.Pending && w.reader:
+		hint(t("固件待机身加载。请安全弹出存储卡，插回已开机的相机。", "To load the pending update, safely eject the SD card and insert it into the powered-on camera."))
+	case !d.Update:
+		hint(t("固件待首次加载。请确认 Fn4 已设为 AF/AE LOCK，再选择「重新激活」。", "Before the first startup, assign AF/AE LOCK to Fn4 and choose Reactivate."))
+	case d.Pending && d.Preferences.UpdateMode == film.Off:
+		hint(t("固件待机身加载。选择「安全弹出」，断开 USB 后在 Prismanta 设置中选择「重载固件」。", "Choose Eject, disconnect USB, then select Reload firmware in Prismanta settings."))
+	case d.Pending:
+		hint(t("固件待机身加载。选择「安全弹出」，断开 USB 后打开 Prismanta 菜单。", "To load the pending update, choose Eject, disconnect USB and open the Prismanta menu."))
+	}
+	if !w.reader && d.Update {
+		hint(t("若开机后未加载 Prismanta，可直接重新激活。", "If Prismanta doesn't load at startup, choose Reactivate."))
+	}
+}
+
+func (a *studio) installLibrary(l lang, hint func(string)) {
+	t, w := l.t, a.setup
+	options := []string{t("精选", "Featured"), t("全部", "All")}
+	if developmentBuild {
+		options = append(options, t("格调测试", "Style test"))
+	}
+	if w.initialPreset == customPreset {
+		options = append(options, t("我的配置", "Custom"))
+	}
+	ui.Segmented(w.selection, options...).FillEqually().Label(t("资源组合", "Library"))
+	ui.Text(func() string {
+		shelf := a.installShelf()
+		return summary(shelf, film.Included(shelf.LUTs), l)
+	}).Style(muted)
+	ui.Show(func() bool { return w.selection.Get() == allPreset }, func() {
+		hint(t("部分照片格调需手动设置，或不受 G100D 支持。", "Some Photo Styles are manual or unavailable."))
+	})
+	if developmentBuild {
+		ui.Show(func() bool { return w.selection.Get() == styleTestPreset }, func() {
+			hint(t("测试 V-Log L 时，请在机身上手动选择该格调。", "Select V-Log L on the camera to test it."))
+		})
+	}
+	if a.prefs.language.Peek() != option(bool(l)) {
+		hint(t("机身菜单将使用英文，可返回「偏好」修改。", "The menu will use Chinese. Change it in Preferences."))
+	}
 }

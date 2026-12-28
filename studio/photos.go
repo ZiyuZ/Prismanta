@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -48,15 +49,134 @@ func readPhoto(r io.ReadSeeker) (*photo, error) {
 	if err != nil {
 		return nil, err
 	}
-	scale := min(1., 960./float64(cfg.Width), 640./float64(cfg.Height))
-	dst := image.NewRGBA(image.Rect(0, 0, max(1, int(scale*float64(cfg.Width))), max(1, int(scale*float64(cfg.Height)))))
+	return previewPhoto(src), nil
+}
+
+func previewPhoto(src image.Image) *photo {
+	w, h := src.Bounds().Dx(), src.Bounds().Dy()
+	scale := min(1., 960./float64(w), 640./float64(h))
+	dst := image.NewRGBA(image.Rect(0, 0, max(1, int(scale*float64(w))), max(1, int(scale*float64(h)))))
 	draw.Draw(dst, dst.Rect, image.NewUniform(color.White), image.Point{}, draw.Src)
 	xdraw.ApproxBiLinear.Scale(dst, dst.Rect, src, src.Bounds(), draw.Over, nil)
-	w, h := dst.Rect.Dx(), dst.Rect.Dy()
+	thumb := thumbnail(dst)
+	return &photo{pixels: dst, original: ui.NewBitmap(dst), thumb: thumb, preview: ui.NewBitmap(thumb)}
+}
+
+func thumbnail(src image.Image) *image.RGBA {
+	w, h := src.Bounds().Dx(), src.Bounds().Dy()
 	ratio := min(1., 320./float64(w), 320./float64(h))
 	thumb := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(w)*ratio)), max(1, int(float64(h)*ratio))))
-	xdraw.ApproxBiLinear.Scale(thumb, thumb.Rect, dst, dst.Rect, draw.Src, nil)
-	return &photo{pixels: dst, original: ui.NewBitmap(dst), thumb: thumb, preview: ui.NewBitmap(thumb)}, nil
+	xdraw.ApproxBiLinear.Scale(thumb, thumb.Rect, src, src.Bounds(), draw.Src, nil)
+	return thumb
+}
+
+type samplePair struct {
+	item   *film.CreatorLook
+	before *photo
+	after  *ui.Bitmap
+}
+
+type sampleMode int
+
+const (
+	cachedThumbnail sampleMode = iota
+	cachedPreview
+	downloadSample
+)
+
+// Never apply a LUT to an already graded JPEG. An original on its own
+// is enough for local previews, even if the second download failed.
+func loadPair(ctx context.Context, item *film.CreatorLook, mode sampleMode) samplePair {
+	if item == nil || ctx.Err() != nil {
+		return samplePair{}
+	}
+	read := func(original bool) image.Image {
+		if mode == downloadSample {
+			img, _ := item.Sample(ctx, original)
+			return img
+		}
+		return item.CachedSample(original)
+	}
+	src := read(true)
+	if src == nil || ctx.Err() != nil {
+		return samplePair{}
+	}
+	pair := samplePair{item: item}
+	if mode == cachedThumbnail {
+		img := thumbnail(src)
+		pair.before = &photo{thumb: img, preview: ui.NewBitmap(img)}
+	} else {
+		pair.before = previewPhoto(src)
+	}
+	if after := read(false); after != nil {
+		if mode == cachedThumbnail {
+			after = thumbnail(after)
+		}
+		pair.after = ui.NewBitmap(after)
+	}
+	return pair
+}
+
+// Keep cache reads and explicit downloads in the same scope. A new choice
+// cancels the previous request even when the picker has already closed.
+func (a *studio) watchSamples() {
+	ui.Watch(a.sample.Get, func(_, _ int) { a.loadingSample.Set(false) })
+	ui.Watch(func() *film.CreatorLook {
+		a.reload.Get()
+		return a.currentLUT().CreatorLook()
+	}, func(item, _ *film.CreatorLook) {
+		a.loadingSample.Set(false)
+		a.samples.Set(samplePair{})
+		if item == nil {
+			return
+		}
+		ui.Watch(a.loadingSample.Get, func(download, _ bool) {
+			mode := cachedPreview
+			if download {
+				mode = downloadSample
+			} else if a.samples.Peek().before != nil {
+				return
+			}
+			result := ui.NewAsync(func() sampleMode { return mode }, func(ctx context.Context, m sampleMode) (samplePair, error) {
+				return loadPair(ctx, item, m), nil
+			})
+			ui.Watch(result.Get, func(pair, _ samplePair) {
+				if pair.before != nil {
+					a.samples.Set(pair)
+					if download {
+						a.sample.Set(autoSample)
+					}
+				}
+				if download && pair.after == nil {
+					ui.Current().Toast(lang(a.english.Peek()).t("作者样片下载未完成，请重试", "Could not download both samples. Try again."))
+				}
+				a.loadingSample.Set(false)
+			})
+		})
+	})
+}
+
+// The creator's finished JPEG already includes the look. A photo selected
+// by the user always takes priority over cached examples.
+func (a *studio) sampleCover(item *film.CreatorLook, show func(samplePair)) {
+	ui.DynamicOn(func() bool { return item != nil && a.sample.Get() == autoSample }, func(auto bool) {
+		if !auto {
+			show(samplePair{})
+			return
+		}
+		ui.DynamicOn(func() bool { return a.samples.Get().item == item }, func(current bool) {
+			if current {
+				ui.DynamicOn(a.samples.Get, show)
+				return
+			}
+			ui.Loading(func() {}, func() {
+				cached := ui.NewAsync(func() *film.CreatorLook { return item }, func(ctx context.Context, c *film.CreatorLook) (samplePair, error) {
+					return loadPair(ctx, c, cachedThumbnail), nil
+				})
+				ui.DynamicOn(cached.Get, show)
+			})
+		})
+	})
 }
 
 const (
@@ -97,29 +217,33 @@ func (a *studio) samplePhoto(i int) *photo {
 	return a.photos[i]
 }
 
-func (a *studio) lutPhoto(v film.LUT) *photo {
+func (a *studio) lutPhoto(v film.LUT, pair samplePair) *photo {
 	i := a.sample.Get()
 	if i == autoSample {
+		if pair.before != nil && pair.item == v.CreatorLook() {
+			return pair.before
+		}
 		i = v.PreviewScene()
 	}
 	return a.samplePhoto(i)
 }
 
-func (a *studio) currentPhoto() *photo {
-	if i := a.sample.Get(); i != autoSample {
-		return a.samplePhoto(i)
-	}
+func (a *studio) currentLUT() film.LUT {
 	page := a.page.Get()
 	if page == 2 && a.lutTab.Get() == 0 {
 		if look := a.look.Get(); look != nil {
-			return a.lutPhoto(look.LUT())
+			return look.LUT()
 		}
 	} else if page == 2 || page == 0 && a.lastLUT {
 		if v := a.luts[a.lutIndex.Get()]; v != nil {
-			return a.lutPhoto(v.source)
+			return v.source
 		}
 	}
-	return a.samplePhoto(film.SceneCity)
+	return film.LUT{}
+}
+
+func (a *studio) currentPhoto() *photo {
+	return a.lutPhoto(a.currentLUT(), a.samples.Get())
 }
 
 func openPhoto(path string) (*photo, error) {

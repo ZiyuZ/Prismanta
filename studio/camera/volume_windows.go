@@ -44,8 +44,7 @@ func isCamera(root string) bool {
 	return err == nil && n <= uint32(len(descriptor)) && cameraDescriptor(descriptor[:n])
 }
 
-// Detection is started only by an explicit sync request. Use the GUID path
-// for every subsequent open, never the reassignable drive letter.
+// Use the GUID path for every subsequent open, never the reassignable drive letter.
 func Detect() (Volume, error) {
 	mask, err := windows.GetLogicalDrives()
 	if err != nil {

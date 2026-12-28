@@ -4,6 +4,7 @@ package film
 type SyncItem struct {
 	Name                     string
 	Position, Version, Grain int
+	BodyStyle                BodyStyle
 	Quick                    bool
 	Tune                     Tune
 }
@@ -60,7 +61,7 @@ func ResourceChanges(camera, local Shelf) []ResourceChange {
 			moved := shared[0] != id && a.Position != b.Position
 			shared = shared[1:]
 			a.resolveDefaults(b, lut)
-			if moved || a.Name != b.Name || a.Version != b.Version || a.Grain != b.Grain || a.Tune != b.Tune || a.Quick != b.Quick {
+			if moved || a.Name != b.Name || a.Version != b.Version || a.Grain != b.Grain || a.Tune != b.Tune || a.Quick != b.Quick || a.BodyStyle != b.BodyStyle {
 				changes = append(changes, ResourceChange{Camera: a, Local: b, LUT: lut, Reordered: moved})
 			}
 		}
@@ -81,7 +82,7 @@ func (s Shelf) syncItems(lut bool) ([]string, map[string]SyncItem) {
 			if !v.Excluded {
 				id := v.key()
 				order = append(order, id)
-				items[id] = SyncItem{Name: v.Name, Position: len(order), Quick: v.Quick, Grain: v.Grain, Tune: v.Tune()}
+				items[id] = SyncItem{Name: v.Name, Position: len(order), Quick: v.Quick, BodyStyle: v.BodyStyle, Grain: v.Grain, Tune: v.Tune()}
 			}
 		}
 	} else {

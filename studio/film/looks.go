@@ -24,23 +24,54 @@ const (
 	Cinematic
 	Night
 	Creative
+	Portrait
+	Landscape
 )
 
 // CreatorLook is the offline subset of the LUMIX Lab directory. A saved
 // selection only stores its code and edits, never a second copy of the grid.
 type CreatorLook struct {
-	Code      string      `json:"code"`
-	Title     string      `json:"title"`
-	Creator   string      `json:"creator_name"`
-	Style     string      `json:"photo_style"`
-	Downloads int         `json:"download_number"`
-	Group     LUTCategory `json:"category"`
-	Table     []byte      `json:"table"`
+	Code       string      `json:"code"`
+	Title      string      `json:"title"`
+	Creator    string      `json:"creator_name"`
+	Overview   string      `json:"overview"`
+	OverviewZH string      `json:"overview_zh"`
+	Style      string      `json:"photo_style"`
+	Downloads  int         `json:"download_number"`
+	Group      LUTCategory `json:"category"`
+	Table      []byte      `json:"table"`
 }
 
-var featuredLooks = [...]string{"lut_0168", "lut_0120", "lut_0184", "lut_0116", "lut_0086", "lut_0037"}
+// Keep the initial six shortcuts stable as the selection grows.
+// The rest are available through the camera's category tabs.
+var featuredLooks = [...]string{
+	"lut_0168", "lut_0184", "lut_0037", "lut_0114", "lut_0181", "lut_0176", // Ontario, Fresh Bright, Old Cinema-S, Blue night, Firebird, Ash
+	"lut_0120", "lut_0086", "lut_0016", "lut_0157", // Everyday
+	"lut_0116", "lut_0174", "lut_0194", "lut_0190", // Portrait
+	"lut_0175", "lut_0189", "lut_0045", "lut_0122", "lut_0150", // Landscape
+	"lut_0182", "lut_0048", "lut_0110", "lut_0199", "lut_0209", // Cinematic
+	"lut_0170", "lut_0039", "lut_0154", "lut_0161", // Night
+	"lut_0107", "lut_0098", "lut_0155", "lut_0169", // Creative
+	"lut_0204", "lut_0084", "lut_0105", "lut_0099", "lut_0196", // Monochrome
+}
 
-const QuickCount = len(featuredLooks)
+const QuickCount = 6
+
+// One example per catalog input, plus two extra V-Log looks for comparison.
+var styleTestLooks = [...]string{
+	"lut_0120", "lut_0182", "lut_0168", "lut_0204", "lut_0176", "lut_0175", "lut_0174", // STD, VIVD, NAT, LMONO, LMONOD, LAND, PORT
+	"lut_0186", "lut_0043", "lut_0151", // CNED2, CNEV2, LEICAMONO
+	"lut_0096", "lut_0119", "lut_0165", // Vlog_709, Daydream, Winter-V
+	"lut_0117", "lut_0028", "lut_0006", // LCLASN, FLAT, 709L
+}
+
+type LUTPreset int
+
+const (
+	FeaturedLUTs LUTPreset = iota
+	AllLUTs
+	StyleTestLUTs
+)
 
 // The camera stores 19 ASCII characters. Keep variant suffixes legible
 // there and retain the full creator title everywhere in Studio.
@@ -88,12 +119,24 @@ var Community = sync.OnceValues(func() ([]CreatorLook, error) {
 
 var catalogByCode = sync.OnceValues(func() (map[string]*CreatorLook, error) {
 	items, err := Community()
+	if err != nil {
+		return nil, err
+	}
 	byCode := make(map[string]*CreatorLook, len(items))
 	for i := range items {
 		byCode[items[i].Code] = &items[i]
 	}
-	return byCode, err
+	for _, codes := range [][]string{featuredLooks[:], styleTestLooks[:]} {
+		for _, code := range codes {
+			if byCode[code] == nil {
+				return nil, fmt.Errorf("missing preset LUT %s", code)
+			}
+		}
+	}
+	return byCode, nil
 })
+
+func (l LUT) CreatorLook() *CreatorLook { return l.builtin }
 
 func (l LUT) Creator() string {
 	if l.builtin == nil {
@@ -102,7 +145,7 @@ func (l LUT) Creator() string {
 	return l.builtin.Creator
 }
 
-func (l LUT) Featured() bool { return slices.Contains(featuredLooks[:], l.Code) }
+func (l LUT) DefaultQuick() bool { return slices.Contains(featuredLooks[:QuickCount], l.Code) }
 
 func (l LUT) Category() LUTCategory {
 	if l.builtin != nil {
@@ -115,44 +158,77 @@ func (l LUT) Matches(query string) bool {
 	return query == "" || strings.Contains(strings.ToLower(l.Name+" "+l.Creator()+" "+l.Base+" "+l.StyleName()), query)
 }
 
-// The six initial pins stay first even in an installation of the full catalog.
-func PresetLUTs(all bool) ([]LUT, error) {
+func (p LUTPreset) looks() ([]string, int) {
+	if p == StyleTestLUTs {
+		return styleTestLooks[:], len(styleTestLooks)
+	}
+	return featuredLooks[:], QuickCount
+}
+
+func (p LUTPreset) Matches(list []LUT, catalogSize int) bool {
+	codes, pins := p.looks()
+	count := 0
+	for _, v := range list {
+		if v.Excluded {
+			if p == AllLUTs {
+				return false
+			}
+			continue
+		}
+		if (p != AllLUTs && !slices.Contains(codes, v.Code)) || v.Quick != slices.Contains(codes[:pins], v.Code) {
+			return false
+		}
+		if v.Code != "" {
+			count++
+		}
+	}
+	if p == AllLUTs {
+		return count == catalogSize
+	}
+	return count == len(codes)
+}
+
+func (p LUTPreset) LUTs() ([]LUT, error) {
 	byCode, err := catalogByCode()
 	if err != nil {
 		return nil, err
 	}
-	var list []LUT
-	for _, code := range featuredLooks {
-		if c := byCode[code]; c != nil {
-			v := c.LUT()
-			v.Quick = true
-			list = append(list, v)
-		}
+	codes, pins := p.looks()
+	list := make([]LUT, 0, len(codes))
+	for i, code := range codes {
+		v := byCode[code].LUT()
+		v.Quick = i < pins
+		list = append(list, v)
 	}
-	if all {
+	if p == AllLUTs {
 		items, _ := Community()
 		for i := range items {
-			if v := items[i].LUT(); !v.Featured() {
-				list = append(list, v)
+			if !slices.Contains(codes, items[i].Code) {
+				list = append(list, items[i].LUT())
 			}
 		}
 	}
 	return list, nil
 }
 
-// An installation preset changes membership without resetting edits or
-// duplicating an imported copy of a catalog entry.
-func SelectLUTs(current []LUT, all bool) []LUT {
-	// The shelf has already loaded this immutable catalog. The camera
-	// builder checks capacity against the combined film and LUT count.
-	preset, _ := PresetLUTs(all)
-	out := slices.Clone(current)
-	for i := range out {
-		v := &out[i]
-		v.Excluded = !all && !v.Featured()
-		v.Quick = v.Featured()
+// Applying a preset keeps edits on matching looks and leaves other looks
+// in Studio. A preset never removes a user's imports.
+func (p LUTPreset) Select(current []LUT) []LUT {
+	preset, _ := p.LUTs() // Studio has already loaded the catalog.
+	positions := make(map[string]int, len(preset))
+	for i, v := range preset {
+		positions[v.key()] = i
 	}
-	return append(out, missingLUTs(out, preset)...)
+	for _, v := range current {
+		if i, ok := positions[v.key()]; ok {
+			v.Excluded, v.Quick = false, preset[i].Quick
+			preset[i] = v
+		} else {
+			v.Excluded, v.Quick = p != AllLUTs, false
+			preset = append(preset, v)
+		}
+	}
+	return preset
 }
 
 type BrowseOptions struct {

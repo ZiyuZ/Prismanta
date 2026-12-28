@@ -12,7 +12,7 @@ build:
 check:
     ./studio/build.ps1 -Mode test
 
-# Launch Studio. Use --fresh for a temporary first run or --help for options.
+# Launch Studio. --fresh is temporary, --reset clears settings after confirmation.
 studio *args:
     @$studioArgs = '{{replace(args, "'", "''")}}'.Split(' ', [StringSplitOptions]::RemoveEmptyEntries); \
     if (!($studioArgs -cmatch '^(-h|--help|-V|--version)$')) { \
