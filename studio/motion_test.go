@@ -14,6 +14,7 @@ func TestNavigationMotion(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(a.view, 1100, 700)
+	defer tt.Close()
 	position := func() float32 {
 		t.Helper()
 		r, found := tt.Find("胶片库")
@@ -76,8 +77,9 @@ func TestPhotoWipe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.lutTab.Set(1)
+	a.lutTab.Set(myLUTsTab)
 	tt := ui.NewTester(a.view, 1100, 700)
+	defer tt.Close()
 	toggle := func() {
 		t.Helper()
 		if err := tt.Click("左右对比"); err != nil {

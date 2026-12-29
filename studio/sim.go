@@ -81,7 +81,7 @@ func (a *studio) simPreview(linked bool) simPreview {
 	p := simPreview{shelf: a.entries(), photo: a.currentPhoto().pixels, lut: -1}
 	if linked {
 		page := a.page.Get()
-		discover := page == 2 && a.lutTab.Get() == 0
+		discover := page == 2 && a.lutTab.Get() != myLUTsTab
 		showLUT := page == 2
 		if page == 0 || page == 3 || discover && a.look.Get() == nil {
 			showLUT = a.lastLUT

@@ -230,7 +230,7 @@ func (a *studio) lutPhoto(v film.LUT, pair samplePair) *photo {
 
 func (a *studio) currentLUT() film.LUT {
 	page := a.page.Get()
-	if page == 2 && a.lutTab.Get() == 0 {
+	if page == 2 && a.lutTab.Get() != myLUTsTab {
 		if look := a.look.Get(); look != nil {
 			return look.LUT()
 		}

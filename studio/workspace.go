@@ -50,12 +50,37 @@ func studioTheme(dark bool) *ui.Theme {
 	return t
 }
 
+func libraryHeading(label string, count func() string) ui.Element {
+	return ui.Row().Style(s.Align(s.Baseline), s.Gap(8)).Children(func() {
+		ui.Text(label).Style(headline, s.SingleLine(true))
+		ui.Text(count).Style(small, s.SingleLine(true))
+	})
+}
+
 func divider() {
 	ui.Box().Style(s.Width(1), s.Height(18), s.Background(s.Palette.Border), s.AlignSelf(s.Center))
 }
 
 func rule() {
 	ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border))
+}
+
+// The divider stays in the layout. Only its shadow changes as content
+// passes underneath, so the first row never moves when the shadow appears.
+var raisedEdge = s.Shadow(
+	s.BoxShadow{Y: 1, Blur: 3, Color: s.LightDark(s.RGBA(22, 34, 48, .13), s.RGBA(0, 0, 0, .42))},
+	s.BoxShadow{Y: 3, Blur: 8, Spread: 1, Color: s.LightDark(s.RGBA(22, 34, 48, .10), s.RGBA(0, 0, 0, .28))},
+)
+
+func scrollRule(scroll *ui.ScrollState) {
+	ui.Box().Style(s.Height(1), s.NoShrink(true), s.ZIndex(1), s.Background(s.Palette.Border),
+		ui.Animate(&ui.Transition{Animation: feedback, Shadow: true}),
+		s.Dynamic(func() s.Attr {
+			if scroll.Y() > 0 {
+				return raisedEdge
+			}
+			return s.Attr{}
+		}))
 }
 
 func command(icon *ui.SVG, name string, fn func()) ui.Element {
@@ -83,7 +108,7 @@ func (a *studio) workspaceKeys() {
 		})
 	}
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() {
-		if a.flow.Peek() == desktop && a.page.Peek() != 3 && !(a.page.Peek() == 2 && a.lutTab.Peek() == 0) {
+		if a.flow.Peek() == desktop && a.page.Peek() != 3 && !(a.page.Peek() == 2 && a.lutTab.Peek() != myLUTsTab) {
 			a.togglePane()
 		}
 	})

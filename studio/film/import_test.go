@@ -3,10 +3,10 @@ package film
 import (
 	"archive/zip"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -110,15 +110,20 @@ func TestLocalShelf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := films[3].Initial()
-	e.Tune.Warm = 5
-	data, _ := json.Marshal(Shelf{Films: []Entry{e}, Preferences: DefaultPreferences(true)})
+	// A catalog update must preserve order, scan, edits and opt-outs.
+	saved := []Entry{films[1].Initial(), films[0].Initial()}
+	saved[0].Version, saved[0].Tune.Warm = 2, 5
+	saved[1].Excluded = true
 	path := filepath.Join(t.TempDir(), "shelf.json")
-	if err := os.WriteFile(path, data, 0600); err != nil {
+	if err := Save(path, Shelf{Films: saved, Preferences: DefaultPreferences(true)}); err != nil {
 		t.Fatal(err)
 	}
-	shelf, err := Load(path, films, true)
-	if err != nil || shelf.Films[0] != e || !shelf.Preferences.English || len(shelf.LUTs) != len(featuredLooks) {
+	shelf, err := Load(path, films, false)
+	want := saved
+	for _, f := range films[len(saved):] {
+		want = append(want, f.Initial())
+	}
+	if err != nil || !slices.Equal(shelf.Films, want) || !shelf.Preferences.English || len(shelf.LUTs) != featuredCount {
 		t.Fatal("lost existing edits", err)
 	}
 	lut, err := readCube("Test.cube", strings.NewReader(identityCube))
@@ -132,10 +137,10 @@ func TestLocalShelf(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := Load(path, films, false)
-	if err != nil || result.Preferences != shelf.Preferences || len(result.LUTs) != len(featuredLooks)+1 || result.LUTs[len(featuredLooks)].Strength != 65 || result.LUTs[len(featuredLooks)].Custom == nil {
+	if err != nil || result.Preferences != shelf.Preferences || len(result.LUTs) != featuredCount+1 || result.LUTs[featuredCount].Strength != 65 || result.LUTs[featuredCount].Custom == nil {
 		t.Fatal("lost settings", err)
 	}
-	result.LUTs[len(featuredLooks)].Custom.Table = nil
+	result.LUTs[featuredCount].Custom.Table = nil
 	if _, err := loadLUTs(result.LUTs); err == nil {
 		t.Fatal("missing table accepted")
 	}

@@ -96,6 +96,7 @@ func TestSyncLifecycle(t *testing.T) {
 	if a.pending() || len(a.selectedFilms()) != 1 || a.prefs.value().Key != "Fn2" {
 		t.Fatal("camera settings not reflected")
 	}
+	click("全部 LUT")
 	a.gallery.query.Set("Zell Am See")
 	tt.Advance(time.Second)
 	click("加入我的 LUT · Zell Am See")

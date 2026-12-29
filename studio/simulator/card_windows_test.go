@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
@@ -98,6 +99,60 @@ func TestRestoreDefaultsOnCard(t *testing.T) {
 		}
 		if err = e.Mount(card, -1, 0); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// Exercise Studio's real NLUT and PMS2 encoding through the simulated body.
+func TestVLogCard(t *testing.T) {
+	e := testEngine(t)
+	var err error
+	for _, name := range []string{"body_style_set", "body_style_get"} {
+		e.proc[name], err = e.dll.FindProc("prismanta_sim_" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	shelf, err := film.Defaults(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(shelf.LUTs, func(v film.LUT) bool { return v.Quick && v.VLog })
+	if i < 0 {
+		t.Fatal("no featured V-Log shortcut")
+	}
+	e.call("body_style_set", 0x0207) // custom slot with a Natural base
+	for _, tc := range []struct {
+		mode film.BodyStyle
+		want int
+	}{
+		{film.StyleAuto, 0x0e0e},
+		{film.StyleKeep, 0x0207},
+		{film.StyleVLog, 0x0e0e},
+		{film.StyleStandard, 0},
+		{film.StyleKeep, 0x0207},
+	} {
+		shelf.LUTs[i].BodyStyle = tc.mode
+		card, index, err := camera.Preview(shelf, "", i)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.Mount(card, index, 1); err != nil {
+			t.Fatal(err)
+		}
+		frame, _ := e.Frame(0, 0, false)
+		if tc.mode == film.StyleAuto {
+			if e.NoticeDuration() <= 0 {
+				t.Fatal("missing automatic V-Log L notice")
+			}
+			if dir := os.Getenv("PRISMANTA_SNAP_DIR"); dir != "" {
+				if err := SavePNG(filepath.Join(dir, "featured-vlog.png"), frame); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if got := e.call("body_style_get"); got != tc.want {
+			t.Fatalf("mode %d: body style %#x, want %#x", tc.mode, got, tc.want)
 		}
 	}
 }

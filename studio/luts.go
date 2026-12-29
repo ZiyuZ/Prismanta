@@ -125,8 +125,9 @@ func (a *studio) lutList(l lang) func() bool {
 	}, slices.Equal)
 	ui.Column().Style(pane).Children(func() {
 		ui.Row().Style(row, s.Padding(0, 4), s.Height(28)).Children(func() {
-			ui.Text(t("同步到相机", "To sync")).Style(headline, s.SingleLine(true))
-			ui.Text(func() string { return fmt.Sprintf("%d / %d", a.includedLUTs(), len(a.lutOrder.Get())) }).Style(small, s.SingleLine(true))
+			libraryHeading(t("同步到相机", "To sync"), func() string {
+				return fmt.Sprintf("%d / %d", a.includedLUTs(), len(a.lutOrder.Get()))
+			})
 			ui.Box().Style(grow)
 			ui.Button(t("导入", "Import")).Disabled(a.importing.Get).OnClick(func() {
 				a.chooseLUTs(l)
@@ -202,7 +203,7 @@ func bodyStyleNames(l lang) [film.StyleCount]string {
 		film.StyleCustom:   t("自定义（机身设置）", "Custom (manual)"),
 		film.StyleCineD:    "Cinelike D",
 		film.StyleCineV:    "Cinelike V",
-		film.StyleVLog:     t("V-Log L（机身设置）", "V-Log L (manual)"),
+		film.StyleVLog:     "V-Log L",
 	}
 }
 

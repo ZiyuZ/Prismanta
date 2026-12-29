@@ -41,7 +41,8 @@ func (a *studio) openMyLUT(id int) {
 		a.lutIndex.Set(id)
 	}
 	a.paneHidden.Set(false)
-	a.lutTab.Set(1)
+	a.look.Set(nil)
+	a.lutTab.Set(myLUTsTab)
 	a.page.Set(2)
 }
 
@@ -120,7 +121,7 @@ func (a *studio) emptyLibrary(l lang, isLUT bool) {
 				ui.Button(t("导入本地 LUT", "Import LUTs")).Disabled(a.importing.Get).OnClick(func() { a.chooseLUTs(l) })
 			} else if len(a.lutOrder.Get()) == 0 {
 				ui.Text(t("还没有添加 LUT", "No LUTs yet")).Style(title)
-				ui.Button(t("浏览 LUT", "Discover LUTs")).OnClick(func() { a.look.Set(nil); a.lutTab.Set(0) })
+				ui.Button(t("浏览 LUT", "Discover LUTs")).OnClick(func() { a.look.Set(nil); a.lutTab.Set(discoverTab) })
 			} else if f.scope.Get() == 1 && len(a.quickIDs()) == 0 {
 				ui.Text(t("还没有快捷 LUT", "No pinned LUTs yet")).Style(title)
 				ui.Button(t("查看全部 LUT", "View all LUTs")).OnClick(func() { f.clear(); a.paneHidden.Set(false) })
@@ -429,8 +430,9 @@ func (a *studio) filmList(l lang) func() bool {
 	}, slices.Equal)
 	ui.Column().Style(pane).Children(func() {
 		ui.Row().Style(row, s.Padding(0, 4), s.Height(28)).Children(func() {
-			ui.Text(t("胶片库", "Films")).Style(headline)
-			ui.Text(func() string { return fmt.Sprintf("%d / %d", len(a.selectedFilms()), len(a.slots)) }).Style(small).Tooltip(t("已选 / 全部", "Selected / Total"))
+			libraryHeading(t("胶片库", "Films"), func() string {
+				return fmt.Sprintf("%d / %d", len(a.selectedFilms()), len(a.slots))
+			}).Tooltip(t("已选 / 全部", "Selected / Total"))
 		})
 		ui.SearchField(filter.query).Placeholder(t("搜索胶片、缩写或品牌", "Film, initials or brand")).Label(t("搜索", "Search"))
 		indexSelect(filter.category, options, t("分类", "Category"))

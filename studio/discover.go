@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
 	s "github.com/egoist/mygo/style"
@@ -28,37 +29,101 @@ func styleBadge(l lang, v film.LUT) string {
 	}
 }
 
-func (a *studio) refreshDownloads() {
-	if a.refreshing.Peek() {
+func (g *galleryState) key() string { return film.RankingKey(g.region.Get()) }
+
+func (a *studio) refreshGallery(manual bool) {
+	g := a.gallery
+	if a.closing || a.dryRun || a.refreshing.Peek() || g == nil {
 		return
 	}
+	official := a.lutTab.Peek() == discoverTab
+	key := film.RankingKey(g.region.Peek())
+	if !manual {
+		if !official || a.window == nil || time.Since(time.Unix(g.tops.Peek().Updated, 0)) < 6*time.Hour || time.Since(g.attempts[key]) < 5*time.Minute {
+			return
+		}
+	}
+	if official {
+		g.attempts[key] = time.Now()
+	}
+	countsDue := manual || time.Since(time.Unix(a.settings.DownloadsUpdated, 0)) >= 6*time.Hour
 	c := ui.Current()
 	a.refreshing.Set(true)
 	go func() {
-		counts, err := film.RefreshDownloads(context.Background())
+		ctx := context.Background()
+		var top film.Rankings
+		var counts map[string]int
+		var topErr, countErr error
+		if official {
+			top, topErr = film.RefreshRankings(ctx, key)
+		}
+		if countsDue && (manual || topErr == nil) {
+			if official {
+				time.Sleep(time.Second)
+			}
+			counts, countErr = film.RefreshDownloads(ctx)
+		}
 		c.Post(func() {
 			a.refreshing.Set(false)
-			if a.closing {
+			if a.closing || a.gallery != g {
 				return
 			}
-			t := lang(a.english.Peek()).t
-			if err != nil {
-				c.Toast(t("无法刷新下载量，已保留原有数据", "Could not refresh download counts. Previous counts kept."))
-				return
+			selected := film.RankingKey(g.region.Peek())
+			if official && topErr == nil {
+				if a.settings.Rankings == nil {
+					a.settings.Rankings = make(map[string]film.Rankings)
+				}
+				a.settings.Rankings[key] = top
+				if key == selected {
+					g.tops.Set(&top)
+				}
 			}
-			a.downloads.Set(counts)
-			a.settings.Downloads = counts
-			a.storeSettings()
-			c.Toast(t("下载量已刷新", "Download counts updated"))
+			if counts != nil {
+				a.downloads.Set(counts)
+				a.settings.Downloads, a.settings.DownloadsUpdated = counts, time.Now().Unix()
+			}
+			if counts != nil || official && topErr == nil {
+				a.storeSettings()
+			}
+			if manual {
+				t := lang(a.english.Peek()).t
+				switch {
+				case topErr != nil && countErr != nil:
+					c.Toast(t("刷新失败，已保留上次数据", "Refresh failed. Previous data kept."))
+				case topErr != nil:
+					c.Toast(t("下载量已更新，热榜仍使用上次数据", "Downloads updated. Previous charts kept."))
+				case countErr != nil:
+					c.Toast(t("未能更新累计下载量", "Could not refresh download counts."))
+				case official:
+					c.Toast(t("热榜和下载量已刷新", "Charts and downloads updated"))
+				default:
+					c.Toast(t("下载量已刷新", "Download counts updated"))
+				}
+			}
+			// A busy request never replaces a different region.
+			if selected != key || !official {
+				a.refreshGallery(false)
+			}
 		})
 	}()
 }
 
+const (
+	discoverTab = iota
+	allLUTsTab
+	myLUTsTab
+)
+
+const chartHome = -1
+
 type galleryState struct {
-	query           *ui.Signal[string]
-	adapted         *ui.Signal[bool]
-	category, order *ui.Signal[int]
-	scroll          *ui.ScrollState
+	query, search             *ui.Signal[string]
+	adapted                   *ui.Signal[bool]
+	category, order, chart    *ui.Signal[int]
+	region                    *ui.Signal[int]
+	tops                      *ui.Signal[*film.Rankings]
+	attempts                  map[string]time.Time
+	scroll, overview, listing *ui.ScrollState
 }
 
 func lutCategories(l lang) []string {
@@ -69,48 +134,50 @@ func lutCategories(l lang) []string {
 func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 	t := l.t
 	if a.gallery == nil {
+		initial := film.CachedRankings(film.RankingKey(0), a.settings.Rankings)
 		a.gallery = &galleryState{
-			query: ui.NewSignal(""), adapted: ui.NewSignal(true),
-			category: ui.NewSignal(0), order: ui.NewSignal(0),
-			scroll: ui.NewScrollState(),
+			region: ui.NewSignal(0), tops: ui.NewSignal(&initial), attempts: make(map[string]time.Time),
+			query: ui.NewSignal(""), search: ui.NewSignal(""), adapted: ui.NewSignal(false),
+			category: ui.NewSignal(0), order: ui.NewSignal(0), chart: ui.NewSignal(chartHome),
+			scroll: ui.NewScrollState(), overview: ui.NewScrollState(), listing: ui.NewScrollState(),
 		}
 	}
 	g := a.gallery
-	sort := []string{t("下载量", "Downloads"), t("名称", "Name")}
-	detail := a.look
-	shown := ui.NewMemoFunc(func() []*film.CreatorLook {
-		return film.Browse(a.community, film.BrowseOptions{
-			Query: g.query.Get(), Compatible: g.adapted.Get(), Category: lutGroups[g.category.Get()],
-			ByName: g.order.Get() == 1, Downloads: a.downloads.Get(),
-		})
-	}, slices.Equal)
-	ui.WatchFunc(shown.Get, func(_, prev []*film.CreatorLook) {
-		if prev != nil {
-			g.scroll.ScrollTo(0, 0)
-		}
-	}, slices.Equal)
+	byAuthor := func(item *film.CreatorLook) {
+		g.category.Set(0)
+		g.query.Set(item.Creator)
+		a.look.Set(nil)
+		a.lutTab.Set(allLUTsTab)
+	}
 	ui.Column().Style(grow, enter, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(row, s.Height(50), s.Padding(0, 16), s.NoShrink(true)).Children(func() {
-			ui.Segmented(a.lutTab, t("发现", "Discover"), t("我的 LUT", "My LUTs")).FillEqually().Label(t("LUT 视图", "LUT view")).Style(s.Width(196))
+			ui.Segmented(a.lutTab, t("发现", "Discover"), t("全部 LUT", "All LUTs"), t("我的 LUT", "My LUTs")).
+				FillEqually().Label(t("LUT 视图", "LUT view")).Style(s.Width(278)).OnChange(func() { a.look.Set(nil) })
 			ui.DynamicOn(a.lutTab.Get, func(tab int) {
-				if tab == 1 {
+				if tab == myLUTsTab {
 					ui.Box().Style(grow)
 					command(installIcon, t("导出快捷 LUT", "Export quick LUTs"), func() { a.exportLUTs(l) }).Disabled(func() bool { return len(a.quickIDs()) == 0 })
 					return
 				}
-				ui.DynamicOn(detail.Get, func(item *film.CreatorLook) {
+				ui.DynamicOn(a.look.Get, func(item *film.CreatorLook) {
 					if item != nil {
-						back := func() { detail.Set(nil) }
+						back := func() { a.look.Set(nil) }
 						ui.Shortcut(0, ui.KeyEscape, back)
-						command(backIcon, t("返回列表", "Back to gallery"), back).Tooltip("Esc")
+						command(backIcon, t("返回列表", "Back to list"), back).Tooltip("Esc")
 						return
 					}
-					ui.SearchField(g.query).Label(t("搜索 LUT", "Search LUTs")).Placeholder(t("搜索名称或作者", "LUT or creator")).Style(s.Grow(1), s.Basis(168), s.MinWidth(168), s.MaxWidth(320))
+					query := g.search
+					if tab == allLUTsTab {
+						query = g.query
+					}
+					ui.SearchField(query).Label(t("搜索 LUT", "Search LUTs")).Placeholder(t("搜索名称或作者", "LUT or creator")).Style(s.Grow(1), s.Basis(175), s.MinWidth(150), s.MaxWidth(320))
 					ui.Box().Style(grow)
 					ui.Checkbox(g.adapted, t("仅显示可自动切换格调的 LUT", "Auto-switch only")).Tooltip(t("只显示能在 G100D 上自动切换照片格调的 LUT", "Only show LUTs with automatic Photo Style switching"))
-					indexSelect(g.category, lutCategories(l), t("分类", "Category")).Style(s.MinWidth(0), s.Width(132), s.Padding(6, 10))
-					indexSelect(g.order, sort, t("排序", "Sort by")).Style(s.MinWidth(0), s.Width(116), s.Padding(6, 10))
-					ui.ButtonBase().Label(t("刷新下载量", "Refresh download counts")).Tooltip(t("刷新下载量", "Refresh download counts")).Style(tool).Disabled(a.refreshing.Get).OnClick(a.refreshDownloads).Children(func() {
+					label := t("刷新下载量", "Refresh download counts")
+					if tab == discoverTab {
+						label = t("刷新热榜和下载量", "Refresh charts and downloads")
+					}
+					ui.ButtonBase().Label(label).Tooltip(label).Style(tool).Disabled(func() bool { return a.dryRun || a.refreshing.Get() }).OnClick(func() { a.refreshGallery(true) }).Children(func() {
 						ui.DynamicOn(a.refreshing.Get, func(busy bool) {
 							if busy {
 								ui.Spinner()
@@ -122,43 +189,85 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 				})
 			})
 		})
-		rule()
 		ui.DynamicOn(a.lutTab.Get, func(tab int) {
-			if tab == 1 {
+			if tab == myLUTsTab {
+				rule()
 				a.editor(l, s.Attr{})
 				return
 			}
-			ui.DynamicOn(detail.Get, func(item *film.CreatorLook) {
-				if item != nil {
-					a.creatorDetail(l, item, func() { g.query.Set(item.Creator); detail.Set(nil) })
-					return
-				}
-				ui.Row().Style(row, s.Padding(12, 22, 2)).Children(func() {
-					ui.Text("LUMIX Lab").Style(headline)
-					ui.Text(func() string { return fmt.Sprintf("%d / %d", len(shown.Get()), len(a.community)) }).Style(small)
-					divider()
-					a.photoPicker(l, true)
-					ui.Box().Style(grow)
-					a.addGalleryButton(l, shown)
+			if tab == discoverTab {
+				ui.Watch(g.key, func(key, _ string) {
+					current := film.CachedRankings(key, a.settings.Rankings)
+					g.tops.Set(&current)
+					ui.Current().Post(func() { a.refreshGallery(false) })
 				})
-				ui.DynamicOn(func() bool { return len(shown.Get()) == 0 }, func(empty bool) {
-					if !empty {
-						grid := ui.GridView(shown, func(c *film.CreatorLook) string { return c.Code }, func(c *film.CreatorLook, _ ui.ListRow) {
-							a.creatorTile(l, c, func() { detail.Set(c) }, func() { g.query.Set(c.Creator) })
-						}).CellSize(218, 198).OnActivate(detail.Set).ItemLabel(func(c *film.CreatorLook) string { return c.Title })
-						grid.Label(t("创作者 LUT", "Creator LUTs")).TrackScroll(g.scroll).Style(grow, s.Gap(6), s.Padding(8, 16, 14))
-						return
+			}
+			shown := ui.NewMemoFunc(func() []*film.CreatorLook {
+				opts := film.BrowseOptions{Compatible: g.adapted.Get(), Downloads: a.downloads.Get()}
+				if tab == allLUTsTab {
+					opts.Query, opts.Category, opts.ByName = g.query.Get(), lutGroups[g.category.Get()], g.order.Get() == 1
+				} else {
+					opts.Query = g.search.Get()
+					if group := g.chart.Get(); group != chartHome {
+						return g.tops.Get().Select(group, film.Browse(a.community, opts))
 					}
-					ui.Column().Style(grow, s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
-						ui.Text(t("没有匹配的 LUT", "No matching LUTs")).Style(title)
-						ui.Button(t("清除搜索和分类", "Clear search and category")).OnClick(func() {
-							g.query.Set("")
-							g.category.Set(0)
-						})
-					})
-				})
+				}
+				return film.Browse(a.community, opts)
+			}, slices.Equal)
+			ui.WatchFunc(shown.Get, func(_, prev []*film.CreatorLook) {
+				if prev != nil {
+					if tab == allLUTsTab {
+						g.scroll.ScrollTo(0, 0)
+					} else {
+						g.listing.ScrollTo(0, 0)
+					}
+				}
+			}, slices.Equal)
+			ui.DynamicOn(a.look.Get, func(item *film.CreatorLook) {
+				switch {
+				case item != nil:
+					rule()
+					a.creatorDetail(l, item, func() { byAuthor(item) })
+				case tab == discoverTab:
+					a.downloadCharts(l, shown)
+				default:
+					a.allLUTs(l, shown, byAuthor)
+				}
 			})
 		})
+	})
+}
+
+func (a *studio) allLUTs(l lang, shown *ui.Memo[[]*film.CreatorLook], byAuthor func(*film.CreatorLook)) {
+	t := l.t
+	g := a.gallery
+	rule()
+	ui.Row().Style(row, s.Padding(9, 22)).Children(func() {
+		libraryHeading("LUMIX Lab", func() string { return fmt.Sprintf("%d / %d", len(shown.Get()), len(a.community)) })
+		divider()
+		a.photoPicker(l, true)
+		ui.Box().Style(grow)
+		indexSelect(g.category, lutCategories(l), t("分类", "Category")).Style(s.MinWidth(0), s.Width(132), s.Padding(6, 10))
+		indexSelect(g.order, []string{t("下载量", "Downloads"), t("名称", "Name")}, t("排序", "Sort by")).Style(s.MinWidth(0), s.Width(116), s.Padding(6, 10))
+		a.addGalleryButton(l, shown)
+	})
+	scrollRule(g.scroll)
+	ui.DynamicOn(func() bool { return len(shown.Get()) == 0 }, func(empty bool) {
+		if empty {
+			emptyLooks(l, func() { g.query.Set(""); g.category.Set(0) })
+			return
+		}
+		grid := ui.GridView(shown, func(c *film.CreatorLook) string { return c.Code }, func(c *film.CreatorLook, _ ui.ListRow) {
+			a.creatorTile(l, c, func() { a.look.Set(c) }, func() { byAuthor(c) })
+		}).CellSize(218, 198).OnActivate(a.look.Set).ItemLabel(func(c *film.CreatorLook) string { return c.Title })
+		grid.Label(t("创作者 LUT", "Creator LUTs")).TrackScroll(g.scroll).Style(grow, s.Gap(6), s.Padding(8, 16, 14))
+	})
+}
+
+func emptyLooks(l lang, clear func()) {
+	ui.Column().Style(grow, s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
+		ui.Text(l.t("没有匹配的 LUT", "No matching LUTs")).Style(title)
+		ui.Button(l.t("清除筛选", "Clear filters")).OnClick(clear)
 	})
 }
 
@@ -248,6 +357,16 @@ func downloadLabel(n int) string {
 	return s
 }
 
+func (a *studio) lookImage(item *film.CreatorLook, pair samplePair) {
+	if pair.after != nil {
+		ui.Image(pair.after).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
+		return
+	}
+	v := item.LUT()
+	record := v.Record()
+	preview(func() request { return request{a.lutPhoto(v, pair).thumb, &record, v.Tune()} }, ui.Cover)
+}
+
 func (a *studio) creatorTile(l lang, item *film.CreatorLook, open, byAuthor func()) {
 	t := l.t
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(6)).Children(func() {
@@ -255,12 +374,7 @@ func (a *studio) creatorTile(l lang, item *film.CreatorLook, open, byAuthor func
 			v := item.LUT()
 			hover := s.Of(s.Opacity(0), s.GroupHover(s.Opacity(1)), ui.Animate(&ui.Transition{Animation: feedback, Opacity: true}))
 			a.sampleCover(item, func(pair samplePair) {
-				if pair.after != nil {
-					ui.Image(pair.after).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
-				} else {
-					record := v.Record()
-					preview(func() request { return request{a.lutPhoto(v, pair).thumb, &record, v.Tune()} }, ui.Cover)
-				}
+				a.lookImage(item, pair)
 				ui.Image(func() ui.ImageSource {
 					return a.lutPhoto(v, pair).preview
 				}).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Insets(0), s.Width(s.Fill), s.Height(s.Fill), hover)
@@ -314,7 +428,8 @@ func (a *studio) addLookButton(l lang, item *film.CreatorLook, full bool) {
 			ui.PrimaryButton(label).Style(s.Width(s.Fill)).OnClick(fn)
 			return
 		}
-		ui.ButtonBase().Label(label+" · "+item.Title).Tooltip(label).Style(tool, s.Width(30), s.Padding(0), s.TextColor(s.Palette.Accent), s.Background(s.Palette.Surface)).OnClick(fn).Children(func() { ui.Icon(ic) })
+		ui.ButtonBase().Label(label+" · "+item.Title).Tooltip(label).Style(tool, s.Width(30), s.Padding(0),
+			s.TextColor(s.Palette.Accent), s.When(id < 0, s.Background(s.Palette.Surface))).OnClick(fn).Children(func() { ui.Icon(ic) })
 	})
 }
 
@@ -378,9 +493,9 @@ func styleInfo(l lang, v film.LUT) {
 	var note string
 	switch {
 	case style == film.StyleVLog:
-		note = t("请在机身选择 V-Log L（最低 ISO 400）。", "Select V-Log L on the camera (minimum ISO 400).")
+		note = t("V-Log L 自动切换为实验功能。请在录制前确认机身格调和 ISO（最低 400）。", "V-Log L auto-switching is experimental. Check the camera style and ISO (minimum 400) before recording.")
 		if v.VLog {
-			note += t("使用其他格调时，固件会近似转换输入。", " Other styles use an approximate log conversion.")
+			note += t("未切换时使用近似转换。", " Other styles use an approximate log conversion.")
 		}
 	case style == film.StyleCustom:
 		note = t("请在机身选择已保存的自定义格调。", "Select your saved Custom style on the camera.")
@@ -391,7 +506,7 @@ func styleInfo(l lang, v film.LUT) {
 	case v.BodyStyle == film.StyleAuto && v.ApproximateStyle():
 		note = fmt.Sprintf(t("近似适配。机身将切换到 %s，影调可能与作者样片不同。", "The camera uses %s as an approximation. Tones may differ from the creator sample."), name)
 	default:
-		note = fmt.Sprintf(t("拍照时自动切换到%s。半按快门可刷新取景画面。", "Switches to %s for photos. Half-press the shutter to refresh the preview."), name)
+		note = fmt.Sprintf(t("拍照时自动切换到%s。", "Automatically switches to %s for photos."), name)
 	}
 	ui.Text(note).Style(small, s.LineHeight(1.45))
 }

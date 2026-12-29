@@ -42,20 +42,29 @@ type CreatorLook struct {
 	Table      []byte      `json:"table"`
 }
 
-// Keep the initial six shortcuts stable as the selection grows.
-// The rest are available through the camera's category tabs.
-var featuredLooks = [...]string{
-	"lut_0168", "lut_0184", "lut_0037", "lut_0114", "lut_0181", "lut_0176", // Ontario, Fresh Bright, Old Cinema-S, Blue night, Firebird, Ash
-	"lut_0120", "lut_0086", "lut_0016", "lut_0157", // Everyday
-	"lut_0116", "lut_0174", "lut_0194", "lut_0190", // Portrait
-	"lut_0175", "lut_0189", "lut_0045", "lut_0122", "lut_0150", // Landscape
-	"lut_0182", "lut_0048", "lut_0110", "lut_0199", "lut_0209", // Cinematic
-	"lut_0170", "lut_0039", "lut_0154", "lut_0161", // Night
-	"lut_0107", "lut_0098", "lut_0155", "lut_0169", // Creative
-	"lut_0204", "lut_0084", "lut_0105", "lut_0099", "lut_0196", // Monochrome
-}
+const (
+	featuredCount = 37
+	QuickCount    = 6
+)
 
-const QuickCount = 6
+// A release uses the embedded global weekly chart. Refreshing Discover
+// must never change the preset, reorder an existing shelf or move its pins.
+var featuredLooks = sync.OnceValues(func() ([]string, error) {
+	catalog, err := catalogByCode()
+	if err != nil {
+		return nil, err
+	}
+	codes := make([]string, 0, featuredCount)
+	for _, code := range offlineRankings()["global"][0] {
+		if look := catalog[code]; look != nil && look.LUT().Adapted() {
+			codes = append(codes, code)
+			if len(codes) == featuredCount {
+				return codes, nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("only %d compatible LUTs in the built-in weekly chart", len(codes))
+})
 
 type LUTPreset int
 
@@ -117,11 +126,6 @@ var catalogByCode = sync.OnceValues(func() (map[string]*CreatorLook, error) {
 	for i := range items {
 		byCode[items[i].Code] = &items[i]
 	}
-	for _, code := range featuredLooks {
-		if byCode[code] == nil {
-			return nil, fmt.Errorf("missing preset LUT %s", code)
-		}
-	}
 	return byCode, nil
 })
 
@@ -134,7 +138,10 @@ func (l LUT) Creator() string {
 	return l.builtin.Creator
 }
 
-func (l LUT) DefaultQuick() bool { return slices.Contains(featuredLooks[:QuickCount], l.Code) }
+func (l LUT) DefaultQuick() bool {
+	codes, err := featuredLooks()
+	return err == nil && slices.Contains(codes[:QuickCount], l.Code)
+}
 
 func (l LUT) Category() LUTCategory {
 	if l.builtin != nil {
@@ -147,12 +154,11 @@ func (l LUT) Matches(query string) bool {
 	return query == "" || strings.Contains(strings.ToLower(l.Name+" "+l.Creator()+" "+l.Base+" "+l.StyleName()), query)
 }
 
-func (p LUTPreset) looks() ([]string, int) {
-	return featuredLooks[:], QuickCount
-}
-
 func (p LUTPreset) Matches(list []LUT, catalogSize int) bool {
-	codes, pins := p.looks()
+	codes, err := featuredLooks()
+	if err != nil {
+		return false
+	}
 	count := 0
 	for _, v := range list {
 		if v.Excluded {
@@ -161,7 +167,7 @@ func (p LUTPreset) Matches(list []LUT, catalogSize int) bool {
 			}
 			continue
 		}
-		if (p != AllLUTs && !slices.Contains(codes, v.Code)) || v.Quick != slices.Contains(codes[:pins], v.Code) {
+		if (p != AllLUTs && !slices.Contains(codes, v.Code)) || v.Quick != slices.Contains(codes[:QuickCount], v.Code) {
 			return false
 		}
 		if v.Code != "" {
@@ -179,11 +185,14 @@ func (p LUTPreset) LUTs() ([]LUT, error) {
 	if err != nil {
 		return nil, err
 	}
-	codes, pins := p.looks()
+	codes, err := featuredLooks()
+	if err != nil {
+		return nil, err
+	}
 	list := make([]LUT, 0, len(codes))
 	for i, code := range codes {
 		v := byCode[code].LUT()
-		v.Quick = i < pins
+		v.Quick = i < QuickCount
 		list = append(list, v)
 	}
 	if p == AllLUTs {
@@ -252,7 +261,10 @@ func Browse(items []CreatorLook, filter BrowseOptions) []*CreatorLook {
 				return n
 			}
 		}
-		return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
+		if n := strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)); n != 0 {
+			return n
+		}
+		return strings.Compare(a.Code, b.Code)
 	})
 	return shown
 }

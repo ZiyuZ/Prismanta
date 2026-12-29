@@ -18,7 +18,9 @@ type settings struct {
 	Dark             *bool
 	ManualUpdates    bool
 	UpdateSource     release.Options
-	Downloads        map[string]int `json:",omitempty"`
+	Downloads        map[string]int           `json:",omitempty"`
+	Rankings         map[string]film.Rankings `json:",omitempty"`
+	DownloadsUpdated int64                    `json:",omitempty"`
 }
 
 // Limit removal to Studio's settings files. Other tools keep backups here too.

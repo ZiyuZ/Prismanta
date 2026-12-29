@@ -465,18 +465,71 @@ func TestStudio(t *testing.T) {
 	snap("welcome-hover")
 	click("安装与管理")
 	click("返回 Studio")
-	click("Fresh Bright")
+	click("Everything Golden")
 	if a.page.Peek() != 2 || a.lutIndex.Peek() != 1 {
 		t.Fatal("LUT shortcut")
 	}
 	snap("luts")
 	click("发现")
 	snap("discover")
+	a.gallery.overview.ScrollTo(0, 172)
+	tt.Advance(time.Second)
+	snap("discover-scroll")
+	a.gallery.overview.ScrollTo(0, 0)
+	tt.Advance(time.Second)
+	for group := range 6 {
+		if !tt.HasText(chartTitle(false, group)) {
+			t.Fatal("missing chart", group, tt.Texts())
+		}
+	}
+	click("综合周榜")
+	if !tt.HasText("50 项") {
+		t.Fatal("incomplete chart", tt.Texts())
+	}
+	snap("discover-ranked")
+	a.gallery.listing.ScrollTo(0, 64)
+	tt.Advance(time.Second)
+	snap("discover-ranked-scroll")
+	click("预览 · Daydream")
+	if !tt.HasText("V-Log L 自动切换") {
+		t.Fatal("missing V-Log L guidance", tt.Texts())
+	}
+	snap("creator-vlog")
+	click("返回列表")
+	if !tt.HasText("50 项") || a.gallery.listing.Y() != 64 {
+		t.Fatal("chart lost after preview")
+	}
+	click("返回发现")
+	a.gallery.region.Set(1)
+	tt.Advance(time.Second)
+	click("照片周榜")
+	if !tt.HasText("照片周榜 · 亚洲") || !tt.HasText("50 项") {
+		t.Fatal("missing regional chart", tt.Texts())
+	}
+	click("返回发现")
+	a.gallery.region.Set(0)
+	tt.Advance(time.Second)
+	a.gallery.search.Set("Ontario")
+	tt.Advance(time.Second)
+	if !tt.HasText("1 项") || !tt.HasText("搜索结果") {
+		t.Fatal("search did not return unique results", tt.Texts())
+	}
+	click("返回发现")
+	click("全部 LUT")
+	snap("all-luts")
+	a.gallery.scroll.ScrollTo(0, 78)
+	tt.Advance(time.Second)
+	snap("all-luts-scroll")
+	a.gallery.scroll.ScrollTo(0, 0)
+	tt.Advance(time.Second)
 	click("预览 · Ontario")
 	snap("creator")
+	if a.currentLUT().Name != "Ontario" {
+		t.Fatal("gallery preview did not reach the photo picker")
+	}
 	click("返回列表")
 	click("我的 LUT")
-	click("Old Cinema-S")
+	click("SnowGlow")
 	if a.lutIndex.Peek() != 2 {
 		t.Fatal("LUT selection")
 	}
@@ -582,14 +635,6 @@ func TestStudio(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	snap("english")
-	if os.Getenv("PRISMANTA_SNAP_DIR") != "" {
-		click("LUTs")
-		a.sample.Set(autoSample)
-		click("Discover")
-		snap("discover-en")
-		click("My LUTs")
-		snap("luts-en")
-	}
 	a.openInstaller()
 	tt.Resize(940, 640)
 	tt.Frame()
