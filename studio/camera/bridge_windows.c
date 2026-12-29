@@ -207,9 +207,11 @@ DWORD pm_eject(WCHAR *root,DWORD *expected_node,DWORD *expected_disk) {
     WCHAR name[MAX_PATH];
     CONFIGRET cr=CM_Request_Device_EjectW(parent,&veto,name,MAX_PATH,0);
     if (cr==CR_SUCCESS) return 0;
+    // After a card write, exFAT can veto removal as PNP_VetoDevice.
     if ((cr==CR_REMOVE_VETOED || cr==CR_QUERY_VETOED) &&
         (veto==PNP_VetoPendingClose || veto==PNP_VetoOutstandingOpen ||
-         veto==PNP_VetoWindowsApp || veto==PNP_VetoWindowsService)) return ERROR_BUSY;
+         veto==PNP_VetoWindowsApp || veto==PNP_VetoWindowsService ||
+         veto==PNP_VetoDevice)) return ERROR_BUSY;
     return ERROR_GEN_FAILURE;
 }
 
