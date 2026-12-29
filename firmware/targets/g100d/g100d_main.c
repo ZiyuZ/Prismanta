@@ -44,6 +44,17 @@ FW_ARM_FN(void, fw_dcache_clean,     0x4A4164u, void *addr, uint32_t len);
 FW_THUMB_FN(uint32_t, fw_irq_lock,    0x2FA680u, void);
 FW_THUMB_FN(void,     fw_irq_restore, 0x2FA68Cu, uint32_t state);
 
+/* AVIO display plane visibility (0x04C0280A): client slot 14 is unused by
+ * stock firmware. Active live-view mask is 0x99 (master 0x80 | video 0x10 |
+ * UI GFX 0x08 | OSD0 overlay 0x01). Clearing bit 0 (0xFE) hides the upper
+ * OSD0 overlay (level gauge, AF frames, grid) while keeping our menu visible. */
+FW_THUMB_FN(int, fw_avio_set_visibility, 0x18280Au,
+            uint32_t output, uint32_t client, uint32_t mask, uint32_t sync_cb);
+#define G100D_AVIO_VIS_SYNC_CB   0x04C04F4Fu
+#define G100D_AVIO_VIS_CLIENT    14u
+#define G100D_AVIO_VIS_HIDE_OSD0 0xFEu
+#define G100D_AVIO_VIS_ALL       0xFFu
+
 /* Verified live key state (read at boot for safe-start bypass) */
 #define G100D_KEY_LIVE_STATE   0x06D1EC54u
 #define G100D_TCB_BASE         0x06DD3888u
@@ -1094,6 +1105,22 @@ static bool boot_initialize(void) {
     return true;
 }
 
+static bool avio_visibility_available(void) {
+    const uint32_t addr = (uint32_t)(uintptr_t)fw_avio_set_visibility & ~1u;
+    const volatile uint16_t *p = (const volatile uint16_t *)(uintptr_t)addr;
+    return p[0] == 0xB5F8u && p[1] == 0x461Cu;
+}
+
+static void set_overlay_hidden(bool *hidden, bool hide) {
+    if (*hidden == hide) return;
+    if (avio_visibility_available()) {
+        (void)fw_avio_set_visibility(0u, G100D_AVIO_VIS_CLIENT,
+                                     hide ? G100D_AVIO_VIS_HIDE_OSD0 : G100D_AVIO_VIS_ALL,
+                                     G100D_AVIO_VIS_SYNC_CB);
+    }
+    *hidden = hide;
+}
+
 static void ui_task(uint32_t argument) {
     (void)argument;
     g100d_lcd_t lcd = {.words = G100D_LCD_WORDS, .current = lcd_current,
@@ -1119,7 +1146,7 @@ static void ui_task(uint32_t argument) {
     g100d_info_t info;
     zero_bytes(&info, sizeof(info));
     bool pending = prismanta_ready_ms(&g_app) != 0u, showing = false, warm_fonts = true;
-    bool ready = false, was_menu_open = false, boot_ok = false;
+    bool ready = false, was_menu_open = false, boot_ok = false, overlay_hidden = false;
     unsigned interrupted = 0u, display_hook_misses = 0u;
     for (;;) {
         const bool have_lcd = lcd_pair(&lcd.front, &lcd.back, NULL);
@@ -1131,6 +1158,7 @@ static void ui_task(uint32_t argument) {
                 for (;;) (void)ui_delay(500u);
             }
             if (ready) {
+                set_overlay_hidden(&overlay_hidden, false);
                 zero_bytes(&info, sizeof(info));
                 g100d_events_enable(&g_events, false);
                 g100d_ui_close(&g_events.input, &g_app);
@@ -1181,6 +1209,7 @@ static void ui_task(uint32_t argument) {
         was_menu_open = g_app.menu_open != 0u;
         if (g_app.reload_requested) {
             g_app.reload_requested = 0u;
+            set_overlay_hidden(&overlay_hidden, false);
             (void)start_reload(&lcd);
             /* Rejected candidate: the old image is intact and the stock view
              * was restored; resume the live loop without painting the menu. */
@@ -1255,6 +1284,7 @@ static void ui_task(uint32_t argument) {
                 /* No library calls during rendering. The SD transfer buffer is idle. */
                 if (painted != lcd.front || stock != lcd.back) previous.count = 0;
                 if (g100d_lcd_menu(&lcd, &g_app, workspace.scratch, sizeof(workspace.scratch), &previous)) {
+                    set_overlay_hidden(&overlay_hidden, true);
                     painted = lcd.front;
                     stock = lcd.back;
                     interrupted = 0u;
@@ -1263,6 +1293,7 @@ static void ui_task(uint32_t argument) {
                     /* A rapidly changing LCD mode must not trap controls behind
                      * a menu that has never reached the screen. */
                     if (++interrupted >= 3u) {
+                        set_overlay_hidden(&overlay_hidden, false);
                         g100d_events_enable(&g_events, false);
                         g100d_ui_close(&g_events.input, &g_app);
                         ready = false;
@@ -1273,6 +1304,7 @@ static void ui_task(uint32_t argument) {
                 prismanta_library_idle(&g_app);
             }
         } else {
+            set_overlay_hidden(&overlay_hidden, false);
             if (painted == lcd.front && stock == lcd.back)
                 (void)g100d_lcd_present(&lcd, NULL, NULL, 0u);
             painted = NULL;
