@@ -91,6 +91,24 @@ func (d *USB) Status() (Activation, error) {
 	return d.session(Progress{}, true, nil)
 }
 
+func (d *USB) InspectBody() (result BodyState, err error) {
+	err = d.withUSB(func(device *wire) error {
+		result, err = runInspectBody(device, time.Sleep)
+		return err
+	})
+	d.log("inspect-body", result, err)
+	return result, err
+}
+
+func (d *USB) StagePublicKey(report func(Progress)) (result Activation, err error) {
+	err = d.withUSB(func(device *wire) error {
+		result, err = runStagePublicKey(device, time.Sleep, report)
+		return err
+	})
+	d.log("stage-key", result, err)
+	return result, err
+}
+
 // MeasureReads is only called by the explicit usb-read-test CLI command.
 func (d *USB) MeasureReads(opts ReadTrialOptions) (result ReadTrial, err error) {
 	err = d.withUSB(func(device *wire) error {

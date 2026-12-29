@@ -65,6 +65,7 @@ static inline bool g100d_movie_busy(uint32_t status, uint8_t flag_a,
 #define G100D_CFG_PATH         "a:\\PRISM\\BOOT.CFG"
 #define G100D_UPDATE_MARKER_PATH "a:\\PRISM\\UPD.REQ"
 #define G100D_UPDATE_STAGE_PATH  "a:\\PRISM\\FW.BIN"
+#define G100D_BACKUP_STAGE_PATH  "a:\\PRISM\\FW.BAK"
 #define G100D_UPDATE_MARKER_MAGIC "prism-update-v1"
 /* Text marker written by Studio after PRISM/FW.BIN is verified:
  *   prism-update-v1
@@ -130,11 +131,32 @@ static inline bool g100d_viewfinder(uint32_t app, uint16_t screen, bool recordin
 #endif
 
 typedef struct {
+    uint8_t enabled;           /* 1 = ON (default), 0 = temporarily disabled */
     uint8_t lang_id;           /* 0 = ZH (default), 1 = EN */
     uint8_t trigger_mode;      /* prismanta_trigger_mode_t */
     uint8_t auto_apply;        /* 0 = OFF, 1 = ON */
     uint8_t half_shutter_exit; /* 0 = OFF, 1 = ON */
 } g100d_boot_cfg_t;
+
+typedef enum {
+    G100D_BOOT_ACTION_RUN_PRIMARY = 0,
+    G100D_BOOT_ACTION_RUN_FALLBACK = 1,
+    G100D_BOOT_ACTION_FALLBACK_BAK = 2,
+    G100D_BOOT_ACTION_SAFE_BYPASS = 3,
+    G100D_BOOT_ACTION_DISABLED = 4,
+    G100D_BOOT_ACTION_HALT_FAILED = 5
+} g100d_boot_action_t;
+
+/* Decide startup action from BOOT.RUN contents, BOOT.CFG enabled flag,
+ * hardware safe-start key state, and whether this entry is a hot reload.
+ * Pure, zero-heap, prevents crash-loop oscillation across reboots. */
+g100d_boot_action_t g100d_boot_decide(
+    const char *boot_run,
+    size_t boot_run_len,
+    bool cfg_enabled,
+    bool safe_key,
+    bool is_hot_reload
+);
 
 typedef struct {
     bool present;

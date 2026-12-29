@@ -192,6 +192,7 @@ void g100d_boot_cfg_defaults(g100d_boot_cfg_t *out) {
     if (out == NULL) {
         return;
     }
+    out->enabled = 1u;           /* ON by default */
     out->lang_id = 0u;           /* ZH default */
     out->trigger_mode = PRISMANTA_TRIGGER_FN4_CLICK;
     out->auto_apply = 1u;        /* ON */
@@ -244,7 +245,9 @@ int g100d_parse_cfg(const char *buf, size_t len, g100d_boot_cfg_t *out) {
             continue;
         }
 
-        if (g100d_ieq(key, key_len, "lang")) {
+        if (g100d_ieq(key, key_len, "enabled")) {
+            applied += g100d_parse_bool(val, val_len, &out->enabled);
+        } else if (g100d_ieq(key, key_len, "lang")) {
             applied += g100d_parse_lang(val, val_len, &out->lang_id);
         } else if (g100d_ieq(key, key_len, "trigger")) {
             applied += g100d_parse_trigger(val, val_len, &out->trigger_mode);
@@ -256,6 +259,48 @@ int g100d_parse_cfg(const char *buf, size_t len, g100d_boot_cfg_t *out) {
     }
 
     return applied;
+}
+
+static bool g100d_prefix_eq(const char *buf, size_t len, const char *lit) {
+    size_t i = 0u;
+    while (lit[i] != '\0') {
+        if (i >= len || buf[i] != lit[i]) {
+            return false;
+        }
+        ++i;
+    }
+    return true;
+}
+
+g100d_boot_action_t g100d_boot_decide(
+    const char *boot_run,
+    size_t boot_run_len,
+    bool cfg_enabled,
+    bool safe_key,
+    bool is_hot_reload
+) {
+    if (safe_key) {
+        return G100D_BOOT_ACTION_SAFE_BYPASS;
+    }
+    if (!cfg_enabled) {
+        return G100D_BOOT_ACTION_DISABLED;
+    }
+    if (boot_run != NULL && boot_run_len > 0u) {
+        if (g100d_prefix_eq(boot_run, boot_run_len, "starting_bak")) {
+            return is_hot_reload ? G100D_BOOT_ACTION_RUN_FALLBACK
+                                 : G100D_BOOT_ACTION_HALT_FAILED;
+        }
+        if (g100d_prefix_eq(boot_run, boot_run_len, "starting")) {
+            return is_hot_reload ? G100D_BOOT_ACTION_RUN_PRIMARY
+                                 : G100D_BOOT_ACTION_FALLBACK_BAK;
+        }
+        if (g100d_prefix_eq(boot_run, boot_run_len, "failed") ||
+            g100d_prefix_eq(boot_run, boot_run_len, "verify_fail")) {
+            return is_hot_reload ? G100D_BOOT_ACTION_RUN_PRIMARY
+                                 : G100D_BOOT_ACTION_HALT_FAILED;
+        }
+    }
+    return G100D_BOOT_ACTION_RUN_PRIMARY;
 }
 
 /* =========================================================================

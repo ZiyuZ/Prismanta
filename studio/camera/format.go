@@ -18,7 +18,9 @@ const (
 	layoutRowSize = 12
 	indexHeader   = 12
 	indexRowSize  = 28
-	maxLayoutSize = layoutHeader + layoutRowSize*limit
+	videoHeader   = 32
+	videoRowSize  = 18
+	maxLayoutSize = videoHeader + videoRowSize*limit
 	maxIndexSize  = indexHeader + indexRowSize*limit
 )
 
@@ -51,7 +53,13 @@ func lutName(id uint32) string { return fmt.Sprintf("%08X.LUT", id) }
 
 var triggers = [...][2]byte{{4, 1}, {5, 9}, {6, 10}, {0, 11}, {7, 2}, {8, 3}}
 
-type row [layoutRowSize]byte
+type row [videoRowSize]byte
+
+// Independent grades share the photo row's ID, Quick flag and JPEG effects.
+func (r *row) copyGrade() {
+	copy(r[12:16], r[4:8])
+	r[16], r[17] = r[9]&0xfa, r[10]&63
+}
 
 func (r row) id() uint32 { return le.Uint32(r[:]) }
 
@@ -64,25 +72,35 @@ func (r row) tune() film.Tune {
 }
 
 type layout struct {
-	revision     uint32
-	active, last uint32 // Stable resource IDs, never positions after reordering.
-	prefs        film.Preferences
-	accent       byte
-	films        int
-	rows         []row
+	revision               uint32
+	active, last           uint32 // Stable resource IDs, never positions after reordering.
+	videoActive, videoLast uint32
+	prefs                  film.Preferences
+	accent                 byte
+	films                  int
+	rows                   []row
 }
 
 func (l layout) encode() []byte {
-	b := make([]byte, layoutHeader, layoutHeader+layoutRowSize*len(l.rows))
+	p := l.prefs
+	header, stride := layoutHeader, layoutRowSize
+	if p.VideoSettings() {
+		header, stride = videoHeader, videoRowSize
+	}
+	b := make([]byte, header, header+stride*len(l.rows))
 	copy(b, "PMS2")
 	le.PutUint32(b[4:], l.revision)
 	le.PutUint16(b[12:], uint16(len(l.rows)-l.films))
-	p := l.prefs
 	b[18] = triggers[slices.Index(film.Keys, p.Key)][flag(p.Hold)]
 	b[19] = flag(p.RestoreLast) | flag(p.HalfExit)<<1 | byte(p.Transparency)<<2 |
 		flag(p.SwapDials)<<4 | flag(p.LargeText)<<5 | flag(p.TemporaryTune)<<6
 	b[20], b[21], b[22] = l.accent, flag(p.English), byte(p.UpdateMode)
 	b[23] = byte(p.HideAfter | p.EffectInfo<<2 | p.OpenPage<<4 | p.BootNotice<<6)
+	if header == videoHeader {
+		b[19] |= 128
+		b[24] = flag(p.SeparateVideo) | flag(p.ExtendedRecording)<<1 | flag(p.OpenGate)<<2 | flag(p.SynchroScan)<<3
+		le.PutUint16(b[26:], uint16(p.ShutterHz10))
+	}
 	for i, r := range l.rows {
 		if r.id() == l.active {
 			le.PutUint16(b[14:], uint16(i+1))
@@ -90,7 +108,17 @@ func (l layout) encode() []byte {
 		if r.id() == l.last {
 			le.PutUint16(b[16:], uint16(i+1))
 		}
-		b = append(b, r[:]...)
+		if p.SeparateVideo {
+			if r.id() == l.videoActive {
+				le.PutUint16(b[28:], uint16(i+1))
+			}
+			if r.id() == l.videoLast {
+				le.PutUint16(b[30:], uint16(i+1))
+			}
+		} else if header == videoHeader {
+			r.copyGrade()
+		}
+		b = append(b, r[:stride]...)
 	}
 	le.PutUint32(b[8:], checksum(b[12:])^l.revision)
 	return b
@@ -98,11 +126,15 @@ func (l layout) encode() []byte {
 
 func decodeLayout(b []byte, file int) (layout, error) {
 	var l layout
-	n := len(b) - layoutHeader
-	if n < layoutRowSize || len(b) > maxLayoutSize || n%layoutRowSize != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > film.Auto || b[23]>>2&3 == 3 || b[23]>>6 == 3 {
+	header, stride := layoutHeader, layoutRowSize
+	if len(b) >= layoutHeader && b[19]&128 != 0 {
+		header, stride = videoHeader, videoRowSize
+	}
+	n := len(b) - header
+	if n < stride || n > stride*limit || n%stride != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > film.Auto || b[23]>>2&3 == 3 || b[23]>>6 == 3 {
 		return l, ErrInvalid
 	}
-	count := n / layoutRowSize
+	count := n / stride
 	l.revision = le.Uint32(b[4:])
 	l.films = count - int(le.Uint16(b[12:]))
 	if l.revision == 0 || int(l.revision%2) != file || l.films < 1 || le.Uint32(b[8:]) != checksum(b[12:])^l.revision {
@@ -114,6 +146,15 @@ func decodeLayout(b []byte, file int) (layout, error) {
 		SwapDials: b[19]&16 != 0, LargeText: b[19]&32 != 0, TemporaryTune: b[19]&64 != 0,
 		HideAfter: int(b[23] & 3), EffectInfo: int(b[23] >> 2 & 3), OpenPage: int(b[23] >> 4 & 3), BootNotice: int(b[23] >> 6),
 		English: b[21] != 0, UpdateMode: int(b[22]),
+		ShutterHz10: film.DefaultHz10,
+	}
+	if header == videoHeader {
+		if b[24] > 15 || int(le.Uint16(b[28:])) > count || int(le.Uint16(b[30:])) > count {
+			return layout{}, ErrInvalid
+		}
+		l.prefs.SeparateVideo, l.prefs.ExtendedRecording = b[24]&1 != 0, b[24]&2 != 0
+		l.prefs.OpenGate, l.prefs.SynchroScan = b[24]&4 != 0, b[24]&8 != 0
+		l.prefs.ShutterHz10 = int(le.Uint16(b[26:]))
 	}
 	if l.prefs.Transparency > film.TransparencyHigh {
 		l.prefs.Transparency = film.TransparencyMedium
@@ -132,7 +173,8 @@ func decodeLayout(b []byte, file int) (layout, error) {
 	l.rows = make([]row, count)
 	seen := make(map[uint32]bool, count)
 	for i := range l.rows {
-		r := row(b[layoutHeader+i*layoutRowSize:])
+		var r row
+		copy(r[:], b[header+i*stride:header+(i+1)*stride])
 		if r.id() == 0 || seen[r.id()] || !r.tune().Valid(int(r[8])+1) {
 			return layout{}, ErrInvalid
 		}
@@ -142,6 +184,18 @@ func decodeLayout(b []byte, file int) (layout, error) {
 		seen[r.id()] = true
 		l.rows[i] = r
 		pos := uint16(i + 1)
+		if l.prefs.SeparateVideo {
+			grade := film.Tune{Strength: int(r[12]), Warm: int(int8(r[13])), Tint: int(int8(r[14])), Contrast: int(int8(r[15])), Shadows: signed3(r[17]), Highlights: signed3(r[17] >> 3)}
+			if !grade.Valid(0) || r[16]&5 != 0 || r[17] > 63 || i >= l.films && !film.BodyStyle(r[16]>>3).Valid() {
+				return layout{}, ErrInvalid
+			}
+			if pos == le.Uint16(b[28:]) {
+				l.videoActive = r.id()
+			}
+			if pos == le.Uint16(b[30:]) {
+				l.videoLast = r.id()
+			}
+		}
 		if pos == le.Uint16(b[14:]) {
 			l.active = r.id()
 		}

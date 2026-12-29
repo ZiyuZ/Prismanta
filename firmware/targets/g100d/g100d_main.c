@@ -84,6 +84,12 @@ FW_THUMB_FN(void,     fw_irq_restore, 0x2FA68Cu, uint32_t state);
 #define PRISM_BOOT_CRASH_SKIPPED 3u
 #define PRISM_BOOT_VERIFY_FAILED 4u
 #define PRISM_BOOT_UI_FAILED     5u
+#define PRISM_BOOT_DISABLED      6u
+#define PRISM_BOOT_FAILED_HALT   7u
+
+#define PRISM_FLAG_HOT_RELOAD    0x01u
+#define PRISM_FLAG_FALLBACK_BAK  0x02u
+#define PRISM_FLAG_LOADER_ARMED  0x04u
 
 #define PRISM_HOOK_LUT           0x01u
 #define PRISM_HOOK_KEY           0x02u
@@ -141,6 +147,7 @@ typedef struct {
     int32_t  cfg_applied;
     int32_t  last_file_rc;
     uint32_t task_id;
+    uint32_t boot_flags;
 } prismanta_g100d_state_t;
 
 static prismanta_g100d_state_t g_state;
@@ -175,6 +182,7 @@ static uint8_t g_cfg_buf[512]
 static prismanta_library_t g_library
     __attribute__((section(".far"), aligned(64)));
 static pm_swatch_table_t g_swatches __attribute__((section(".osd"), aligned(64)));
+static pm_workspace_t workspace __attribute__((section(".osd"), aligned(64)));
 
 /* =========================================================================
  * Minimal freestanding memory & SD helpers
@@ -236,8 +244,15 @@ static int sd_write_bytes(const char *path, const void *text, uint32_t len) {
     }
     fw_dcache_clean((void *)(uintptr_t)text, len);
     int n = fw_fs_write(&f, text, len);
-    (void)fw_fs_close(&f);
+    if (fw_fs_close(&f) < 0) return -1;
     return n;
+}
+
+static bool record_boot(const char *text) {
+    const uint32_t size = (uint32_t)ascii_len(text);
+    if (sd_write_bytes(PRISM_RUN_PATH, text, size) == (int)size) return true;
+    g_state.last_file_rc = -1;
+    return false;
 }
 
 static int sd_write_file(const char *path, const char *text) {
@@ -260,16 +275,8 @@ static int layout_write(const char *leaf, const void *src, size_t len) {
 }
 
 /* =========================================================================
- * Crash-Loop Breaker (a:\PRISM\BOOT.RUN) & Safe-Start Key Bypass
+ * Safe-Start Key Bypass (BOOT.RUN state machine lives in g100d_hal.c)
  * ========================================================================= */
-static bool crash_guard_prev_failed(void) {
-    int n = sd_read_file(PRISM_RUN_PATH, g_cfg_buf, 32u);
-    if (n <= 0) {
-        return false;
-    }
-    return ascii_starts_with((const char *)g_cfg_buf, (size_t)n, "starting");
-}
-
 static bool safe_start_requested(void) {
     const volatile uint32_t live = *(const volatile uint32_t *)G100D_KEY_LIVE_STATE;
     return (live & (G100D_KEY_DISP | G100D_KEY_DEL)) != 0u;
@@ -466,6 +473,7 @@ FW_THUMB_FN(void, fw_still_flush, 0x3C78EAu, void *, uint32_t);
 static pm_photo_work_t photo_work;
 static atomic_uint photo_pending;
 static atomic_bool photo_busy;
+#include "g100d_video.inc"
 
 int prismanta_jpeg_select(uint32_t *effects, uint32_t *out) {
     const unsigned level = atomic_load(&g_jpeg_level);
@@ -554,6 +562,7 @@ static void restore_hook_if_ours(const g100d_hook_desc_t *h) {
 /* Warm restarts keep the patched hook sites in RAM; restore them to stock
  * when the app deliberately falls back (safe-start key bypass or failure). */
 static void restore_runtime_hooks(void) {
+    if (g_state.magic == PRISM_STATE_MAGIC) (void)video_change(0u,true);
     restore_jpeg_hooks();
     restore_hook_if_ours(&g_still_hook);
     for (size_t i = 0u; i < 4u; ++i) {
@@ -622,7 +631,7 @@ static void stage_active_lut_if_changed(void) {
     if (resource == g_state.staged_lut_index && tuning == g_state.staged_tuning &&
         tone == g_state.staged_tone &&
         g_state.lut_enabled && g_state.lut_ready) return;
-    const uint8_t *table = prismanta_output_table(&g_app, g_library.scratch, sizeof(g_library.scratch));
+    const uint8_t *table = prismanta_output_table(&g_app, workspace.scratch, sizeof(workspace.scratch));
     if (!table) {
         g_state.lut_enabled = 0u;
         return;
@@ -895,6 +904,27 @@ static bool stage_update_image(uint32_t *out_len) {
     return true;
 }
 
+static bool stage_backup_image(uint32_t *out_len) {
+    if (!out_len) return false;
+    const uintptr_t start = (uintptr_t)__osd_start;
+    const uintptr_t end = (uintptr_t)__osd_end;
+    if (end <= start) return false;
+    uint32_t cap = (uint32_t)(end - start);
+    if (cap > G100D_LDR_SIZE) cap = G100D_LDR_SIZE;
+    if (cap < 16u) return false;
+
+    g_library.swatches = NULL;
+    const int n = sd_read_file(G100D_BACKUP_STAGE_PATH, __osd_start, cap);
+    if (n < 8 || (uint32_t)n >= cap) return false;
+    const uint32_t magic = (uint32_t)__osd_start[0] |
+        ((uint32_t)__osd_start[1] << 8u) |
+        ((uint32_t)__osd_start[2] << 16u) |
+        ((uint32_t)__osd_start[3] << 24u);
+    if (magic != 0x30303147u) return false;
+    *out_len = (uint32_t)n;
+    return true;
+}
+
 static bool install_reload_stub(uint32_t src, uint32_t len, uint32_t task_id) {
     const uintptr_t s = (uintptr_t)g100d_reload_stub_start;
     const uintptr_t e = (uintptr_t)g100d_reload_stub_end;
@@ -925,6 +955,7 @@ static bool start_reload(g100d_lcd_t *lcd) {
     if (g_state.task_id < 1u || g_state.task_id > 511u) return false;
 
     if (g_app.menu_open) prismanta_app_close_menu(&g_app);
+    if (g_app.menu_open) return false;
     g100d_events_enable(&g_events, false);
     g100d_hold_display(&g_events, true);
     (void)lcd_pair(&lcd->front, &lcd->back, NULL);
@@ -939,14 +970,25 @@ static bool start_reload(g100d_lcd_t *lcd) {
         return false;
     }
 
+    if (video_live && !video_change(0u,false)) {
+        g100d_events_enable(&g_events,true);
+        return false;
+    }
     restore_runtime_hooks();
     /* Let any stock-thread callback that already entered a trampoline leave
      * the old image before the reloader starts overwriting it. */
     (void)ui_delay(150u);
 
-    if (atomic_load(&photo_busy) || !install_reload_stub((uint32_t)(uintptr_t)__osd_start, len,
-                             g_state.task_id)) {
+    const bool armed_boot = !atomic_load(&photo_busy) && record_boot("starting\n");
+    if (!armed_boot ||
+        !install_reload_stub((uint32_t)(uintptr_t)__osd_start, len, g_state.task_id)) {
+        if (armed_boot) {
+            (void)record_boot((g_state.boot_flags & PRISM_FLAG_FALLBACK_BAK) != 0u
+                                  ? "ok_bak " PRISMANTA_FIRMWARE_VERSION "\n"
+                                  : "ok " PRISMANTA_FIRMWARE_VERSION "\n");
+        }
         (void)install_verified_hooks();
+        if (g_app.library) prismanta_video_notice(&g_app,video_apply(g_library.video));
         if (!install_jpeg_hooks()) {
             restore_jpeg_hooks();
             g_app.grain_unavailable = 1u;
@@ -959,29 +1001,91 @@ static bool start_reload(g100d_lcd_t *lcd) {
     g100d_reload_switch(G100D_RELOAD_STACK_TOP, G100D_RELOAD_STUB_ADDR | 1u);
 }
 
+/* Switch to the previous known-good firmware (PRISM/FW.BAK) on boot failure.
+ * Returns false only if FW.BAK is missing/invalid or reload setup fails. */
+static bool start_fallback_reload(void) {
+    if (g_state.task_id < 1u || g_state.task_id > 511u) return false;
+    uint32_t len = 0u;
+    if (!stage_backup_image(&len)) return false;
+    restore_runtime_hooks();
+    if (!record_boot("starting_bak\n")) return false;
+    if (!install_reload_stub((uint32_t)(uintptr_t)__osd_start, len, g_state.task_id)) {
+        return false;
+    }
+    g100d_reload_switch(G100D_RELOAD_STACK_TOP, G100D_RELOAD_STUB_ADDR | 1u);
+}
+
 /* All SD I/O and hook installation happen here, on our task stack, after
  * the stock LCD surfaces are available. The mount-hook entry stays RAM-only. */
 static bool boot_initialize(void) {
-    if (crash_guard_prev_failed()) {
-        restore_runtime_hooks();
-        g_state.boot_status = PRISM_BOOT_CRASH_SKIPPED;
-        (void)sd_write_file(PRISM_RUN_PATH, "skipped\n");
-        return false;
-    }
-    (void)sd_write_file(PRISM_RUN_PATH, "starting\n");
-
     const int cfg_bytes = sd_read_file(G100D_CFG_PATH, g_cfg_buf, (uint32_t)sizeof(g_cfg_buf));
     const size_t cfg_len = (cfg_bytes > 0) ? (size_t)cfg_bytes : 0u;
     g_state.cfg_applied = g100d_parse_cfg((const char *)g_cfg_buf, cfg_len, &g_boot_cfg);
 
-    prismanta_app_init(&g_app, g100d_target_hal());
+    const int run_bytes = sd_read_file(PRISM_RUN_PATH, g_cfg_buf, 32u);
+    const size_t run_len = (run_bytes > 0) ? (size_t)run_bytes : 0u;
+    const bool boot_armed =
+        (g_state.boot_flags & (PRISM_FLAG_HOT_RELOAD | PRISM_FLAG_LOADER_ARMED)) != 0u;
+    const g100d_boot_action_t action = g100d_boot_decide(
+        (const char *)g_cfg_buf,
+        run_len,
+        g_boot_cfg.enabled != 0u,
+        g_state.boot_status == PRISM_BOOT_SAFE_BYPASS || safe_start_requested(),
+        boot_armed
+    );
+
+    if (action == G100D_BOOT_ACTION_SAFE_BYPASS) {
+        restore_runtime_hooks();
+        g_state.boot_status = PRISM_BOOT_SAFE_BYPASS;
+        /* Preserve sticky failure/disabled/starting markers so a one-shot
+         * safe-start never silently clears a crash guard or disable flag. */
+        if (!ascii_starts_with((const char *)g_cfg_buf, run_len, "failed") &&
+            !ascii_starts_with((const char *)g_cfg_buf, run_len, "verify_fail") &&
+            !ascii_starts_with((const char *)g_cfg_buf, run_len, "disabled") &&
+            !ascii_starts_with((const char *)g_cfg_buf, run_len, "starting")) {
+            (void)sd_write_file(PRISM_RUN_PATH, "safe\n");
+        }
+        return false;
+    }
+    if (action == G100D_BOOT_ACTION_DISABLED) {
+        restore_runtime_hooks();
+        g_state.boot_status = PRISM_BOOT_DISABLED;
+        (void)sd_write_file(PRISM_RUN_PATH, "disabled\n");
+        return false;
+    }
+    if (action == G100D_BOOT_ACTION_HALT_FAILED) {
+        restore_runtime_hooks();
+        g_state.boot_status = PRISM_BOOT_FAILED_HALT;
+        if (!ascii_starts_with((const char *)g_cfg_buf, run_len, "verify_fail")) {
+            (void)sd_write_file(PRISM_RUN_PATH, "failed\n");
+        }
+        return false;
+    }
+    if (action == G100D_BOOT_ACTION_FALLBACK_BAK) {
+        restore_runtime_hooks();
+        (void)start_fallback_reload();
+        g_state.boot_status = PRISM_BOOT_FAILED_HALT;
+        (void)sd_write_file(PRISM_RUN_PATH, "failed\n");
+        return false;
+    }
+    if (action == G100D_BOOT_ACTION_RUN_FALLBACK) {
+        g_state.boot_flags |= PRISM_FLAG_FALLBACK_BAK;
+    } else if (!record_boot("starting\n")) {
+        g_state.boot_status = PRISM_BOOT_FAILED_HALT;
+        return false;
+    }
+
+    static prismanta_hal_t camera;
+    camera = *g100d_target_hal();
+    camera.video_apply = video_apply;
+    prismanta_app_init(&g_app, &camera);
     /* The desktop simulator starts open. On camera the stock view owns input until triggered. */
     g_app.menu_open = 0u;
     g_app.lang_id = g_boot_cfg.lang_id;
     g_app.trigger_mode = g_boot_cfg.trigger_mode;
     g_app.auto_apply = g_boot_cfg.auto_apply;
     g_app.half_shutter_exit = g_boot_cfg.half_shutter_exit;
-    (void)prismanta_library_mount(&g_app, &g_library, profile_read, layout_write, &g_swatches);
+    (void)prismanta_library_mount(&g_app, &g_library, &workspace, profile_read, layout_write, &g_swatches);
     atomic_store(&g_events.mode, g_app.trigger_mode);
 
     if (!install_verified_hooks()) {
@@ -1008,10 +1112,6 @@ static void ui_task(uint32_t argument) {
         const uint32_t *back;
         if (lcd_pair(&front, &back, NULL)) break;
         (void)ui_delay(25u);
-    }
-    if (g_state.boot_status == PRISM_BOOT_SAFE_BYPASS) {
-        (void)sd_write_file(PRISM_RUN_PATH, "safe\n");
-        for (;;) (void)ui_delay(500u);
     }
     if (!boot_initialize()) {
         for (;;) (void)ui_delay(500u);
@@ -1057,11 +1157,18 @@ static void ui_task(uint32_t argument) {
             ready = true;
             if (!boot_ok) {
                 boot_ok = true;
+                video_start();
                 g_state.boot_status = PRISM_BOOT_ACTIVE;
-                (void)sd_write_file(PRISM_RUN_PATH, "ok " PRISMANTA_FIRMWARE_VERSION "\n");
-                acknowledge_update_marker();
+                if ((g_state.boot_flags & PRISM_FLAG_FALLBACK_BAK) != 0u) {
+                    (void)record_boot("ok_bak " PRISMANTA_FIRMWARE_VERSION "\n");
+                } else if (record_boot("ok " PRISMANTA_FIRMWARE_VERSION "\n")) {
+                    acknowledge_update_marker();
+                }
             }
         }
+        const bool before_movie = g_library.movie;
+        video_poll();
+        if (before_movie != g_library.movie) zero_bytes(&info,sizeof(info));
         const bool shooting = live_view();
         bool changed = g100d_dispatch(&g_events, &g_app, now, shooting);
         if (g_app.menu_open && !was_menu_open) {
@@ -1136,7 +1243,7 @@ static void ui_task(uint32_t argument) {
                 continue;
             }
             if (announce) {
-                showing = g100d_lcd_ready(&lcd, g_library.scratch, sizeof(g_library.scratch), g_app.lang_id);
+                showing = g100d_lcd_ready(&lcd, workspace.scratch, sizeof(workspace.scratch), g_app.lang_id);
                 pending = !showing && now - ready_since < 600u;
                 if (showing) {
                     painted = lcd.front;
@@ -1146,7 +1253,7 @@ static void ui_task(uint32_t argument) {
             } else if (g_app.menu_open && (changed || painted != lcd.front || stock != lcd.back)) {
                 /* No library calls during rendering. The SD transfer buffer is idle. */
                 if (painted != lcd.front || stock != lcd.back) previous.count = 0;
-                if (g100d_lcd_menu(&lcd, &g_app, g_library.scratch, sizeof(g_library.scratch), &previous)) {
+                if (g100d_lcd_menu(&lcd, &g_app, workspace.scratch, sizeof(workspace.scratch), &previous)) {
                     painted = lcd.front;
                     stock = lcd.back;
                     interrupted = 0u;
@@ -1174,7 +1281,7 @@ static void ui_task(uint32_t argument) {
                 g100d_lcd_t view = lcd;
                 view.current = lcd_same_pair;
                 g100d_lcd_info(&view, &info, shooting ? &g_app : NULL,
-                               g_library.scratch, sizeof(g_library.scratch));
+                               workspace.scratch, sizeof(workspace.scratch));
             }
         }
         const uint32_t delay = g_app.menu_open ? 16u : 25u;
@@ -1236,7 +1343,14 @@ int prismanta_g100d_entry(uint32_t stage1_calls) {
     g_state.magic = PRISM_STATE_MAGIC;
     g_state.boot_calls = stage1_calls;
     g_state.serial = 1u;
-    if (hot_reload) g_state.task_id = hot_task_id;
+    if (hot_reload) {
+        g_state.task_id = hot_task_id;
+        g_state.boot_flags |= PRISM_FLAG_HOT_RELOAD;
+    } else if (stage1_calls == G100D_LOADER_CALLS_PRIMARY) {
+        g_state.boot_flags |= PRISM_FLAG_LOADER_ARMED;
+    } else if (stage1_calls == G100D_LOADER_CALLS_BACKUP) {
+        g_state.boot_flags |= PRISM_FLAG_LOADER_ARMED | PRISM_FLAG_FALLBACK_BAK;
+    }
 
     if (hot_reload) {
         /* Reuse the same TCB/priority/stack: update its recorded entry point

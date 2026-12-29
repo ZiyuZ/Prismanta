@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/ZiyuZ/Prismanta/studio/camera"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -47,13 +48,17 @@ func (a *studio) devicePane(l lang) {
 		info := func(name, value string) {
 			ui.Row().Style(row).Children(func() { ui.Text(name).Style(muted, grow); ui.Text(value) })
 		}
-		info(t("原厂固件", "Stock firmware"), "V1.5")
+		info(t("适用原厂版本", "Supported firmware"), "V1.5")
 		ui.DynamicOn(a.firmware.Get, func(fw string) {
 			if fw != "" {
 				info(t("本机固件", "Local firmware"), "Prismanta "+fw)
 			}
 		})
-		info(t("启动模式", "Boot mode"), t("RAM 临时模式", "RAM mode"))
+		ui.DynamicOn(a.connection.Get, func(c camera.Connection) {
+			if c.Drive != "" {
+				info(t("存储卡", "SD card"), c.Drive)
+			}
+		})
 		rule()
 		ui.Dynamic(func() {
 			p := a.prefs.value()

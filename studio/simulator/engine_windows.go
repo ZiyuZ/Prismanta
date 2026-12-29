@@ -39,7 +39,7 @@ var read = windows.NewCallback(func(name *byte, ptr *byte, n uintptr) uintptr {
 	return uintptr(copy(unsafe.Slice(ptr, len(b)), b))
 })
 var write = windows.NewCallback(func(name *byte, ptr *byte, n uintptr) uintptr {
-	if name == nil || ptr == nil || n < 24 || n > 65536 {
+	if name == nil || ptr == nil || n < 24 || n > 32+18*4096 {
 		return ^uintptr(0)
 	}
 	key := windows.BytePtrToString(name)
@@ -59,7 +59,7 @@ func LoadDLL(path string) (*Engine, error) {
 		return nil, err
 	}
 	e := &Engine{dll: dll, proc: map[string]*windows.Proc{}, lastFrame: time.Now()}
-	for _, key := range []string{"init_pack", "lut_active", "card", "open", "key", "is_open", "touch", "idle", "set_bg_rgb", "set_lang", "lcd", "ready", "render", "notice_ms"} {
+	for _, key := range []string{"init_pack", "lut_active", "card", "open", "key", "movie", "is_open", "touch", "idle", "set_bg_rgb", "set_lang", "lcd", "ready", "render", "notice_ms"} {
 		p, err := dll.FindProc("prismanta_sim_" + key)
 		if err != nil {
 			dll.Release()
@@ -128,6 +128,7 @@ func (e *Engine) Touch(x, y, phase int) {
 	}
 }
 func (e *Engine) Language(lang int) { e.call("set_lang", uintptr(lang)) }
+func (e *Engine) Movie(mode int)    { e.call("movie", uintptr(mode)) }
 func (e *Engine) NoticeDuration() time.Duration {
 	return time.Duration(e.call("notice_ms", 0)) * time.Millisecond
 }

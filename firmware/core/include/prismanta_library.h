@@ -8,7 +8,8 @@
 #define PM_MENU_GROUPS 10u
 
 #define PM_INDEX_BYTES (12u + 28u * PM_LIB_ITEMS)
-#define PM_LAYOUT_BYTES (24u + 12u * PM_LIB_ITEMS)
+/* Extended layouts add an 8-byte video header and six bytes of per-look tuning. */
+#define PM_LAYOUT_BYTES (32u + 18u * PM_LIB_ITEMS)
 #define PM_RESOURCE_BYTES (PRISMANTA_NLUT_HEADER_LEN + PRISMANTA_NLUT_REC_SIZE)
 /* Current table and four neighbors. This is not the Quick list capacity. */
 #define PM_CACHE_SIZE 5u
@@ -19,16 +20,23 @@ typedef struct {
 typedef int (*pm_library_read_t)(const char *leaf, void *dst, size_t cap);
 typedef int (*pm_library_write_t)(const char *leaf, const void *src, size_t len);
 
+typedef union {
+    _Alignas(64) uint8_t scratch[PM_LAYOUT_BYTES];
+    struct {
+        uint16_t head[PM_LIB_ITEMS], next[PM_LIB_ITEMS];
+        uint8_t seen[PM_LIB_ITEMS];
+    } lookup;
+} pm_workspace_t;
+
 typedef struct prismanta_library {
     _Alignas(64) uint8_t index[PM_INDEX_BYTES];
     _Alignas(64) uint8_t layout[PM_LAYOUT_BYTES];
-    union {
-        _Alignas(64) uint8_t scratch[PM_LAYOUT_BYTES];
-        struct {
-            uint16_t head[PM_LIB_ITEMS], next[PM_LIB_ITEMS];
-            uint8_t seen[PM_LIB_ITEMS];
-        } lookup;
-    };
+    pm_workspace_t *work;
+    pm_video_t video, editing;
+    uint16_t other_active, other_last;
+    bool movie;
+    uint8_t video_notice;
+    uint16_t notice_ms;
     _Alignas(64) uint8_t cache[PM_CACHE_SIZE][PM_RESOURCE_BYTES];
     uint32_t cached[PM_CACHE_SIZE];
     uint16_t view[PM_LIB_ITEMS];
@@ -46,8 +54,10 @@ typedef struct prismanta_library {
     pm_library_write_t write;
 } prismanta_library_t;
 
-int prismanta_library_mount(prismanta_app_t *app, prismanta_library_t *lib, pm_library_read_t read,
+int prismanta_library_mount(prismanta_app_t *app, prismanta_library_t *lib, pm_workspace_t *work, pm_library_read_t read,
                             pm_library_write_t write, pm_swatch_table_t *swatches);
+void prismanta_video_mode(prismanta_app_t *app, bool movie);
+void prismanta_video_notice(prismanta_app_t *app, unsigned result);
 int prismanta_library_save(prismanta_app_t *app);
 /* Combine adjacent picker turns already queued for a single display frame. */
 void prismanta_library_input_batch(prismanta_app_t *app, bool begin);

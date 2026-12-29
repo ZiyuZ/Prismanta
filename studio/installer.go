@@ -19,6 +19,7 @@ const (
 	welcome
 	connect
 	review
+	manageCard
 	eject
 	shortcut
 	service
@@ -32,6 +33,8 @@ const (
 	idle installOperation = iota
 	deploying
 	removing
+	toggling
+	rollingBack
 	ejecting
 	binding
 	activating
@@ -48,6 +51,7 @@ type installation struct {
 	reader, waitRemoval, activated bool
 	reactivating                   bool
 	archive                        string
+	cardAction                     installOperation
 	initialPreset                  int
 	generation                     int
 }
@@ -68,6 +72,10 @@ func (w *installation) firstInstall() bool {
 func (w *installation) sameVersion() bool {
 	d := w.plan
 	return d != nil && d.Existing && d.Installed != "" && d.Installed == d.Version
+}
+
+func (w *installation) cardDisabled() bool {
+	return w.plan != nil && w.plan.Disabled != (w.cardAction == toggling)
 }
 
 func (a *studio) openInstaller() {
@@ -232,7 +240,7 @@ func (a *studio) chooseSource(opts mygo.OpenDialogOptions) {
 		if err == nil && len(paths) > 0 {
 			if opts.Directory {
 				plan, err = prepare(camera.Reader(paths[0]))
-				if err == nil && !plan.Update {
+				if err == nil && !plan.Update && !(plan.Existing && (plan.CanRollback || plan.Corrupted)) {
 					err = camera.ErrInstall
 				}
 			} else {
@@ -397,10 +405,14 @@ func (a *studio) deploy() {
 func (a *studio) confirmRemoval() {
 	w, t := a.setup, lang(a.english.Peek()).t
 	d := w.plan
+	target := d.Target.Drive
+	if d.Installed != "" {
+		target += "   Prismanta v" + d.Installed
+	}
 	a.confirmDestructive(t("从存储卡移除 Prismanta？", "Remove Prismanta from the card?"),
-		d.Target.Drive+"   Prismanta v"+d.Installed+"\n\n"+
-			t("删除当前固件，将 PRISM 文件夹中的其余内容备份到卡上。照片和 Studio 本机设置不变。下次安装时可重新选择资源。",
-				"The current firmware will be deleted. The rest of PRISM will be saved in a backup folder on the card. Photos and Studio settings are unchanged. You can choose a new library when reinstalling."),
+		target+"\n\n"+
+			t("删除卡上的主程序，备份其余资源和设置。照片不受影响。此操作不会移除机身中的加载程序，也不会恢复原厂固件。",
+				"Delete the main program on this card and archive its library and settings. Photos are unaffected. This does not remove a loader from the camera or restore stock firmware."),
 		action{t("确认移除", "Remove"), func() {
 			a.installTask(removing, func(_ func(camera.Progress)) func() {
 				archive, err := d.RemoveFirmware()
@@ -410,6 +422,37 @@ func (a *studio) confirmRemoval() {
 				}
 			})
 		}})
+}
+
+func (a *studio) confirmCardAction(op installOperation) {
+	w, t := a.setup, lang(a.english.Peek()).t
+	d := w.plan
+	label := t("暂时停用", "Disable")
+	detail := t("下次启动时不加载这张卡上的 Prismanta。保留固件、资源和设置。", "Skip Prismanta on this card at the next startup. Keep its firmware, library and settings.")
+	work := func() error { return d.SetEnabled(d.Disabled) }
+	switch {
+	case op == rollingBack:
+		label = t("回退至备份", "Restore backup")
+		transition := "v" + d.Backup
+		if d.Installed != "" {
+			transition = "v" + d.Installed + "  →  " + transition
+		}
+		detail = t("用备份替换卡上的主程序，保留当前资源和设置。", "Replace the main program on this card with its backup. Keep the current library and settings.") +
+			"\n\n" + transition
+		work = d.RollbackToBackup
+	case d.Disabled:
+		label = t("重新启用", "Enable")
+		detail = t("允许相机在下次启动时加载这张卡上的 Prismanta。", "Allow Prismanta to load from this card at the next startup.")
+	}
+	a.ask(label+" · "+d.Target.Drive, detail, a.cancel(), action{label, func() {
+		a.installTask(op, func(_ func(camera.Progress)) func() {
+			err := work()
+			return func() {
+				w.cardAction = op
+				a.finishCardTask(err)
+			}
+		})
+	}})
 }
 
 func (a *studio) finishCardTask(err error) {
@@ -441,7 +484,7 @@ func (a *studio) ejectCamera() {
 func (a *studio) afterEject() {
 	if a.setup.reactivating {
 		a.startService()
-	} else if a.setup.plan.Update || a.setup.archive != "" {
+	} else if a.setup.plan.Update || a.setup.archive != "" || a.setup.cardAction != idle || a.setup.plan.Disabled {
 		a.flow.Set(complete)
 	} else {
 		a.flow.Set(shortcut)

@@ -95,13 +95,13 @@ func openLibrary(v Volume) (*os.Root, error) {
 	return dir, err
 }
 
-func open(v Volume) (*os.Root, error) {
+func open(v Volume, video bool) (*os.Root, error) {
 	dir, err := openLibrary(v)
 	if err != nil {
 		return nil, err
 	}
 	fw, err := read(dir, "FW.BIN", release.MaxImageSize)
-	if err != nil || !bytes.HasPrefix(fw, []byte("G100")) || !bytes.Contains(fw, []byte("\x00PRISM:LIB3\x00")) {
+	if err != nil || !bytes.HasPrefix(fw, []byte("G100")) || !bytes.Contains(fw, []byte("\x00PRISM:LIB3\x00")) || video && !supportsVideo(fw) {
 		dir.Close()
 		return nil, ErrInstall
 	}
@@ -142,7 +142,7 @@ func Inspect(detect Detector, local film.Shelf) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := open(v)
+	dir, err := open(v, false)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +273,7 @@ func (p *Plan) Commit() (film.Shelf, error) {
 	if err = p.detect.check(p.Target); err != nil {
 		return empty, err
 	}
-	dir, err := open(p.Target)
+	dir, err := open(p.Target, l.prefs.VideoSettings())
 	if err != nil {
 		return empty, err
 	}

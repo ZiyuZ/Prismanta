@@ -193,3 +193,15 @@ g100d_reload_stub_start:
     .global g100d_reload_stub_end
 g100d_reload_stub_end:
     .size g100d_reload_stub_start, . - g100d_reload_stub_start
+
+    /* Stock shutter conversion. Replay the two displaced instructions and
+     * resume just after the optional Synchro Scan branch. */
+    .section .text.stock_lines, "ax", %progbits
+    .align 2
+    .thumb_func
+    .global g100d_stock_lines
+g100d_stock_lines:
+    push {r4, r5, r6, lr}
+    mov r4, r1
+    ldr.w pc, =0x04c63b07
+    .pool

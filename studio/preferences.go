@@ -14,6 +14,8 @@ type preferences struct {
 	language, key, press, transparency, update *ui.Signal[int]
 	restore, half, swap, temporary             *ui.Signal[bool]
 	hide, info, open, boot, large              *ui.Signal[int]
+	separate, extended, gate, scan             *ui.Signal[bool]
+	hz                                         *ui.Signal[int]
 }
 
 // Keep presentation order independent of PMS2's numeric values.
@@ -42,6 +44,8 @@ func makePrefs(p film.Preferences) preferences {
 		swap: ui.NewSignal(p.SwapDials), temporary: ui.NewSignal(p.TemporaryTune),
 		hide: ui.NewSignal(p.HideAfter), info: ui.NewSignal(p.EffectInfo), open: ui.NewSignal(p.OpenPage),
 		boot: ui.NewSignal(p.BootNotice), large: ui.NewSignal(option(p.LargeText)),
+		separate: ui.NewSignal(p.SeparateVideo), extended: ui.NewSignal(p.ExtendedRecording),
+		gate: ui.NewSignal(p.OpenGate), scan: ui.NewSignal(p.SynchroScan), hz: ui.NewSignal(p.ShutterHz10),
 	}
 }
 func (p preferences) value() film.Preferences {
@@ -50,6 +54,8 @@ func (p preferences) value() film.Preferences {
 		Transparency: transparencyValues[p.transparency.Get()], UpdateMode: modeValues[p.update.Get()],
 		RestoreLast: p.restore.Get(), HalfExit: p.half.Get(),
 		SwapDials: p.swap.Get(), TemporaryTune: p.temporary.Get(), LargeText: p.large.Get() == 1,
+		SeparateVideo: p.separate.Get(), ExtendedRecording: p.extended.Get(), OpenGate: p.gate.Get(),
+		SynchroScan: p.scan.Get(), ShutterHz10: p.hz.Get(),
 		HideAfter: p.hide.Get(), EffectInfo: p.info.Get(), OpenPage: p.open.Get(), BootNotice: p.boot.Get(),
 	}
 }
@@ -82,6 +88,38 @@ func (p preferences) reset(english bool) {
 	p.info.Set(defaults.EffectInfo)
 	p.open.Set(defaults.OpenPage)
 	p.boot.Set(defaults.BootNotice)
+	p.separate.Set(defaults.SeparateVideo)
+	p.extended.Set(defaults.ExtendedRecording)
+	p.gate.Set(defaults.OpenGate)
+	p.scan.Set(defaults.SynchroScan)
+	p.hz.Set(defaults.ShutterHz10)
+}
+
+func frequencyLabel(n int) string { return fmt.Sprintf("%d.%d Hz", n/10, n%10) }
+
+func (p preferences) video(l lang) {
+	t := l.t
+	ui.Switch(p.separate, t("照片和视频分别记忆色彩设置", "Remember separate photo and video looks"))
+	ui.Switch(p.extended, t("延长录像时长", "Extend recording time"))
+	ui.Switch(p.gate, t("Open Gate（4K 4:3）", "Open Gate (4K 4:3)"))
+	ui.Switch(p.scan, t("同步扫描（视频 M / S 模式）", "Synchro Scan (video M / S)"))
+	ui.DynamicOn(p.scan.Get, func(on bool) {
+		if !on {
+			return
+		}
+		ui.Row().Style(row, s.Gap(6)).Children(func() {
+			ui.Text(t("快门频率", "Shutter frequency")).Style(grow)
+			step := func(label string, delta int) {
+				ui.Button(label).OnClick(func() { p.hz.Set(max(240, min(10000, p.hz.Peek()+delta))) })
+			}
+			step("−10", -100)
+			step("−0.1", -1)
+			ui.Text(func() string { return frequencyLabel(p.hz.Get()) }).Style(s.Width(98), s.TextAlign(s.Center))
+			step("+0.1", 1)
+			step("+10", 100)
+			ui.Button(t("重置", "Reset")).OnClick(func() { p.hz.Set(film.DefaultHz10) })
+		})
+	})
 }
 
 func (a *studio) preferences(l lang, enter s.Attr) {
@@ -115,6 +153,7 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 					ui.SidebarItem("controls", settingsIcon, t("操作", "Controls"))
 					ui.SidebarItem("display", panelIcon, t("显示", "Display"))
 					ui.SidebarItem("startup", cameraIcon, t("启动", "Startup"))
+					ui.SidebarItem("video", glyph("M1 4H10V12H1Z M10 7L15 4V12L10 9"), t("视频", "Video"))
 					ui.SidebarItem("firmware", syncIcon, t("固件", "Firmware"))
 				}).Style(s.Width(156), s.Height(s.Fill))
 				ui.Column().Style(grow, s.Gap(8)).Children(func() {
@@ -136,6 +175,8 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 							choice(t("默认打开页面", "Open menu to"), p.open, l.openOptions()...)
 							choice(t("启动提示", "Startup notice"), p.boot, l.bootOptions()...)
 							ui.Switch(p.restore, t("开机时恢复上次使用的胶片或 LUT", "Restore the last film or LUT on startup"))
+						case "video":
+							p.video(l)
 						case "firmware":
 							choice(t("打开菜单时检查固件更新", "Check for firmware updates on menu open"), p.update, t("提示", "Prompt"), t("自动", "Auto"), t("关", "Off"))
 						}

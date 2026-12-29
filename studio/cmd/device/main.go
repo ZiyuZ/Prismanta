@@ -68,6 +68,28 @@ func run(args []string) error {
 			return err
 		}
 		fmt.Println(result.State)
+	case "body-status":
+		if len(args) != 1 {
+			os.Exit(2)
+		}
+		st, err := device.InspectBody()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("kind=%s stock=0x%04x key=%s hook=%s loader=v%d flags=0x%04x calls=%d status=%d\n",
+			st.Kind, st.StockVersion, st.KeyState, st.HookState,
+			st.LoaderVersion, st.LoaderFlags, st.LoaderCalls, st.LoaderStatus)
+	case "stage-key":
+		if len(args) != 1 {
+			os.Exit(2)
+		}
+		res, err := device.StagePublicKey(func(p camera.Progress) {
+			fmt.Printf("  staged %d/%d halfwords\n", p.Done, p.Total)
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: %d/%d verified\n", res.State, res.Progress.Done, res.Progress.Total)
 	case "usb-watch", "ram-watch":
 		if len(args) > 2 || len(args) == 2 && args[1] != "--once" {
 			os.Exit(2)

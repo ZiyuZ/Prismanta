@@ -33,7 +33,7 @@ static bool valid_display(const g100d_lcd_t *lcd) {
 __attribute__((section(".osd"), aligned(64)))
 #endif
 static union {
-    uint16_t encoded[172u * 1024u / sizeof(uint16_t)];
+    uint16_t encoded[136u * 1024u / sizeof(uint16_t)];
     uint32_t label[PRISMANTA_INFO_WIDTH * PRISMANTA_INFO_HEIGHT];
 } panel_storage;
 #define runs panel_storage.encoded

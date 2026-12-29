@@ -56,7 +56,7 @@ func (a *studio) installSteps(l lang, st step) {
 	if w.reader {
 		labels[0] = t("选择存储卡", "Select card")
 	}
-	index := map[step]int{review: 1, eject: 1, shortcut: 2, service: 3, driver: 3, complete: 4}[st]
+	index := map[step]int{review: 1, manageCard: 1, eject: 1, shortcut: 2, service: 3, driver: 3, complete: 4}[st]
 	heading := t("安装 Prismanta 固件", "Install Prismanta firmware")
 	if w.reactivating {
 		heading = t("重新激活 Prismanta", "Reactivate Prismanta")
@@ -70,7 +70,7 @@ func (a *studio) installSteps(l lang, st step) {
 		heading = t("移除 Prismanta 固件", "Remove Prismanta firmware")
 		labels = []string{labels[0], t("移除固件", "Remove"), t("移除完成", "Finish")}
 		index = min(index, 2)
-	} else if w.sameVersion() || st == review && release.Newer(w.plan.Installed, w.plan.Version) {
+	} else if st == manageCard || w.cardAction != idle || w.sameVersion() || st == review && release.Newer(w.plan.Installed, w.plan.Version) {
 		heading = t("管理 Prismanta 固件", "Manage Prismanta firmware")
 		labels = []string{labels[0], t("选择操作", "Choose action"), t("完成", "Finish")}
 		index = min(index, 2)
@@ -120,13 +120,17 @@ func (a *studio) firmwareFileButton(l lang) {
 func (a *studio) installFooter(l lang, st step) {
 	w, t := a.setup, l.t
 	ui.Row().Style(row, s.Height(40), reveal).Children(func() {
-		if st != complete {
+		if st == manageCard {
+			command(glyph("M10.5 3L5.5 8L10.5 13"), t("返回", "Back"), func() { a.flow.Set(review) })
+			divider()
+			command(trashIcon, t("移除固件…", "Remove firmware…"), a.confirmRemoval).Style(s.TextColor(dangerText))
+		} else if st != complete {
 			command(glyph("M10.5 3L5.5 8L10.5 13"), t("返回 Studio", "Back to Studio"), a.enterStudio)
 		}
-		if st == review && w.plan.Installed != "" {
+		if st == review && (w.plan.Installed != "" || w.plan.CanRollback || w.plan.Corrupted) {
 			ui.Show(func() bool { return w.configuration.Get() == 0 }, func() {
 				divider()
-				command(trashIcon, t("移除固件…", "Remove firmware…"), a.confirmRemoval).Style(s.TextColor(dangerText))
+				command(settingsIcon, t("存储卡管理", "Manage SD card"), func() { a.flow.Set(manageCard) })
 			})
 		}
 		ui.Box().Style(grow)
@@ -139,10 +143,21 @@ func (a *studio) installFooter(l lang, st step) {
 			a.firmwareFileButton(l)
 			command(nil, t("通过读卡器更新", "Use card reader"), a.chooseReader)
 			ui.Button(reactivate).OnClick(a.reactivate)
+		case manageCard:
+			if w.plan.CanRollback {
+				ui.Button(t("回退至备份…", "Restore backup…")).OnClick(func() { a.confirmCardAction(rollingBack) })
+			}
+			if w.plan.CanPause {
+				label := t("暂时停用…", "Disable…")
+				if w.plan.Disabled {
+					label = t("重新启用…", "Enable…")
+				}
+				primary(label, func() { a.confirmCardAction(toggling) })
+			}
 		case review:
 			d := w.plan
 			same, newerOnCard := w.sameVersion(), release.Newer(d.Installed, d.Version)
-			canReactivate := !w.reader && d.Installed != "" && d.Existing
+			canReactivate := !w.reader && d.Installed != "" && d.Existing && !d.Disabled && !d.NeedsRecovery()
 			ui.DynamicOn(w.configuration.Get, func(choice int) {
 				if choice == 1 {
 					primary(t("写入固件并恢复默认配置", "Write firmware and restore defaults"), a.deploy)
@@ -150,7 +165,7 @@ func (a *studio) installFooter(l lang, st step) {
 				}
 				if same {
 					rewrite := t("重新写入固件", "Rewrite firmware")
-					if w.reader {
+					if !canReactivate {
 						primary(rewrite, a.deploy)
 						return
 					}
@@ -187,7 +202,7 @@ func (a *studio) installFooter(l lang, st step) {
 			command(nil, t("重新检测", "Detect again"), a.startService)
 			primary(t("安装驱动", "Install driver"), a.bindDriver)
 		case complete:
-			if w.archive == "" {
+			if w.archive == "" && !w.cardDisabled() {
 				command(nil, t("重启后未加载？重新激活", "Reactivate after restart"), a.reactivate)
 			}
 			primary(t("完成", "Done"), a.enterStudio)

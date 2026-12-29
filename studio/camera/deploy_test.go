@@ -203,3 +203,195 @@ func TestNoRequestForDamagedImage(t *testing.T) {
 		t.Fatal("published request for damaged image")
 	}
 }
+
+func TestRollbackBackupProtectionAndStickyClear(t *testing.T) {
+	v, s, _ := setup(t)
+	v.Root = t.TempDir()
+	detect := func() (Volume, error) { return v, nil }
+	v1 := []byte("G100testPrismanta v0.1.9\x00PRISM:LIB3\x00")
+	v2 := []byte("G100testPrismanta v0.2.0\x00PRISM:LIB3\x00")
+	v3 := []byte("G100testPrismanta v0.2.1\x00PRISM:LIB3\x00")
+	path := func(name string) string { return filepath.Join(v.Root, "PRISM", name) }
+
+	// Install v1 and confirm healthy boot.
+	p, err := Prepare(detect, v1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Commit(s, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path("BOOT.RUN"), []byte("ok 0.1.9\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path("UPD.REQ"), []byte("done\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Update to v2: confirmed-good v1 must be saved to FW.BAK.
+	p, err = Prepare(detect, v2)
+	if err != nil || !p.Update {
+		t.Fatal(err)
+	}
+	if _, err = p.Commit(s, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	bak, err := os.ReadFile(path("FW.BAK"))
+	if err != nil || !bytes.Equal(bak, v1) {
+		t.Fatalf("expected v1 in FW.BAK, got %q err=%v", bak, err)
+	}
+
+	// Simulate v2 failing and leaving sticky "failed" in BOOT.RUN.
+	if err = os.WriteFile(path("BOOT.RUN"), []byte("failed\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Update to v3: known-good v1 in FW.BAK must NOT be overwritten by failed v2,
+	// and sticky "failed" in BOOT.RUN must be cleared to "updated\n".
+	p, err = Prepare(detect, v3)
+	if err != nil || !p.Update {
+		t.Fatal("failed card should still be recognized as updatable", err)
+	}
+	if _, err = p.Commit(s, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	bak, err = os.ReadFile(path("FW.BAK"))
+	if err != nil || !bytes.Equal(bak, v1) {
+		t.Fatalf("failed v2 overwrote known-good FW.BAK: got %q err=%v", bak, err)
+	}
+	run, err := os.ReadFile(path("BOOT.RUN"))
+	if err != nil || string(run) != "updated\n" {
+		t.Fatalf("expected BOOT.RUN reset to updated\\n, got %q err=%v", run, err)
+	}
+}
+
+func TestManageCard(t *testing.T) {
+	v, shelf, _ := setup(t)
+	detect := func() (Volume, error) { return v, nil }
+	path := func(name string) string { return filepath.Join(v.Root, "PRISM", name) }
+	put := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(path(name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const backup = "G100testPrismanta v0.2.0\x00PRISM:LIB3\x00PRISM:BOOT1\x00"
+	const image = "G100testPrismanta v0.2.1\x00PRISM:LIB3\x00PRISM:BOOT1\x00"
+	put("FW.BAK", backup)
+	put("FW.BIN", image)
+	put("BOOT.RUN", "ok 0.2.0\n")
+	next := []byte("G100testPrismanta v0.2.2\x00PRISM:LIB3\x00PRISM:BOOT1\x00")
+	plan := func() *Deployment {
+		t.Helper()
+		d, err := Prepare(detect, next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	if _, err := plan().Commit(shelf, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if d := plan(); d.Backup != "0.2.0" || !d.CanRollback || !d.Pending {
+		t.Fatal("stale boot replaced the backup", d.CardState)
+	}
+	put("BOOT.CFG", "Enabled = YES\r\n# keep\r\nenabled=off\r\n")
+	d := plan()
+	if !d.Disabled || !d.CanPause {
+		t.Fatal(d.CardState)
+	}
+	v.Serial++
+	if err := d.SetEnabled(true); !errors.Is(err, ErrTarget) {
+		t.Fatal("changed card", err)
+	}
+	v.Serial--
+	if err := d.SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.RollbackToBackup(); !errors.Is(err, ErrChanged) {
+		t.Fatal("stale plan", err)
+	}
+	if err := plan().SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	d = plan()
+	if !d.Disabled || d.LastBoot != "disabled" || string(d.before["BOOT.CFG"]) != "enabled=0\n# keep\r\n" {
+		t.Fatal(d.CardState)
+	}
+	if err := d.RollbackToBackup(); err != nil {
+		t.Fatal(err)
+	}
+	d = plan()
+	if d.Installed != "0.2.0" || !d.Disabled || d.CanRollback || d.LastBoot != "updated" ||
+		!bytes.Equal(d.before["UPD.REQ"], request([]byte(backup), "0.2.0")) {
+		t.Fatal(d.CardState)
+	}
+	// Re-enabling from BOOT.RUN=disabled clears the disabled boot record, while
+	// re-enabling when BOOT.RUN=failed preserves the sticky failure guard.
+	put("BOOT.RUN", "disabled\n")
+	if err := plan().SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if d := plan(); d.Disabled || d.LastBoot != "updated" {
+		t.Fatal("re-enable did not clear disabled boot record", d.CardState)
+	}
+	if err := plan().SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	put("BOOT.RUN", "failed\n")
+	if err := plan().SetEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if d := plan(); d.Disabled || d.LastBoot != "failed" {
+		t.Fatal("re-enable cleared sticky failure", d.CardState)
+	}
+}
+
+func TestCorruptedAndMissingProgramRecovery(t *testing.T) {
+	v, shelf, _ := setup(t)
+	detect := func() (Volume, error) { return v, nil }
+	path := func(name string) string { return filepath.Join(v.Root, "PRISM", name) }
+	const backup = "G100testPrismanta v0.2.0\x00PRISM:LIB3\x00PRISM:BOOT1\x00"
+	next := []byte("G100testPrismanta v0.2.1\x00PRISM:LIB3\x00PRISM:BOOT1\x00")
+	if err := os.WriteFile(path("FW.BAK"), []byte(backup), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path("FW.BIN"), []byte("corrupted-bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Prepare(detect, next)
+	if err != nil {
+		t.Fatal("corrupted FW.BIN with existing library must stay recoverable:", err)
+	}
+	if !d.Corrupted || !d.NeedsRecovery() || !d.CanRollback {
+		t.Fatal("unexpected recovery state", d.CardState)
+	}
+	if err := d.RollbackToBackup(); err != nil {
+		t.Fatal(err)
+	}
+	d, err = Prepare(detect, next)
+	if err != nil || d.Corrupted || d.Installed != "0.2.0" {
+		t.Fatal("rollback did not repair corrupted FW.BIN", err, d.CardState)
+	}
+	// Missing FW.BIN with valid FW.BAK can still be removed cleanly.
+	if err := os.Remove(path("FW.BIN")); err != nil {
+		t.Fatal(err)
+	}
+	d, err = Prepare(detect, next)
+	if err != nil || !d.CanRollback {
+		t.Fatal("missing FW.BIN should allow backup rollback", err)
+	}
+	if _, err := d.Commit(shelf, true, nil); err != nil {
+		t.Fatal("commit over missing FW.BIN failed:", err)
+	}
+	if err := os.Remove(path("FW.BIN")); err != nil {
+		t.Fatal(err)
+	}
+	d, err = Prepare(detect, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if archive, err := d.RemoveFirmware(); err != nil || archive == "" {
+		t.Fatal("remove with missing FW.BIN failed:", archive, err)
+	}
+}

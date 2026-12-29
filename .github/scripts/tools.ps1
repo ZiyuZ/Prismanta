@@ -4,12 +4,15 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
 function Install-PrismantaTool([string]$Url, [string]$Hash, [string]$Tool) {
-    $root = Join-Path $env:RUNNER_TEMP $Tool
-    Invoke-WebRequest -Uri $Url -OutFile "$root.zip" -MaximumRetryCount 3
-    if ((Get-FileHash -LiteralPath "$root.zip").Hash -ne $Hash) { throw "Invalid checksum for $Tool" }
-    New-Item -ItemType Directory -Path $root -Force | Out-Null
-    tar.exe -xf "$root.zip" -C $root
-    $exe = Get-ChildItem -File -Recurse -LiteralPath $root -Filter "$Tool.exe" | Select-Object -First 1
+    $root = Join-Path $env:RUNNER_TEMP "prismanta/$Tool"
+    if (!(Test-Path -LiteralPath $root)) {
+        $zip = Join-Path $env:RUNNER_TEMP "$Tool.zip"
+        Invoke-WebRequest -Uri $Url -OutFile $zip -MaximumRetryCount 3
+        if ((Get-FileHash -LiteralPath $zip).Hash -ne $Hash) { throw "Invalid checksum for $Tool" }
+        New-Item -ItemType Directory -Path $root -Force | Out-Null
+        & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $root
+    }
+    $exe = Get-ChildItem -File -Depth 2 -LiteralPath $root -Filter "$Tool.exe" | Select-Object -First 1
     if (!$exe) { throw "Missing $Tool" }
     $exe.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 }

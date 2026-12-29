@@ -19,20 +19,21 @@ import (
 var ErrDowngrade = errors.New("newer firmware on card")
 
 type Deployment struct {
-	Target                       Volume
-	Version, Installed, LastBoot string
-	Update, Existing, Pending    bool
-	Preferences                  film.Preferences
-	detect                       Detector
-	image                        []byte
-	before                       map[string][]byte
-	prior                        snapshot
+	CardState
+	Target           Volume
+	Version          string
+	Update, Existing bool
+	Preferences      film.Preferences
+	detect           Detector
+	image            []byte
+	before           map[string][]byte
+	prior            snapshot
 }
 
 func capture(root *os.Root) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	for name, maxSize := range map[string]int{
-		"FW.BIN": release.MaxImageSize, "BOOT.CFG": 65536, "BOOT.RUN": 64, "UPD.REQ": 512,
+		"FW.BIN": release.MaxImageSize, "FW.BAK": release.MaxImageSize, "BOOT.CFG": 65536, "BOOT.RUN": 64, "UPD.REQ": 512,
 		"INDEX.PMI": maxIndexSize, "USER0.DAT": maxLayoutSize, "USER1.DAT": maxLayoutSize,
 	} {
 		b, err := read(root, "PRISM/"+name, maxSize)
@@ -63,16 +64,14 @@ func Prepare(detect Detector, image []byte) (*Deployment, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Deployment{Target: v, Version: release.Firmware(image), Installed: release.Firmware(files["FW.BIN"]), LastBoot: strings.TrimSpace(string(files["BOOT.RUN"])), before: files, image: bytes.Clone(image), detect: detect}
+	d := &Deployment{CardState: cardState(files), Target: v, Version: release.Firmware(image), before: files, image: bytes.Clone(image), detect: detect}
 	if d.Version == "" {
 		return nil, release.ErrImage
 	}
-	if _, ok := files["FW.BIN"]; ok && d.Installed == "" {
+	d.Existing = files["USER0.DAT"] != nil || files["USER1.DAT"] != nil
+	if d.Corrupted && !d.Existing {
 		return nil, ErrInstall
 	}
-	line, _, _ := bytes.Cut(files["UPD.REQ"], []byte("\n"))
-	d.Pending = bytes.Equal(bytes.TrimSpace(line), []byte("prism-update-v1"))
-	d.Existing = files["USER0.DAT"] != nil || files["USER1.DAT"] != nil
 	if d.Existing {
 		s, err := snapshotFrom(files["INDEX.PMI"], files["USER0.DAT"], files["USER1.DAT"])
 		if err != nil {
@@ -86,15 +85,9 @@ func Prepare(detect Detector, image []byte) (*Deployment, error) {
 	} else if files["INDEX.PMI"] != nil && d.Installed != "" {
 		return nil, ErrInvalid
 	}
-	switch d.LastBoot {
-	case "ok", "safe", "skipped", "starting", "verify_fail", "ui_fail":
-		d.Update = true
-	default:
-		if v, ok := strings.CutPrefix(d.LastBoot, "ok "); ok {
-			d.Update = release.ValidFirmwareVersion(v)
-		}
-	}
-	d.Update = d.Update && d.Existing && d.Installed != ""
+	d.Update = d.LastBoot != "" && d.Existing && d.Installed != ""
+	d.CanRollback = d.Existing && d.Backup != "" && !bytes.Equal(files["FW.BAK"], files["FW.BIN"]) &&
+		(!d.Preferences.VideoSettings() || supportsVideo(files["FW.BAK"])) && (!d.Disabled || supportsPause(files["FW.BAK"]))
 	return d, nil
 }
 
@@ -145,7 +138,7 @@ func (d *Deployment) openUnchanged() (*os.Root, error) {
 // RemoveFirmware retires the active directory in one rename. Preserve the
 // library, user settings, backups and any other files without a recursive delete.
 func (d *Deployment) RemoveFirmware() (string, error) {
-	if d.Installed == "" {
+	if d.Installed == "" && !d.Corrupted && d.Backup == "" {
 		return "", ErrInstall
 	}
 	root, err := d.openUnchanged()
@@ -170,7 +163,7 @@ func (d *Deployment) RemoveFirmware() (string, error) {
 	if err = root.Rename("PRISM", archive); err != nil {
 		return "", err
 	}
-	if err = root.Remove(archive + "/FW.BIN"); err != nil {
+	if err = root.Remove(archive + "/FW.BIN"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", errors.Join(err, root.Rename(archive, "PRISM"))
 	}
 	return archive, nil
@@ -189,6 +182,8 @@ func (d *Deployment) RestoreDefaults(english, backup bool, report func(Progress)
 	}
 	return d.commit(defaults, true, backup, report)
 }
+
+func supportsVideo(image []byte) bool { return bytes.Contains(image, []byte("\x00PRISM:VIDEO1\x00")) }
 
 func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Progress)) (film.Shelf, error) {
 	var saved film.Shelf
@@ -231,16 +226,26 @@ func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Pr
 		saved.CameraStamp = stamp(d.Target, c.index, settings)
 		saved.Pending = false
 	}
+	if p.VideoSettings() && !supportsVideo(d.image) || d.Disabled && !supportsPause(d.image) {
+		return saved, ErrInstall
+	}
 	cfg := config(p, d.before["BOOT.CFG"])
 	if backup {
-		if old := d.before["FW.BIN"]; len(old) > 0 && !bytes.Equal(old, d.image) {
+		// A previous boot may refer to an older build, even at the same version.
+		confirmedGood := !d.Pending && d.LastBoot == "ok" && d.BootVersion == d.Installed
+		if old := d.before["FW.BIN"]; len(old) > 0 && !bytes.Equal(old, d.image) && confirmedGood {
 			files = append(files, cardFile{"FW.BAK", old})
 		}
 		if old := d.before["BOOT.CFG"]; len(old) > 0 && !bytes.Equal(old, cfg) {
 			files = append(files, cardFile{"BOOT.BAK", old})
 		}
 	}
-	writer := cardWriter{dir: dir, report: report, progress: Progress{Total: len(files) + len(revision) + 3}} // config, firmware, update request
+	clearStickyBoot := d.NeedsRecovery() || d.LastBoot == "ok" && !bytes.Equal(d.before["FW.BIN"], d.image)
+	extra := 3 // config, firmware, update request
+	if clearStickyBoot {
+		extra++
+	}
+	writer := cardWriter{dir: dir, report: report, progress: Progress{Total: len(files) + len(revision) + extra}}
 	if err = writer.publish(files...); err != nil {
 		return saved, err
 	}
@@ -249,30 +254,46 @@ func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Pr
 			return saved, err
 		}
 	}
-	if d.Pending {
-		if err = dir.Remove("UPD.REQ"); err != nil {
-			return saved, err
-		}
-	}
-	if !reset {
-		if err = writer.publish(cardFile{"BOOT.CFG", cfg}); err != nil {
-			return saved, err
-		}
-	}
-	if err = writer.publish(cardFile{"FW.BIN", d.image}); err != nil {
+	if reset {
+		revision = append(revision, cardFile{"BOOT.CFG", cfg})
+	} else if err = writer.publish(cardFile{"BOOT.CFG", cfg}); err != nil {
 		return saved, err
+	}
+	return saved, d.publishImage(&writer, d.image, d.Version, revision, clearStickyBoot)
+}
+
+func (d *Deployment) publishImage(writer *cardWriter, image []byte, version string, revision []cardFile, resetBoot bool) error {
+	dir := writer.dir
+	// Invalidate an old success before replacing the program. An interruption
+	// must not leave a same-version candidate looking like a confirmed boot.
+	if resetBoot && d.LastBoot == "ok" {
+		if err := writer.publish(cardFile{"BOOT.RUN", []byte("updated\n")}); err != nil {
+			return err
+		}
+		resetBoot = false
+	}
+	if d.Pending {
+		if err := dir.Remove("UPD.REQ"); err != nil {
+			return err
+		}
+	}
+	if err := writer.publish(cardFile{"FW.BIN", image}); err != nil {
+		return err
 	}
 	// Never advertise a firmware update until the published image matches.
-	if err = verifyFile(dir, "FW.BIN", d.image); err != nil {
-		return saved, err
+	if err := verifyFile(dir, "FW.BIN", image); err != nil {
+		return err
 	}
-	if reset {
-		if err = writer.publish(append(revision, cardFile{"BOOT.CFG", cfg})...); err != nil {
-			return saved, err
+	if err := writer.publish(revision...); err != nil {
+		return err
+	}
+	if err := d.detect.check(d.Target); err != nil {
+		return err
+	}
+	if resetBoot {
+		if err := writer.publish(cardFile{"BOOT.RUN", []byte("updated\n")}); err != nil {
+			return err
 		}
 	}
-	if err = d.detect.check(d.Target); err != nil {
-		return saved, err
-	}
-	return saved, writer.publish(cardFile{"UPD.REQ", request(d.image, d.Version)})
+	return writer.publish(cardFile{"UPD.REQ", request(image, version)})
 }

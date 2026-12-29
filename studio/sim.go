@@ -29,6 +29,7 @@ type simWindow struct {
 	image, background *image.RGBA
 	language          int
 	slow, linked      *ui.Signal[bool]
+	mode              *ui.Signal[int]
 	generation        int
 	closed            bool
 }
@@ -125,6 +126,9 @@ func (v *simWindow) mount(p simPreview) error {
 		v.background = p.photo
 	}
 	v.language = option(p.shelf.Preferences.English)
+	if v.mode.Peek() == 1 {
+		v.engine.Movie(1)
+	}
 	v.engine.Language(v.language)
 	v.paint(false, false)
 	return nil
@@ -152,7 +156,7 @@ func (a *studio) observePreview(v *simWindow) {
 }
 func newSimWindow(e *simulator.Engine, linked bool) *simWindow {
 	return &simWindow{engine: e, frame: ui.NewSignal[*ui.Bitmap](nil), slow: ui.NewSignal(false),
-		linked: ui.NewSignal(linked)}
+		linked: ui.NewSignal(linked), mode: ui.NewSignal(0)}
 }
 
 func (a *studio) loadSimulator() (*simWindow, error) {
@@ -302,6 +306,13 @@ func (a *studio) simView(v *simWindow, l lang) {
 				a.observePreview(v)
 			}
 			ui.Switch(v.slow, t("模拟 LCD 刷新", "Simulate LCD timing"))
+			ui.Segmented(v.mode, t("照片", "Photo"), t("视频", "Video")).FillEqually()
+			ui.Watch(v.mode.Get, func(mode, old int) {
+				if old != mode {
+					v.engine.Movie(mode)
+					v.paint(false, false)
+				}
+			})
 			rule()
 			type control struct {
 				label, shortcut string

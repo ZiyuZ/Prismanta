@@ -12,6 +12,8 @@ import (
 const (
 	stageBase  = 0x05275914
 	mountBase  = 0x04c4cb16
+	keyBase    = 0x05232c32
+	loaderBase = 0x0533f080
 	stageWords = 44
 	// Bound one complete installation to preflight, stage, and mount verification.
 	commandLimit = 4 + stageWords + 1 + 2 + 1
@@ -235,7 +237,7 @@ func (s *session) exchange(frame []byte) (response []byte, err error) {
 }
 
 func (s *session) block(base uint32) ([]byte, error) {
-	if base != stageBase && base != mountBase {
+	if base != stageBase && base != mountBase && base != keyBase && base != loaderBase {
 		return nil, ErrActivation
 	}
 	start := base &^ 255

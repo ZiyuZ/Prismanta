@@ -193,6 +193,8 @@ func testInstall(t *testing.T, interrupt bool) {
 	wait(desktop)
 	click("安装向导")
 	wait(review)
+	click("存储卡管理")
+	wait(manageCard)
 	click("移除固件…")
 	click("取消")
 	if _, err = os.Stat(filepath.Join(root, "PRISM", "FW.BIN")); err != nil {
@@ -208,7 +210,7 @@ func testInstall(t *testing.T, interrupt bool) {
 	wait(desktop)
 	click("安装向导")
 	wait(review)
-	if !tt.HasText("精选") || tt.HasText("移除固件…") || a.setup.plan.Update {
+	if !tt.HasText("精选") || tt.HasText("存储卡管理") || a.setup.plan.Update {
 		t.Fatal("not a fresh installation", tt.Texts())
 	}
 }

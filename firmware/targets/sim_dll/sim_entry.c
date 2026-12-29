@@ -14,7 +14,9 @@
 #define SIM_LUT_PACK_CAP (4u * 1024u * 1024u)
 
 static prismanta_app_t g_sim_app;
+static bool sim_movie;
 static prismanta_library_t g_library;
+static pm_workspace_t workspace;
 static pm_swatch_table_t g_swatches;
 static uint8_t g_lut_pack_buf[SIM_LUT_PACK_CAP];
 static uint8_t g_live_bg_rgba[PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u];
@@ -60,7 +62,7 @@ PRISMANTA_EXPORT uint32_t prismanta_sim_lcd(uint8_t *out, size_t capacity,
             .words=G100D_LCD_WORDS, .publish=record_publish};
         if (panel.done < panel.count || !budget) panel.strip.count = 0;
         panel.done = panel.count = 0;
-        if (!g100d_lcd_menu(&lcd, &g_sim_app, g_library.scratch, sizeof(g_library.scratch),
+        if (!g100d_lcd_menu(&lcd, &g_sim_app, workspace.scratch, sizeof(workspace.scratch),
                             &panel.strip)) return 0;
     }
     while (panel.done < panel.count &&
@@ -261,13 +263,13 @@ static void sim_render_impl(uint32_t dt_ms, void *rgba_out) {
 /* Composite the camera's notice on a single frame. The host owns its timer. */
 PRISMANTA_EXPORT uint32_t prismanta_sim_ready(uint8_t *rgba, size_t capacity) {
     if (!prismanta_ready_ms(&g_sim_app) || !rgba || capacity < PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u ||
-        !prismanta_draw_ready(g_library.scratch, sizeof(g_library.scratch), g_sim_app.lang_id))
+        !prismanta_draw_ready(workspace.scratch, sizeof(workspace.scratch), g_sim_app.lang_id))
         return 0u;
     const size_t x = (PRISMANTA_SIM_WIDTH - PRISMANTA_READY_WIDTH) / 2u;
     const size_t bytes = PRISMANTA_READY_WIDTH * 4u;
     for (size_t y = 0; y < PRISMANTA_READY_HEIGHT; ++y) {
         size_t offset = ((PRISMANTA_READY_Y + y) * PRISMANTA_SIM_WIDTH + x) * 4u;
-        memcpy(rgba + offset, g_library.scratch + y * bytes, bytes);
+        memcpy(rgba + offset, workspace.scratch + y * bytes, bytes);
     }
     return prismanta_ready_ms(&g_sim_app);
 }
@@ -276,13 +278,14 @@ PRISMANTA_EXPORT uint32_t prismanta_sim_ready(uint8_t *rgba, size_t capacity) {
 PRISMANTA_EXPORT int prismanta_sim_card(pm_library_read_t read, pm_library_write_t write, int preview) {
     prismanta_app_t next;
     prismanta_app_init(&next, &g_sim_hal);
-    int rc = prismanta_library_mount(&next, &g_library, read, write, &g_swatches);
+    int rc = prismanta_library_mount(&next, &g_library, &workspace, read, write, &g_swatches);
     if (rc != 0) {
         if (g_sim_app.lut_rec_size == 0u) prismanta_app_init(&g_sim_app, &g_sim_hal);
         return rc;
     }
     /* An explicit Studio selection takes precedence over the opening page. */
     next.menu_open = (uint8_t)(preview != 0);
+    sim_movie = false;
     g_sim_app = next;
     return 0;
 }
@@ -371,10 +374,20 @@ PRISMANTA_EXPORT void prismanta_sim_set_lang(int lang_id) {
 
 PRISMANTA_EXPORT void prismanta_sim_key(int key_code) {
     sim_key_impl(key_code);
+    if (!g_sim_app.menu_open) prismanta_video_mode(&g_sim_app,sim_movie);
+}
+
+PRISMANTA_EXPORT void prismanta_sim_movie(int movie) {
+    prismanta_app_cancel_menu(&g_sim_app);
+    sim_movie = movie != 0;
+    prismanta_video_mode(&g_sim_app,sim_movie);
+    panel.strip.count = 0u;
+    prismanta_app_on_key(&g_sim_app,PRISMANTA_KEY_FN1);
 }
 
 PRISMANTA_EXPORT void prismanta_sim_touch(int x, int y, int phase) {
     sim_touch_impl(x, y, phase);
+    if (!g_sim_app.menu_open) prismanta_video_mode(&g_sim_app,sim_movie);
 }
 
 PRISMANTA_EXPORT void prismanta_sim_render(uint32_t dt_ms, void *rgba_out) {

@@ -12,6 +12,24 @@ build:
 check:
     ./studio/build.ps1 -Mode test
 
+# Remove temporary UI build trees without following shared cache links.
+clean-ui:
+    @$ErrorActionPreference = 'Stop'; \
+    $root = ./studio/target.ps1; \
+    if (!(Test-Path -LiteralPath $root)) { exit 0 }; \
+    for ($dir = Get-Item -LiteralPath $root; $dir.FullName -ne $PWD.Path; $dir = $dir.Parent) { \
+        if (!$dir -or $dir.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw "Invalid build path: $root" } \
+    }; \
+    foreach ($stage in Get-ChildItem -LiteralPath $root -Directory -Filter 'ui-stage-*') { \
+        if ($stage.Name -notmatch '^ui-stage-[0-9]{13}$' -or $stage.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { continue }; \
+        foreach ($link in Get-ChildItem -LiteralPath $stage.FullName -Force -Recurse -Attributes ReparsePoint) { \
+            if ($link.LinkType -ne 'Junction' -or $link.Target -ne (Join-Path $root 'mygo/cache')) { throw "Unexpected link: $link" }; \
+            Remove-Item -LiteralPath $link.FullName -Force \
+        }; \
+        Remove-Item -LiteralPath $stage.FullName -Recurse -Force; \
+        Write-Output "Removed $($stage.Name)" \
+    }
+
 # Launch Studio. --fresh is temporary, --reset clears settings after confirmation.
 studio *args:
     @$studioArgs = '{{replace(args, "'", "''")}}'.Split(' ', [StringSplitOptions]::RemoveEmptyEntries); \

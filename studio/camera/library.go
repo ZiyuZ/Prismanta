@@ -60,6 +60,10 @@ func override(n byte) int {
 func build(s film.Shelf, old layout) (catalog, layout, error) {
 	c := catalog{make([]byte, 12), make([]byte, 12), map[uint32][]byte{}}
 	l := layout{revision: old.revision + 1, prefs: s.Preferences, accent: old.accent, active: old.active, last: old.last}
+	l.videoActive, l.videoLast = old.videoActive, old.videoLast
+	if !old.prefs.SeparateVideo {
+		l.videoActive, l.videoLast = old.active, old.last
+	}
 	if l.revision == 0 || !l.prefs.Valid() {
 		return c, l, ErrInvalid
 	}
@@ -99,6 +103,9 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 		r.applyPhoto(p, e.Grain)
 		r[5], r[6], r[7] = byte(p.Warm), byte(p.Tint), byte(p.Contrast)
 		r[9] = byte(e.Version<<3) | flag(e.Version != 0 || p != f.Default || r[8] != f.Grain || r[10]&0xc0 != 0 || r[11] != 0)<<1
+		if l.prefs.SeparateVideo && (!exists || !old.prefs.SeparateVideo || int(r[16]>>3) >= len(f.Versions)) {
+			r.copyGrade()
+		}
 		l.rows = append(l.rows, r)
 	}
 	l.films = len(l.rows)
@@ -131,11 +138,21 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 			if l.last == before {
 				l.last = id
 			}
+			if l.videoActive == before {
+				l.videoActive = id
+			}
+			if l.videoLast == before {
+				l.videoLast = id
+			}
 		}
+		newGrade := r.id() == 0 || !old.prefs.SeparateVideo
 		le.PutUint32(r[:], id)
 		r.applyPhoto(v.Tune(), v.Grain)
 		// LUTs use the film scan bits for the user-selected Photo Style.
 		r[9] = byte(v.BodyStyle)<<3 | r[9]&2 | flag(!v.Quick)<<2 | flag(v.Strength != 100 || r[8] != 0 || r[10] != 0 || r[11] != 0)<<1
+		if l.prefs.SeparateVideo && newGrade {
+			r.copyGrade()
+		}
 		l.rows = append(l.rows, r)
 	}
 	c.finish()

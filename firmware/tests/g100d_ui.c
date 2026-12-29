@@ -641,6 +641,52 @@ static void test_update_marker(void) {
     puts("Update marker: CRC-32, version/size parsing and rejection verified");
 }
 
+static void test_boot_safety(void) {
+    g100d_boot_cfg_t cfg;
+    /* Corrupted / empty BOOT.CFG falls back to safe defaults with enabled=1. */
+    assert(g100d_parse_cfg(NULL, 0u, &cfg) == 0);
+    assert(cfg.enabled == 1u && cfg.lang_id == 0u &&
+           cfg.trigger_mode == PRISMANTA_TRIGGER_FN4_CLICK &&
+           cfg.auto_apply == 1u && cfg.half_shutter_exit == 1u);
+    static const char garbage[] = "\x01\xFFnot-a-cfg\n===\nenabled=maybe\nlang=jp\n";
+    assert(g100d_parse_cfg(garbage, sizeof(garbage) - 1u, &cfg) == 0);
+    assert(cfg.enabled == 1u && cfg.lang_id == 0u);
+
+    /* Explicit temporary disable via BOOT.CFG. */
+    static const char off_cfg[] = "enabled=0\nlang=en\n";
+    assert(g100d_parse_cfg(off_cfg, strlen(off_cfg), &cfg) == 2);
+    assert(cfg.enabled == 0u && cfg.lang_id == 1u);
+
+    /* Safe-start key always wins over config and previous boot state. */
+    assert(g100d_boot_decide("starting\n", 9u, true, true, false) == G100D_BOOT_ACTION_SAFE_BYPASS);
+    assert(g100d_boot_decide("failed\n", 7u, false, true, false) == G100D_BOOT_ACTION_SAFE_BYPASS);
+
+    /* Temporary disable overrides boot history when safe key is not held. */
+    assert(g100d_boot_decide("ok 0.2.0\n", 9u, false, false, false) == G100D_BOOT_ACTION_DISABLED);
+    assert(g100d_boot_decide("starting\n", 9u, false, false, false) == G100D_BOOT_ACTION_DISABLED);
+
+    /* Normal cold boot states. */
+    assert(g100d_boot_decide(NULL, 0u, true, false, false) == G100D_BOOT_ACTION_RUN_PRIMARY);
+    assert(g100d_boot_decide("ok 0.2.0\n", 9u, true, false, false) == G100D_BOOT_ACTION_RUN_PRIMARY);
+    assert(g100d_boot_decide("ok_bak 0.1.9\n", 13u, true, false, false) == G100D_BOOT_ACTION_RUN_PRIMARY);
+    assert(g100d_boot_decide("safe\n", 5u, true, false, false) == G100D_BOOT_ACTION_RUN_PRIMARY);
+    assert(g100d_boot_decide("disabled\n", 9u, true, false, false) == G100D_BOOT_ACTION_RUN_PRIMARY);
+    assert(g100d_boot_decide("updated\n", 8u, true, false, false) == G100D_BOOT_ACTION_RUN_PRIMARY);
+
+    /* Previous FW.BIN crash -> fallback to FW.BAK (cold), or continue primary (hot reload). */
+    assert(g100d_boot_decide("starting\n", 9u, true, false, false) == G100D_BOOT_ACTION_FALLBACK_BAK);
+    assert(g100d_boot_decide("starting\n", 9u, true, false, true) == G100D_BOOT_ACTION_RUN_PRIMARY);
+
+    /* FW.BAK hot reload runs as fallback; cold boot seeing starting_bak halts permanently. */
+    assert(g100d_boot_decide("starting_bak\n", 13u, true, false, true) == G100D_BOOT_ACTION_RUN_FALLBACK);
+    assert(g100d_boot_decide("starting_bak\n", 13u, true, false, false) == G100D_BOOT_ACTION_HALT_FAILED);
+
+    /* Sticky failed / verify_fail states never oscillate across reboots. */
+    assert(g100d_boot_decide("failed\n", 7u, true, false, false) == G100D_BOOT_ACTION_HALT_FAILED);
+    assert(g100d_boot_decide("verify_fail\n", 12u, true, false, false) == G100D_BOOT_ACTION_HALT_FAILED);
+    puts("Boot safety: defaults, temporary disable, FW.BAK rollback and sticky failure guard verified");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     assert(load_test_films(argv[1]));
@@ -656,5 +702,6 @@ int main(int argc, char **argv) {
     test_display_hold();
     test_fonts();
     test_update_marker();
+    test_boot_safety();
     return 0;
 }

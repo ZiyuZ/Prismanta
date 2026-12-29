@@ -38,6 +38,7 @@ func Preview(s film.Shelf, stock string, lut int) (map[string][]byte, int, error
 		l.prefs.RestoreLast = true
 		l.active = l.rows[chosen].id()
 		l.last = l.active
+		l.videoActive, l.videoLast = l.active, l.active
 	}
 	files := make(map[string][]byte, len(c.resources)+3)
 	for _, f := range c.initialFiles(l.encode()) {

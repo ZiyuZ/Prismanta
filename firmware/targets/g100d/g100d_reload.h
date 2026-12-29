@@ -21,6 +21,8 @@
 
 #define G100D_RELOAD_CALLS_MAGIC   0x524C4F44u /* 'DOLR' little-endian tag */
 #define G100D_RELOAD_CONTROL_MAGIC 0x524C4452u
+#define G100D_LOADER_CALLS_PRIMARY 0x50524D31u /* 'PRM1' Loader v1 armed FW.BIN */
+#define G100D_LOADER_CALLS_BACKUP  0x50524D32u /* 'PRM2' Loader v1 armed FW.BAK */
 
 typedef struct {
     uint32_t src;

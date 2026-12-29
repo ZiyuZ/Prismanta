@@ -72,6 +72,14 @@ typedef struct {
     uint8_t *rgba; /* Caller-owned fixed buffer: width * height * 4 bytes */
 } prismanta_fb_t;
 
+/* Video options use tenths of a Hz. Zero flags leave the body untouched. */
+enum { PM_VIDEO_SEPARATE = 1, PM_VIDEO_EXTEND = 2, PM_VIDEO_GATE = 4, PM_VIDEO_SCAN = 8 };
+enum { PM_VIDEO_OK, PM_VIDEO_BUSY, PM_VIDEO_FORMAT, PM_VIDEO_FAILED };
+typedef struct {
+    uint16_t frequency;
+    uint8_t flags;
+} pm_video_t;
+
 /*
  * Platform abstraction table implemented by each camera target
  * (targets/g100d, targets/gx85) and by the host simulator (targets/sim_dll).
@@ -88,6 +96,7 @@ typedef struct {
     int (*photo_style_map)(uint8_t tag);
     void (*photo_style_get)(uint8_t *s, uint8_t *c);
     void (*photo_style_set)(uint8_t s, uint8_t c);
+    unsigned (*video_apply)(pm_video_t options);
 } prismanta_hal_t;
 
 #ifdef __cplusplus

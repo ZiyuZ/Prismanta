@@ -49,7 +49,7 @@ func setup(t *testing.T) (Volume, film.Shelf, layout) {
 	l.rows[0][8] = 3
 	l.rows[0][10] = 0xc0
 	l.rows[0][11] = 2
-	for name, b := range map[string][]byte{"FW.BIN": []byte("G100\x00PRISM:LIB3\x00"), "INDEX.PMI": c.index, "USER1.DAT": l.encode()} {
+	for name, b := range map[string][]byte{"FW.BIN": []byte("G100\x00PRISM:LIB3\x00PRISM:VIDEO1\x00"), "INDEX.PMI": c.index, "USER1.DAT": l.encode()} {
 		if err := os.WriteFile(filepath.Join(dir, name), b, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -65,7 +65,7 @@ func TestCameraSync(t *testing.T) {
 	s.Films[0].Version = 2
 	s.Films[1].Tune.Shadows = -3
 	s.Films[2].Excluded = true
-	s.Preferences = film.Preferences{Key: "Fn2", Hold: true, English: true, UpdateMode: film.Auto, HalfExit: true}
+	s.Preferences = film.Preferences{Key: "Fn2", Hold: true, English: true, UpdateMode: film.Auto, HalfExit: true, SeparateVideo: true, ExtendedRecording: true, OpenGate: true, SynchroScan: true, ShutterHz10: 599}
 	s.LUTs[0].Strength = 55
 	s.LUTs[0].Grain = 2
 	s.LUTs[0].Diffusion = 3
@@ -96,7 +96,7 @@ func TestCameraSync(t *testing.T) {
 	if cur.revision != 2 || cur.active != l.active || cur.last != cur.rows[cur.films].id() || cur.rows[1][8] != 3 || cur.rows[1][10] != 0xc5 || cur.rows[1][11] != 2 {
 		t.Fatal("lost camera effects, cursor or revision")
 	}
-	if again.before.settings[18] != 9 || again.before.settings[22] != 2 || again.before.settings[23] != 0 {
+	if again.before.settings[18] != 9 || again.before.settings[22] != 2 || again.before.settings[23] != 0 || cur.videoActive != cur.active || cur.videoLast != cur.last || cur.rows[1][17] != 5 {
 		t.Fatal("bad PMS2 header")
 	}
 	from, err := again.Read()

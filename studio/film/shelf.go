@@ -34,12 +34,14 @@ func (t Tune) Valid(grain int) bool {
 }
 
 type Preferences struct {
-	English, Hold, RestoreLast, HalfExit        bool
-	SwapDials, LargeText, TemporaryTune         bool
-	HideAfter, EffectInfo, OpenPage, BootNotice int
-	Transparency                                int
-	Key                                         string
-	UpdateMode                                  int
+	English, Hold, RestoreLast, HalfExit                    bool
+	SwapDials, LargeText, TemporaryTune                     bool
+	SeparateVideo, ExtendedRecording, OpenGate, SynchroScan bool
+	ShutterHz10                                             int // Tenths of a Hz
+	HideAfter, EffectInfo, OpenPage, BootNotice             int
+	Transparency                                            int
+	Key                                                     string
+	UpdateMode                                              int
 }
 
 var Keys = []string{"Fn1", "Fn2", "Fn3", "Fn4", "MENU/SET", "DISP"}
@@ -61,11 +63,18 @@ func (p Preferences) Valid() bool {
 	return slices.Contains(Keys, p.Key) && p.UpdateMode >= Prompt && p.UpdateMode <= Auto &&
 		p.Transparency >= TransparencyMedium && p.Transparency <= TransparencyHigh &&
 		p.HideAfter >= 0 && p.HideAfter <= 3 && p.EffectInfo >= 0 && p.EffectInfo <= 2 &&
-		p.OpenPage >= 0 && p.OpenPage <= 3 && p.BootNotice >= 0 && p.BootNotice <= 2
+		p.OpenPage >= 0 && p.OpenPage <= 3 && p.BootNotice >= 0 && p.BootNotice <= 2 &&
+		p.ShutterHz10 >= 240 && p.ShutterHz10 <= 10000
+}
+
+const DefaultHz10 = 500
+
+func (p Preferences) VideoSettings() bool {
+	return p.SeparateVideo || p.ExtendedRecording || p.OpenGate || p.SynchroScan || p.ShutterHz10 != DefaultHz10
 }
 
 func DefaultPreferences(english bool) Preferences {
-	return Preferences{English: english, Key: "Fn4", RestoreLast: true, HalfExit: true}
+	return Preferences{English: english, Key: "Fn4", RestoreLast: true, HalfExit: true, ShutterHz10: DefaultHz10}
 }
 
 type Shelf struct {

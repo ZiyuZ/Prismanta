@@ -62,11 +62,15 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 	t := l.t
 	label, detail := "", t("请保持 USB 连接，勿关闭相机。", "Keep the camera on and connected via USB.")
 	checking := t("正在检查相机…", "Checking camera…")
-	if w.reader && (task == deploying || task == removing) {
+	if w.reader && task != activating && task != binding {
 		checking = t("正在检查存储卡…", "Checking SD card…")
 		detail = t("请勿移除存储卡。", "Do not remove the SD card.")
 	}
 	switch task {
+	case toggling:
+		label = t("正在保存启动设置", "Saving startup settings")
+	case rollingBack:
+		label = t("正在恢复备份固件", "Restoring firmware backup")
 	case removing:
 		label = t("正在移除固件", "Removing firmware")
 	case deploying:
@@ -142,6 +146,8 @@ func (a *studio) installContent(l lang, st step) {
 		case d.Update:
 			heading(t("确认更新内容", "Confirm update"))
 			version = d.Target.Drive + "   v" + d.Installed + "  →  v" + d.Version
+		case d.Existing && d.Installed == "":
+			heading(t("修复存储卡固件", "Repair card firmware"))
 		default:
 			heading(t("确认安装内容", "Confirm installation"))
 		}
@@ -173,7 +179,9 @@ func (a *studio) installContent(l lang, st step) {
 						language = t("英文", "English")
 					}
 					hint(fmt.Sprintf(t("保留机身的胶片、LUT 和偏好，菜单仍为%s。", "Keep camera films, LUTs and preferences. The menu stays in %s."), language))
-					if same {
+					if d.Disabled || d.NeedsRecovery() {
+						hint(w.bootSummary(l) + t("。请查看「存储卡管理」。", ". Open Manage SD card for details."))
+					} else if same {
 						w.pendingHint(l, hint)
 					} else if d.Pending {
 						hint(t("卡上的固件仍待机身加载。", "The camera has yet to load the firmware on the card."))
@@ -189,6 +197,41 @@ func (a *studio) installContent(l lang, st step) {
 		}
 		if newerOnCard {
 			hint(t("无法写入较旧版本。请选择新版固件，或返回「偏好」检查更新。", "You can’t install an older version. Choose a newer firmware file or check for updates in Preferences."))
+		}
+	case manageCard:
+		d := w.plan
+		heading(t("存储卡管理", "Manage SD card"))
+		field := func(name, value string) {
+			ui.Row().Style(row).Children(func() {
+				ui.Text(name).Style(muted, grow)
+				ui.Text(value)
+			})
+		}
+		program := d.Target.Drive + "   v" + d.Installed
+		if d.Installed == "" {
+			status := t("缺失", "Missing")
+			if d.Corrupted {
+				status = t("已损坏", "Damaged")
+			}
+			program = d.Target.Drive + "   " + status
+		}
+		field(t("主程序", "Main program"), program)
+		backup := t("无可用备份", "No usable backup")
+		if d.Backup != "" {
+			backup = "v" + d.Backup
+		}
+		field(t("备份", "Backup"), backup)
+		field(t("启动记录", "Boot record"), w.bootSummary(l))
+		rule()
+		switch {
+		case !d.CanPause:
+			hint(t("当前卡上版本不支持暂时停用。请先写入支持此功能的固件。", "This version does not support disabling startup. Write a supported version first."))
+		case d.Disabled:
+			hint(t("这张卡已停用。重新启用后，设置将在下次启动时生效。", "This card is disabled. Enabling it takes effect at the next startup."))
+		case d.NeedsRecovery() && d.CanRollback:
+			hint(t("可回退至备份，保留胶片、LUT 和机身偏好。", "Restore the backup without changing films, LUTs or camera preferences."))
+		default:
+			hint(t("仅管理这张卡上的 Prismanta，不更改机身固件。", "Changes affect only this SD card. Camera firmware is unchanged."))
 		}
 	case eject:
 		heading(t("请安全弹出相机", "Safely eject your camera"))
@@ -226,7 +269,7 @@ func (a *studio) installContent(l lang, st step) {
 			}
 			ui.Text(t("关闭相机，待指示灯熄灭后取出电池再装回，以清除临时激活。", "Turn off the camera. Once the indicator goes out, remove and reinsert the battery to clear temporary activation.")).Style(s.FontWeight(s.Bold))
 			hint(t("资源和设置已保存在卡上的 ", "Library and settings saved on the card in ") + w.archive)
-			hint(t("下次安装时可重新选择胶片和 LUT。", "You can choose films and LUTs again on the next installation."))
+			hint(t("此操作未更改机身固件。", "Camera firmware is unchanged."))
 		} else if w.activated {
 			heading(t("激活完成", "Activation complete"))
 			ui.Text(t("关机后再开机，无需按住任何按键。", "Turn the camera off and on without holding any buttons.")).Style(s.FontWeight(s.Bold))
@@ -238,12 +281,35 @@ func (a *studio) installContent(l lang, st step) {
 			if w.plan.Existing && w.configuration.Peek() == 0 {
 				p = w.plan.Preferences
 			}
-			ui.Row().Style(row, s.AlignSelf(s.Start), s.Gap(7), s.Background(s.Hex("#101010")), s.BorderWidth(1), s.BorderColor(s.Hex("#868686")), s.Padding(6, 10)).Children(func() {
-				ui.Icon(glyph("M2 8L6 12L14 4")).Style(s.TextColor(s.Hex("#ffde00")))
-				ui.Text(lang(p.English).t("Prismanta 已加载", "Prismanta loaded")).Style(s.TextColor(s.Hex("#ffffff")))
-			})
+			if p.BootNotice != 2 {
+				ui.Row().Style(row, s.AlignSelf(s.Start), s.Gap(7), s.Background(s.Hex("#101010")), s.BorderWidth(1), s.BorderColor(s.Hex("#868686")), s.Padding(6, 10)).Children(func() {
+					ui.Icon(glyph("M2 8L6 12L14 4")).Style(s.TextColor(s.Hex("#ffde00")))
+					ui.Text(lang(p.English).t("Prismanta 已加载", "Prismanta loaded")).Style(s.TextColor(s.Hex("#ffffff")))
+				})
+			}
 			ui.Text(l.shortcut(p) + t(" 打开菜单。", " to open the menu."))
 			hint(t("可在机身设置或 Studio 偏好中更改快捷键。", "Change the shortcut on the camera or in Studio preferences."))
+		} else if w.cardAction != idle || w.cardDisabled() || w.plan != nil && w.plan.NeedsRecovery() {
+			switch {
+			case w.cardAction == rollingBack:
+				heading(t("已回退至备份版本 ", "Restored backup ") + "v" + w.plan.Backup)
+			case w.cardAction == toggling && w.cardDisabled():
+				heading(t("已暂时停用 Prismanta", "Prismanta disabled"))
+			case w.cardAction == toggling:
+				heading(t("已重新启用 Prismanta", "Prismanta enabled"))
+			case w.configuration.Peek() == 1:
+				heading(t("已写入固件并恢复默认配置", "Firmware written and defaults restored"))
+			default:
+				heading(t("固件已写入", "Firmware written"))
+			}
+			if w.reader {
+				ui.Text(t("请安全弹出存储卡，装回相机后重新开机。", "Safely eject the SD card, put it back in the camera and restart the camera."))
+			} else {
+				ui.Text(t("请拔下 USB 线，关机后再开机。", "Disconnect USB and restart the camera."))
+			}
+			if w.cardDisabled() {
+				hint(t("这张卡上的 Prismanta 将保持停用。可在「存储卡管理」中重新启用。", "Prismanta stays disabled on this card. Use Manage SD card to enable it again."))
+			}
 		} else {
 			if w.configuration.Peek() == 1 {
 				heading(t("已写入固件并恢复默认配置", "Firmware written and defaults restored"))
@@ -261,6 +327,34 @@ func (a *studio) installContent(l lang, st step) {
 			}
 		}
 	}
+}
+
+func (w *installation) bootSummary(l lang) string {
+	d, t := w.plan, l.t
+	switch d.LastBoot {
+	case "ok", "ok_bak":
+		label := t("主程序已启动", "Main program started")
+		if d.LastBoot == "ok_bak" {
+			label = t("已从备份启动", "Started from backup")
+		}
+		if d.BootVersion != "" {
+			label += "  v" + d.BootVersion
+		}
+		return label
+	case "safe", "skipped":
+		return t("已跳过启动", "Startup skipped")
+	case "starting", "starting_bak":
+		return t("上次启动未完成", "Startup incomplete")
+	case "failed", "ui_fail":
+		return t("上次启动失败", "Startup failed")
+	case "verify_fail":
+		return t("启动检查未通过", "Startup check failed")
+	case "disabled":
+		return t("已停用", "Disabled")
+	case "updated":
+		return t("等待启动", "Awaiting startup")
+	}
+	return t("暂无记录", "No record")
 }
 
 func (a *studio) connectionStatus(l lang, st step) {
