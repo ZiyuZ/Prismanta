@@ -12,7 +12,7 @@ import (
 
 type preferences struct {
 	language, key, press, transparency, update *ui.Signal[int]
-	restore, half, swap, temporary             *ui.Signal[bool]
+	restore, half, temporary                   *ui.Signal[bool]
 	hide, info, open, boot, large              *ui.Signal[int]
 	separate, extended, gate, scan             *ui.Signal[bool]
 	hz                                         *ui.Signal[int]
@@ -41,8 +41,8 @@ func makePrefs(p film.Preferences) preferences {
 		press: ui.NewSignal(option(p.Hold)), transparency: ui.NewSignal(slices.Index(transparencyValues, p.Transparency)),
 		update:  ui.NewSignal(slices.Index(modeValues, p.UpdateMode)),
 		restore: ui.NewSignal(p.RestoreLast), half: ui.NewSignal(p.HalfExit),
-		swap: ui.NewSignal(p.SwapDials), temporary: ui.NewSignal(p.TemporaryTune),
-		hide: ui.NewSignal(p.HideAfter), info: ui.NewSignal(p.EffectInfo), open: ui.NewSignal(p.OpenPage),
+		temporary: ui.NewSignal(p.TemporaryTune),
+		hide:      ui.NewSignal(p.HideAfter), info: ui.NewSignal(p.EffectInfo), open: ui.NewSignal(p.OpenPage),
 		boot: ui.NewSignal(p.BootNotice), large: ui.NewSignal(option(p.LargeText)),
 		separate: ui.NewSignal(p.SeparateVideo), extended: ui.NewSignal(p.ExtendedRecording),
 		gate: ui.NewSignal(p.OpenGate), scan: ui.NewSignal(p.SynchroScan), hz: ui.NewSignal(p.ShutterHz10),
@@ -53,7 +53,7 @@ func (p preferences) value() film.Preferences {
 		English: p.language.Get() == 1, Key: film.Keys[p.key.Get()], Hold: p.press.Get() == 1,
 		Transparency: transparencyValues[p.transparency.Get()], UpdateMode: modeValues[p.update.Get()],
 		RestoreLast: p.restore.Get(), HalfExit: p.half.Get(),
-		SwapDials: p.swap.Get(), TemporaryTune: p.temporary.Get(), LargeText: p.large.Get() == 1,
+		TemporaryTune: p.temporary.Get(), LargeText: p.large.Get() == 1,
 		SeparateVideo: p.separate.Get(), ExtendedRecording: p.extended.Get(), OpenGate: p.gate.Get(),
 		SynchroScan: p.scan.Get(), ShutterHz10: p.hz.Get(),
 		HideAfter: p.hide.Get(), EffectInfo: p.info.Get(), OpenPage: p.open.Get(), BootNotice: p.boot.Get(),
@@ -81,7 +81,6 @@ func (p preferences) reset(english bool) {
 	p.update.Set(slices.Index(modeValues, defaults.UpdateMode))
 	p.restore.Set(defaults.RestoreLast)
 	p.half.Set(defaults.HalfExit)
-	p.swap.Set(defaults.SwapDials)
 	p.temporary.Set(defaults.TemporaryTune)
 	p.large.Set(option(defaults.LargeText))
 	p.hide.Set(defaults.HideAfter)
@@ -162,7 +161,6 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 						case "controls":
 							choice(t("唤起按键", "Trigger key"), p.key, film.Keys...)
 							choice(t("按键方式", "Press type"), p.press, t("短按", "Short press"), t("长按", "Long press"))
-							ui.Switch(p.swap, t("互换前后拨轮", "Swap front and rear dials"))
 							ui.Switch(p.half, t("半按快门退出菜单", "Half-press shutter to close the menu"))
 							ui.Switch(p.temporary, t("切换效果时还原微调", "Reset adjustments when switching effects"))
 						case "display":

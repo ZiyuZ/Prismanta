@@ -176,7 +176,7 @@ static void lib_pack_photo(uint8_t *s, unsigned bits) {
 }
 static uint8_t lib_controls(const prismanta_app_t *a) {
     return (uint8_t)(a->auto_apply | (a->half_shutter_exit << 1) | (a->transparency << 2) |
-                     (a->swap_dials << 4) | (a->large_text << 5) | (a->temporary_tune << 6));
+                     (a->large_text << 5) | (a->temporary_tune << 6));
 }
 static uint8_t lib_display(const prismanta_app_t *a) {
     return (uint8_t)(a->hide_after | (a->effect_info << 2) | (a->open_page << 4) | (a->boot_notice << 6));
@@ -187,7 +187,7 @@ static void lib_preferences(prismanta_app_t *a, uint8_t controls, uint8_t displa
     a->transparency = (controls >> 2) & 3u;
     if (a->transparency >= PRISMANTA_TRANSPARENCY_COUNT)
         a->transparency = PRISMANTA_TRANSPARENCY_MEDIUM;
-    a->swap_dials = (controls & 16u) != 0u;
+    /* Bit 4 was the dial swap option. Keep the other bits in place. */
     a->large_text = (controls & 32u) != 0u;
     a->temporary_tune = (controls & 64u) != 0u;
     a->hide_after = display & 3u;

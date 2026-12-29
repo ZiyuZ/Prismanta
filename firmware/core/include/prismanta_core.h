@@ -37,6 +37,9 @@ typedef enum {
     PRISMANTA_TAB_COUNT  = 4,
 } prismanta_tab_t;
 
+/* The picker and tuning skip the middle row. Focus is never persisted. */
+enum { PM_FOCUS_VALUE, PM_FOCUS_ITEM, PM_FOCUS_TOP };
+
 typedef enum {
     PRISMANTA_GUIDE_OFF   = 0,
     PRISMANTA_GUIDE_239   = 1,
@@ -181,9 +184,9 @@ typedef struct {
     uint8_t effect_info : 2;
     uint8_t open_page : 2;
     uint8_t boot_notice : 2;
-    bool swap_dials : 1;
     bool large_text : 1;
     bool temporary_tune : 1;
+    uint8_t focus : 2;
     bool pref_help : 1;         /* DISP, only while browsing camera settings. */
 } prismanta_app_t;
 

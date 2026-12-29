@@ -163,6 +163,7 @@ static void test_lcd(prismanta_app_t *app) {
         app->row_index = 1u;
         verify_frame(app);
         if (tab == PRISMANTA_TAB_TUNE) {
+            prismanta_app_on_key(app, PRISMANTA_KEY_UP);
             prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_PREV);
             assert(app->row_index == 9u && app->tune_first == 4u);
             verify_frame(app);
@@ -362,52 +363,50 @@ static void test_settings_dials(void) {
     prismanta_app_on_key(&app, PRISMANTA_KEY_SET);
     assert(!app.home && app.tab_index == PRISMANTA_TAB_PREFS);
 
-    /* Tap Half-press, change its value and jump straight to Display. */
-    assert(g100d_input_touch(&in, &app, 420, 285, 1));
-    assert(g100d_input_touch(&in, &app, 420, 285, 0));
-    assert(app.row_index == 4u);
-    prismanta_app_on_key(&app, PRISMANTA_KEY_RIGHT);
-    assert(!app.half_shutter_exit);
-    assert(g100d_input_dial(&in, &app, G100D_FRONT_DIAL_NEXT));
-    assert(app.row_index == 6u);
-    assert(g100d_input_keys(&in, &app, G100D_KEY_DIAL_L, 100));
-    assert(app.row_index == 9u && !app.large_text);
+    /* The rear dial follows the row chosen by touch or arrows. */
+    assert(g100d_input_touch(&in, &app, 420, 345, 1));
+    assert(g100d_input_touch(&in, &app, 420, 345, 0));
+    assert(app.row_index == 3u && app.focus == PM_FOCUS_ITEM);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_DOWN);
     assert(g100d_input_keys(&in, &app, G100D_KEY_DIAL_R, 120));
-    assert(app.row_index == 6u && !app.transparency);
-    assert(!g100d_input_keys(&in, &app, 0, 140));
-
-    /* Exchanging the dials also exchanges their roles after a touch. */
-    prismanta_app_on_touch(&app, 100, 30, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_touch(&app, 480, 380, PRISMANTA_TOUCH_DOWN);
-    prismanta_app_on_key(&app, PRISMANTA_KEY_RIGHT);
-    assert(app.swap_dials);
-    assert(g100d_input_dial(&in, &app, G100D_FRONT_DIAL_PREV));
-    assert(app.row_index == 2u);
+    assert(!app.half_shutter_exit && app.focus == PM_FOCUS_VALUE);
+    assert(g100d_input_dial(&in, &app, G100D_FRONT_DIAL_NEXT));
+    assert(app.row_index == 5u && app.focus == PM_FOCUS_VALUE);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_UP);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_UP);
     assert(g100d_input_keys(&in, &app, G100D_KEY_DIAL_L, 160));
-    assert(app.row_index == 18u && !app.reload_requested);
+    assert(app.row_index == 1u && !app.half_shutter_exit);
     prismanta_app_on_key(&app, PRISMANTA_KEY_BACK);
-    assert(app.home && app.half_shutter_exit && !app.swap_dials);
+    assert(app.home && app.half_shutter_exit);
 
-    /* Sync scan adds a fifth item. SET + rear adjusts without committing. */
+    /* Sync scan adds a fifth item. SET + either dial must not commit. */
     prismanta_app_on_key(&app, PRISMANTA_KEY_SET);
     prismanta_app_on_touch(&app, 650, 30, PRISMANTA_TOUCH_DOWN);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_DOWN);
     prismanta_app_on_key(&app, PRISMANTA_KEY_REAR_PREV);
-    assert(app.row_index == 16u && !lib.editing.flags);
+    assert(app.row_index == 15u && !lib.editing.flags);
     prismanta_app_on_key(&app, PRISMANTA_KEY_REAR_NEXT);
-    assert(app.row_index == 13u);
+    assert(app.row_index == 12u);
     prismanta_app_on_key(&app, PRISMANTA_KEY_REAR_PREV);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_DOWN);
     prismanta_app_on_key(&app, PRISMANTA_KEY_RIGHT);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_UP);
     prismanta_app_on_key(&app, PRISMANTA_KEY_REAR_NEXT);
-    assert(app.row_index == 17u && lib.editing.flags == PM_VIDEO_SCAN);
+    assert(app.row_index == 16u && lib.editing.flags == PM_VIDEO_SCAN);
+    prismanta_app_on_key(&app, PRISMANTA_KEY_DOWN);
     assert(!g100d_input_keys(&in, &app, G100D_KEY_CENTER, 200));
     assert(g100d_input_keys(&in, &app, G100D_KEY_CENTER | G100D_KEY_DIAL_R, 210));
     assert(!g100d_input_keys(&in, &app, 0, 220));
-    assert(app.menu_open && app.row_index == 17u && lib.editing.frequency == 601u);
+    assert(app.menu_open && app.row_index == 16u && lib.editing.frequency == 601u);
+    assert(!g100d_input_keys(&in, &app, G100D_KEY_CENTER, 230));
+    assert(g100d_input_dial(&in, &app, G100D_FRONT_DIAL_PREV));
+    assert(!g100d_input_keys(&in, &app, 0, 240));
+    assert(app.menu_open && lib.editing.frequency == 600u);
     prismanta_app_on_key(&app, PRISMANTA_KEY_LEFT);
-    assert(lib.editing.frequency == 501u);
+    assert(lib.editing.frequency == 500u);
     prismanta_app_on_key(&app, PRISMANTA_KEY_BACK);
     assert(!lib.editing.flags && lib.editing.frequency == 600u);
-    puts("Settings: dial navigation, touch, swap, scan frequency and cancel verified");
+    puts("Settings: dial shortcuts, touch, scan frequency and cancel verified");
 }
 
 static g100d_events_t events;
@@ -486,7 +485,7 @@ static void test_events(prismanta_app_t *app) {
     assert(post_scan(&events, G100D_KEY_CENTER | G100D_KEY_DIAL_R, 0u));
     assert(post_scan(&events, 0, 0u));
     assert(g100d_dispatch(&events, app, 48, true));
-    assert(app->tab_index == PRISMANTA_TAB_FILMS && app->lut_index == 11u && app->menu_open);
+    assert(app->tab_index == PRISMANTA_TAB_FILMS && app->lut_index == 12u && app->menu_open);
     assert(g100d_post_touch(&events, tap));
     assert(g100d_post_touch(&events, up));
     assert(g100d_dispatch(&events, app, 64, true));
@@ -587,7 +586,8 @@ static void test_jpeg(prismanta_app_t *app) {
     app->grain_unavailable = 1u;
     app->tab_index = PRISMANTA_TAB_TUNE;
     app->row_index = 3u;
-    prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
+    prismanta_app_on_key(app, PRISMANTA_KEY_UP);
+    prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
     assert(app->row_index == 4u && app->tune_first == 1u);
     prismanta_app_on_touch(app, 230, 500, PRISMANTA_TOUCH_DOWN);
     prismanta_app_on_touch(app, 230, 500, PRISMANTA_TOUCH_UP);

@@ -21,6 +21,19 @@ static bool send(g100d_input_t *input, prismanta_app_t *app, prismanta_key_t key
     return true;
 }
 
+/* Both physical paths consume a held SET. Only frequency uses a finer
+ * step. Releasing SET after a turn must never commit the menu. */
+static bool turn(g100d_input_t *input, prismanta_app_t *app, prismanta_key_t key) {
+    if (input->held & G100D_KEY_CENTER) {
+        input->pending_set = 0u;
+        if (!app->home && app->tab_index == PRISMANTA_TAB_PREFS) {
+            const bool prev = key == PRISMANTA_KEY_FRONT_PREV || key == PRISMANTA_KEY_REAR_PREV;
+            key = prev ? PRISMANTA_KEY_ADJUST_PREV : PRISMANTA_KEY_ADJUST_NEXT;
+        }
+    }
+    return send(input, app, key);
+}
+
 bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held, uint32_t now) {
     uint32_t edges = held & ~input->held;
     uint32_t released = input->held & ~held;
@@ -43,16 +56,8 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
         input->pending_set = 1u;
         input->since_ms = now;
     }
-    /* SET + rear adjusts the selected setting. Elsewhere it acts like the
-     * front dial. Releasing SET after a turn must never commit. */
-    if ((held & G100D_KEY_CENTER) && (edges & (G100D_KEY_DIAL_L | G100D_KEY_DIAL_R))) {
-        input->pending_set = 0u;
-        if (!app->home && app->tab_index == PRISMANTA_TAB_PREFS)
-            return send(input, app, (edges & G100D_KEY_DIAL_L) ?
-                        PRISMANTA_KEY_ADJUST_PREV : PRISMANTA_KEY_ADJUST_NEXT);
-        return send(input, app, (edges & G100D_KEY_DIAL_L) ?
-                    PRISMANTA_KEY_FRONT_PREV : PRISMANTA_KEY_FRONT_NEXT);
-    }
+    if ((held & G100D_KEY_CENTER) && (edges & (G100D_KEY_DIAL_L | G100D_KEY_DIAL_R)))
+        return turn(input, app, g100d_translate_keys(edges & (G100D_KEY_DIAL_L | G100D_KEY_DIAL_R)));
     if (input->pending_set) {
         const bool manage = !app->home && app->lut_cursor && !app->peek_mode && app->tab_index == PRISMANTA_TAB_LUTS;
         if (manage && now - input->since_ms >= MANAGE_MS) {
@@ -74,17 +79,8 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
 }
 
 bool g100d_input_dial(g100d_input_t *input, prismanta_app_t *app, uint32_t dial) {
-    (void)input;
-    if (!app->menu_open || dial == 0u) return false;
-    if ((dial & G100D_FRONT_DIAL_PREV) != 0u) {
-        prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_PREV);
-        return true;
-    }
-    if ((dial & G100D_FRONT_DIAL_NEXT) != 0u) {
-        prismanta_app_on_key(app, PRISMANTA_KEY_FRONT_NEXT);
-        return true;
-    }
-    return false;
+    if (!app->menu_open || !(dial & (G100D_FRONT_DIAL_PREV | G100D_FRONT_DIAL_NEXT))) return false;
+    return turn(input, app, (dial & G100D_FRONT_DIAL_PREV) ? PRISMANTA_KEY_FRONT_PREV : PRISMANTA_KEY_FRONT_NEXT);
 }
 
 bool g100d_input_touch(g100d_input_t *input, prismanta_app_t *app, uint16_t x, uint16_t y, uint16_t phase) {

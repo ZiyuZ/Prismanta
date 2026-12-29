@@ -349,7 +349,7 @@ func (a *studio) simView(v *simWindow, l lang) {
 				}
 			})
 			ui.Box().Style(grow)
-			ui.Text(t("前拨轮 Q / E  ·  后拨轮 A / S", "Front Q / E  ·  Rear A / S")).Style(muted, s.FontSize(12))
+			ui.Text(t("上下换行  ·  左右调整", "↑ ↓ Row  ·  ← → Change")).Style(muted, s.FontSize(12))
 		})
 	})
 }

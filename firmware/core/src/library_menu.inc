@@ -136,12 +136,12 @@ static void pm_draw_groups(const prismanta_app_t *a, pm_layer_t *fb) {
         const int width = pm_clamp_i32(w-28, 0, 240);
         const int id = pm_group_id(a,i+start);
         pm_q_tab(fb, CONTENT_X+i*w+(w-width)/2, width, icons[id],
-                 pm_group_label(a,id), i == focus);
+                 pm_group_label(a,id), i == focus, a->focus == PM_FOCUS_TOP);
     }
     if (start) pm_chevron(fb, CONTENT_X+7, TAB_BAR_Y+TAB_BAR_H/2, -1, false);
     if (start + n < pm_group_count(a))
         pm_chevron(fb, CONTENT_X+CONTENT_W-7, TAB_BAR_Y+TAB_BAR_H/2, 1, false);
-    pm_q_pointer(fb, CONTENT_X+focus*w+w/2);
+    if (a->focus == PM_FOCUS_TOP) pm_q_pointer(fb, CONTENT_X+focus*w+w/2);
 }
 
 #define HOME_W (CONTENT_W / 3)
@@ -158,9 +158,9 @@ static void pm_draw_home(const prismanta_app_t *a, pm_layer_t *fb) {
         const int x = CONTENT_X + i*HOME_W;
         const int cx = x+(HOME_W-pm_heading_width(fb,labels[i],0)-50)/2+18;
         const int cy = HOME_Y+HOME_H/2;
-        const uint8_t c = active ? 12u : 245u;
+        const uint8_t c = 245u;
         if (active) {
-            pm_fill_rect(fb,x+2,HOME_Y,HOME_W-4,HOME_H,255,191,0,255);
+            pm_selection(fb,x+2,HOME_Y,HOME_W-4,HOME_H,true);
             pm_q_pointer(fb, x+HOME_W/2);
         }
         pm_home_symbol(fb,i,cx-18,cy-18,c);

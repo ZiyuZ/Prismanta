@@ -151,18 +151,18 @@ static void pm_symbol(pm_layer_t *fb, pm_symbol_t id, int x, int y, uint8_t c) {
     }
 }
 
-static void pm_q_tab(pm_layer_t *fb, int x, int width, pm_symbol_t icon, const char *label, bool active) {
+static void pm_q_tab(pm_layer_t *fb, int x, int width, pm_symbol_t icon, const char *label, bool active, bool focused) {
     if (fb->first >= HEADER_H) return;
-    const uint8_t c = active ? 12u : 245u;
+    const uint8_t c = 245u;
     const int size = pm_heading_width(fb,label,0);
     const bool small = size+48 > width;
     const int text = small ? pm_text_w(label,0) : size;
     if (text+42 > width) {
-        pm_q_label(fb,x,TAB_BAR_Y,width,TAB_BAR_H,label,active);
+        pm_q_label(fb,x,TAB_BAR_Y,width,TAB_BAR_H,label,active,focused);
         return;
     }
     const int left = x+(width-text-38)/2;
-    if (active) pm_fill_rect(fb,x+1,TAB_BAR_Y,width-2,TAB_BAR_H,255,191,0,255);
+    if (active) pm_selection(fb,x+1,TAB_BAR_Y,width-2,TAB_BAR_H,focused);
     pm_symbol(fb,icon,left,TAB_BAR_Y+TAB_BAR_H/2-14,c);
     if (small) pm_draw_text_center(fb,left+38,TAB_BAR_Y,text,TAB_BAR_H,label,0,c,c,c,255);
     else pm_heading(fb,left+38,TAB_BAR_Y+TAB_BAR_H/2,label,0,c,c,c,255);

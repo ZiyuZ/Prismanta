@@ -239,7 +239,6 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 	c, d := p.Camera.Preferences, p.Local.Preferences
 	transparency := l.transparencyOptions()
 	add(t("菜单背景透明度", "Menu background transparency"), transparency[slices.Index(transparencyValues, c.Transparency)], transparency[slices.Index(transparencyValues, d.Transparency)])
-	add(t("互换前后拨轮", "Swap dials"), toggle(c.SwapDials), toggle(d.SwapDials))
 	add(t("切换效果时还原微调", "Reset on switch"), toggle(c.TemporaryTune), toggle(d.TemporaryTune))
 	choice := func(name string, labels []string, left, right int) { add(name, labels[left], labels[right]) }
 	choice(t("菜单文字大小", "Menu text size"), []string{t("标准", "Standard"), t("大", "Large")}, option(c.LargeText), option(d.LargeText))

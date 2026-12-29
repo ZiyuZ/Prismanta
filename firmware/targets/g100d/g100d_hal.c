@@ -160,10 +160,10 @@ prismanta_key_t g100d_translate_keys(uint32_t pressed_mask) {
         return PRISMANTA_KEY_RIGHT;
     }
     if ((pressed_mask & G100D_KEY_DIAL_L) != 0u) {
-        return PRISMANTA_KEY_DIAL_PREV;
+        return PRISMANTA_KEY_REAR_PREV;
     }
     if ((pressed_mask & G100D_KEY_DIAL_R) != 0u) {
-        return PRISMANTA_KEY_DIAL_NEXT;
+        return PRISMANTA_KEY_REAR_NEXT;
     }
     if ((pressed_mask & G100D_KEY_CENTER) != 0u) {
         return PRISMANTA_KEY_SET;

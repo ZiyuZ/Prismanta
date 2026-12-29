@@ -35,7 +35,7 @@ func (t Tune) Valid(grain int) bool {
 
 type Preferences struct {
 	English, Hold, RestoreLast, HalfExit                    bool
-	SwapDials, LargeText, TemporaryTune                     bool
+	LargeText, TemporaryTune                                bool
 	SeparateVideo, ExtendedRecording, OpenGate, SynchroScan bool
 	ShutterHz10                                             int // Tenths of a Hz
 	HideAfter, EffectInfo, OpenPage, BootNotice             int

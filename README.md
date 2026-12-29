@@ -66,10 +66,11 @@ In shooting mode, briefly press **Fn4** to open the menu with the default shortc
 
 You can change the menu shortcut in Prismanta **Settings** on the camera or **Preferences** in Studio. Firmware updates preserve the camera’s shortcut by default. Choose **Film Simulation** or **LUT** and press **MENU/SET**.
 
-- Use the **front dial** or up/down to switch categories and the **rear dial** or left/right to choose a look.
+- **The front dial changes the top tab without moving the yellow frame.** Press up/down to move the frame. Use the rear dial or left/right to change the highlighted option. When only one row is adjustable, either dial works. You can also tap the screen.
+- Film Simulation and LUT open on the list of looks. Press up to browse categories and down to return to the list.
 - Press **Fn1** to fine-tune the current look. For films with multiple scans, choose **Version** to switch between them. Press **MENU/SET** or half-press the shutter to apply and exit. Press **Back** to cancel the current change.
 - Only one film simulation or LUT can be active at a time. Choose **No Film Simulation** or **No LUT** to turn it off.
-- In **Settings**, the **front dial switches tabs** and the **rear dial selects an item** within the current tab by default. Up and down step through items across tabs. To change a value, use left/right, tap the screen or hold **MENU/SET** and turn the rear dial. Release the button to keep editing. Press **MENU/SET** separately to apply or **Back** to cancel. Press **DISP** for help and the firmware version.
+- **Settings** opens on the middle row. Press up to choose a tab or down to edit a value. Press **MENU/SET** to apply or **Back** to cancel. Press **DISP** to show or hide help for the selected item. Open the **Firmware** tab to see the version.
 
 ## Manage the camera in Studio
 
