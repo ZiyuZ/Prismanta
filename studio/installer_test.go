@@ -61,6 +61,15 @@ func (f *installFixture) Activate(expected camera.Progress, report func(camera.P
 	report(camera.Progress{Done: 44, Total: 44})
 	return camera.Activation{State: camera.Installed}, nil
 }
+func (f *installFixture) InspectBody() (camera.BodyState, error) {
+	return camera.BodyState{Kind: camera.BodyStock, StockVersion: 0x0150, KeyState: "stock", HookState: "stock"}, nil
+}
+func (f *installFixture) StagePublicKey(report func(camera.Progress)) (camera.Activation, error) {
+	if report != nil {
+		report(camera.Progress{Done: 32, Total: 32})
+	}
+	return camera.Activation{State: camera.Installed, Progress: camera.Progress{Done: 32, Total: 32}}, nil
+}
 
 // Exercise the whole wizard with a temporary directory and a scripted
 // service boundary. No system device enumeration, driver or network calls.

@@ -11,8 +11,8 @@ import (
 
 // CardState describes this SD card only. The boot record may be from another body.
 type CardState struct {
-	Installed, Backup, LastBoot, BootVersion            string
-	Corrupted, Pending, Disabled, CanPause, CanRollback bool
+	Installed, Backup, LastBoot, BootVersion                           string
+	Corrupted, Pending, Disabled, CanPause, CanRollback, StagedPackage bool
 }
 
 func supportsPause(image []byte) bool {

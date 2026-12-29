@@ -49,6 +49,8 @@ type Device interface {
 	DetectService() (ServiceState, error)
 	InstallDriver() (DriverResult, error)
 	Activate(Progress, func(Progress)) (Activation, error)
+	InspectBody() (BodyState, error)
+	StagePublicKey(func(Progress)) (Activation, error)
 	Eject(string) error
 }
 

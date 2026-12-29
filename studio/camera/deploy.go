@@ -65,6 +65,9 @@ func Prepare(detect Detector, image []byte) (*Deployment, error) {
 		return nil, err
 	}
 	d := &Deployment{CardState: cardState(files), Target: v, Version: release.Firmware(image), before: files, image: bytes.Clone(image), detect: detect}
+	if info, err := root.Lstat(updatePackageName); err == nil && info.Mode().IsRegular() {
+		d.StagedPackage = true
+	}
 	if d.Version == "" {
 		return nil, release.ErrImage
 	}

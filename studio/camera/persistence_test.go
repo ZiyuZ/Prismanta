@@ -1,0 +1,273 @@
+package camera
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+type bodyFixture struct {
+	anchors [2]uint16
+	key     [64]byte
+	mount   [4]byte
+	loader  [loaderHdrSize]byte
+	reply   []byte
+	writes  int
+	failAt  int
+}
+
+func newBodyFixture() *bodyFixture {
+	f := &bodyFixture{anchors: [2]uint16{0x0150, 0x0150}}
+	copy(f.key[:], panasonicPublicKey)
+	le.PutUint32(f.mount[:], 0xf9edf7ff)
+	for i := range f.loader {
+		f.loader[i] = 0xff
+	}
+	return f
+}
+
+func (f *bodyFixture) packetSize() int    { return 512 }
+func (f *bodyFixture) setup(uint16) error { return nil }
+func (f *bodyFixture) send(frame []byte) error {
+	f.reply = make([]byte, len(frame)+1)
+	f.reply[0] = frame[0]
+	addr := le.Uint32(frame[4:])
+	switch frame[3] {
+	case 0x5c:
+		base := addr
+		switch base {
+		case keyBase &^ 255:
+			copy(f.reply[5+(keyBase-base):], f.key[:])
+		case mountBase &^ 255:
+			copy(f.reply[5+(mountBase-base):], f.mount[:])
+		case loaderBase &^ 255:
+			copy(f.reply[5+(loaderBase-base):], f.loader[:])
+		}
+	case 0x9b:
+		switch addr {
+		case 0x04b181e2:
+			le.PutUint16(f.reply[5:], f.anchors[0])
+		case 0x04b60000:
+			le.PutUint16(f.reply[5:], f.anchors[1])
+		}
+	case 0x9c:
+		f.writes++
+		if f.failAt > 0 && f.writes == f.failAt {
+			return io.ErrUnexpectedEOF
+		}
+		if addr < keyBase || addr >= keyBase+64 || (addr-keyBase)%2 != 0 {
+			return ErrActivation
+		}
+		copy(f.key[addr-keyBase:], frame[8:10])
+	}
+	return nil
+}
+func (f *bodyFixture) receive(dst []byte, _ int) (int, error) {
+	if len(f.reply) == 0 {
+		return 0, io.EOF
+	}
+	n := len(f.reply)
+	if len(f.reply) > 1 && len(dst) >= 512 {
+		n = 1
+	}
+	n = min(n, len(dst))
+	copy(dst, f.reply[:n])
+	f.reply = f.reply[n:]
+	return n, nil
+}
+
+func TestInspectBodyStates(t *testing.T) {
+	noop := func(time.Duration) {}
+
+	// Stock
+	f := newBodyFixture()
+	st, err := runInspectBody(f, noop)
+	if err != nil || st.Kind != BodyStock || !st.NeedsKeyStaging() || st.CanFactoryRestore() {
+		t.Fatal("stock:", st, err)
+	}
+
+	// RAM trial
+	le.PutUint16(f.mount[0:], installation[stageWords])
+	le.PutUint16(f.mount[2:], installation[stageWords+1])
+	st, err = runInspectBody(f, noop)
+	if err != nil || st.Kind != BodyRAMTrial || !st.NeedsKeyStaging() || st.CanFactoryRestore() {
+		t.Fatal("ram_trial:", st, err)
+	}
+
+	// Key only
+	copy(f.key[:], prismantaPublicKey)
+	le.PutUint32(f.mount[:], 0xf9edf7ff)
+	st, err = runInspectBody(f, noop)
+	if err != nil || st.Kind != BodyKeyOnly || st.NeedsKeyStaging() || !st.CanFactoryRestore() {
+		t.Fatal("key_only:", st, err)
+	}
+
+	// Persistent Loader v1
+	le.PutUint32(f.mount[:], persistentHookWord)
+	le.PutUint32(f.loader[0:], loaderMagic)
+	le.PutUint16(f.loader[4:], 1)
+	le.PutUint16(f.loader[6:], 0x0007)
+	le.PutUint32(f.loader[12:], 15)
+	le.PutUint32(f.loader[16:], 1)
+	st, err = runInspectBody(f, noop)
+	if err != nil || st.Kind != BodyPersistent || st.LoaderVersion != 1 || st.LoaderFlags != 0x0007 ||
+		st.LoaderCalls != 15 || st.LoaderStatus != 1 || !st.CanFactoryRestore() || st.NeedsKeyStaging() {
+		t.Fatal("persistent:", st, err)
+	}
+
+	// Foreign key
+	f.key[0] ^= 0xff
+	st, err = runInspectBody(f, noop)
+	if err != nil || st.Kind != BodyForeign || st.CanFactoryRestore() {
+		t.Fatal("foreign:", st, err)
+	}
+
+	// Wrong stock version anchor
+	f.anchors[1] = 0x0151
+	if _, err := runInspectBody(f, noop); !errors.Is(err, ErrActivation) {
+		t.Fatal("expected anchor error, got:", err)
+	}
+}
+
+func TestStagePublicKey(t *testing.T) {
+	noop := func(time.Duration) {}
+
+	// Full 32-halfword staging from stock
+	f := newBodyFixture()
+	var last Progress
+	res, err := runStagePublicKey(f, noop, func(p Progress) { last = p })
+	if err != nil || res.State != Installed || f.writes != 32 || last != (Progress{32, 32}) {
+		t.Fatal("full stage:", res, f.writes, last, err)
+	}
+	if !bytes.Equal(f.key[:], prismantaPublicKey) {
+		t.Fatal("key mismatch after staging")
+	}
+
+	// Idempotent when already staged
+	f.writes = 0
+	res, err = runStagePublicKey(f, noop, nil)
+	if err != nil || res.State != Installed || f.writes != 0 {
+		t.Fatal("already staged:", res, f.writes, err)
+	}
+
+	// Interrupted mid-way and resumed cleanly
+	f = newBodyFixture()
+	f.failAt = 17
+	res, err = runStagePublicKey(f, noop, nil)
+	if err == nil || res.State != Interrupted {
+		t.Fatal("expected interruption:", res, err)
+	}
+	f.failAt = 0
+	f.writes = 0
+	res, err = runStagePublicKey(f, noop, nil)
+	if err != nil || res.State != Installed || f.writes != 16 {
+		t.Fatal("resume failed:", res, f.writes, err)
+	}
+
+	// Foreign key refused without writes
+	f = newBodyFixture()
+	f.key[0] ^= 0x55
+	if _, err := runStagePublicKey(f, noop, nil); !errors.Is(err, ErrActivation) || f.writes != 0 {
+		t.Fatal("foreign key must be refused:", f.writes, err)
+	}
+}
+
+func TestStagePackageAndFactoryRestore(t *testing.T) {
+	payload := bytes.Repeat([]byte("MC3231-TEST-PKG!"), 128)
+	sum := sha256.Sum256(payload)
+	spec := PackageSpec{Kind: PackageLoader, Version: 0x0151, Size: int64(len(payload)), SHA256: hex.EncodeToString(sum[:])}
+
+	base := t.TempDir()
+	pkgDir := filepath.Join(base, "persistence", "loader")
+	if err := os.MkdirAll(pkgDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	pkgPath := filepath.Join(pkgDir, updatePackageName)
+	if err := os.WriteFile(pkgPath, payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	found, err := FindPackage(base, spec)
+	if err != nil || found != pkgPath {
+		t.Fatal("FindPackage:", found, err)
+	}
+
+	cardRoot := t.TempDir()
+	vol := Volume{Root: cardRoot, Serial: 9, Drive: "G:"}
+	detect := func() (Volume, error) { return vol, nil }
+
+	// Missing DCIM refused
+	if err := StagePackage(detect, vol, pkgPath, spec, nil); !errors.Is(err, ErrTarget) {
+		t.Fatal("expected ErrTarget without DCIM:", err)
+	}
+	if err := os.Mkdir(filepath.Join(cardRoot, "DCIM"), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Legacy .upd refused
+	legacy := filepath.Join(cardRoot, "MC3231e.upd")
+	if err := os.WriteFile(legacy, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := StagePackage(detect, vol, pkgPath, spec, nil); !errors.Is(err, ErrInvalid) {
+		t.Fatal("expected ErrInvalid with legacy .upd:", err)
+	}
+	_ = os.Remove(legacy)
+
+	// Stage succeeds with progress and clean verification
+	var got Progress
+	if err := StagePackage(detect, vol, pkgPath, spec, func(p Progress) { got = p }); err != nil {
+		t.Fatal("StagePackage:", err)
+	}
+	if got.Total == 0 || got.Done != got.Total {
+		t.Fatal("bad progress:", got)
+	}
+	if err := VerifyPackage(filepath.Join(cardRoot, updatePackageName), spec); err != nil {
+		t.Fatal("staged file verify:", err)
+	}
+
+	// Clean removes staged package
+	if err := CleanStagedPackage(detect, vol); err != nil {
+		t.Fatal("CleanStagedPackage:", err)
+	}
+	if _, err := os.Stat(filepath.Join(cardRoot, updatePackageName)); !os.IsNotExist(err) {
+		t.Fatal("package still exists:", err)
+	}
+
+	// Test StageFactoryRestore archives PRISM and removes FW.BIN
+	oldRestore := RestorePackage
+	RestorePackage = PackageSpec{Kind: PackageRestore, Version: 0x0152, Size: int64(len(payload)), SHA256: hex.EncodeToString(sum[:])}
+	t.Cleanup(func() { RestorePackage = oldRestore })
+
+	if err := os.MkdirAll(filepath.Join(cardRoot, "PRISM"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cardRoot, "PRISM", "FW.BIN"), []byte("fw"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cardRoot, "PRISM", "custom.LUT"), []byte("lut"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := StageFactoryRestore(detect, vol, pkgPath, nil)
+	if err != nil || archive == "" {
+		t.Fatal("StageFactoryRestore:", archive, err)
+	}
+	if _, err := os.Stat(filepath.Join(cardRoot, "PRISM")); !os.IsNotExist(err) {
+		t.Fatal("PRISM not archived:", err)
+	}
+	if _, err := os.Stat(filepath.Join(cardRoot, archive, "FW.BIN")); !os.IsNotExist(err) {
+		t.Fatal("FW.BIN not removed from archive:", err)
+	}
+	if _, err := os.Stat(filepath.Join(cardRoot, archive, "custom.LUT")); err != nil {
+		t.Fatal("custom.LUT lost:", err)
+	}
+	if err := VerifyPackage(filepath.Join(cardRoot, updatePackageName), RestorePackage); err != nil {
+		t.Fatal("staged restore verify:", err)
+	}
+}
