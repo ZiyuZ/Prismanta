@@ -35,7 +35,22 @@ func version(v string) []int {
 	}
 	return result
 }
-func Newer(a, b string) bool { return slices.Compare(version(a), version(b)) > 0 }
+
+var buildID = regexp.MustCompile(`^[0-9a-f]{8}$`)
+
+// FirmwareBase removes only our local build metadata. A source hash
+// identifies a build but has no ordering within a release.
+func FirmwareBase(v string) string {
+	base, id, ok := strings.Cut(v, "+dev.")
+	if ok && buildID.MatchString(id) && ValidFirmwareVersion(base) {
+		return base
+	}
+	return v
+}
+
+func Newer(a, b string) bool {
+	return slices.Compare(version(FirmwareBase(a)), version(FirmwareBase(b))) > 0
+}
 
 var ErrImage = errors.New("invalid G100D Prismanta firmware")
 
@@ -52,6 +67,15 @@ func Firmware(data []byte) string {
 	name, rest, ok := bytes.Cut(tail, []byte{0})
 	if !ok || !bytes.HasPrefix(rest, []byte("PRISM:LIB3\x00")) || !ValidFirmwareVersion(string(name)) || bytes.Contains(rest, prefix) {
 		return ""
+	}
+	// Development builds append an ID after the compatibility markers.
+	marker := []byte("\x00PRISM:DEV1:")
+	if _, dev, found := bytes.Cut(rest, marker); found {
+		id, extra, terminated := bytes.Cut(dev, []byte{0})
+		if !terminated || !buildID.Match(id) || bytes.Contains(extra, marker[1:]) {
+			return ""
+		}
+		return string(name) + "+dev." + string(id)
 	}
 	return string(name)
 }

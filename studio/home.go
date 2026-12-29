@@ -49,10 +49,17 @@ func (a *studio) devicePane(l lang) {
 		info := func(name, value string) {
 			ui.Row().Style(row).Children(func() { ui.Text(name).Style(muted, grow); ui.Text(value) })
 		}
+		firmware := func(label, v string) {
+			if release.FirmwareBase(v) == v {
+				info(label, "Prismanta "+v)
+				return
+			}
+			info(label, "v"+v)
+		}
 		info(t("适用原厂版本", "Supported firmware"), "V1.5")
 		ui.DynamicOn(a.firmware.Get, func(fw string) {
 			if fw != "" {
-				info(t("本机固件", "Local firmware"), "Prismanta "+fw)
+				firmware(t("本机固件", "Local firmware"), fw)
 			}
 		})
 		ui.DynamicOn(a.connection.Get, func(c camera.Connection) {
@@ -60,10 +67,10 @@ func (a *studio) devicePane(l lang) {
 				info(t("存储卡", "SD card"), c.Drive)
 			}
 			if c.Installed != "" {
-				info(t("卡上固件", "Card firmware"), "Prismanta "+c.Installed)
+				firmware(t("卡上固件", "Card firmware"), c.Installed)
 			}
 			if fw := a.firmware.Peek(); c.Drive != "" && c.Installed != "" && fw != "" && release.Newer(fw, c.Installed) {
-				ui.PrimaryButton(t("更新固件至 v", "Update to v") + fw).Style(s.Width(s.Fill), s.Height(34)).OnClick(func() {
+				ui.PrimaryButton(t("更新固件至 v", "Update to v")+fw).Style(s.Width(s.Fill), s.Height(34)).OnClick(func() {
 					a.beginIntent(intentManageCard)
 				})
 			}

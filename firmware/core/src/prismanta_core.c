@@ -1416,18 +1416,23 @@ static prismanta_key_t pm_view_key(const prismanta_app_t *a) {
     return pm_in_prefs(a) ? PRISMANTA_KEY_FN1 : PRISMANTA_KEY_DISP;
 }
 
+/* Keep the original numeric version and feature tags readable by older Studio. */
+#define PM_IMAGE_LABEL "Prismanta v" PRISMANTA_FIRMWARE_VERSION "\0PRISM:LIB3\0PRISM:VIDEO1\0PRISM:BOOT1"
+#ifdef PRISMANTA_BUILD_ID
+#define PM_VERSION_LABEL "v" PRISMANTA_BUILD_VERSION "\0" PM_IMAGE_LABEL "\0PRISM:DEV1:" PRISMANTA_BUILD_ID
+#else
+#define PM_VERSION_LABEL PM_IMAGE_LABEL
+#endif
+
 static void pm_draw_status(const prismanta_app_t *app, pm_layer_t *fb) {
     const pm_theme_t th = pm_get_theme(app->accent_mode);
     const uint8_t lang = app->lang_id;
     pm_fill_rect(fb, 0, STATUS_Y, 960, STATUS_H, 10,11,13,pm_menu_opacity(app));
     pm_fill_rect(fb, 0, STATUS_Y, 960, 2, 255,191,0,255);
     if (pm_in_prefs(app) && !app->peek_mode) {
-        /* Studio reads this same NUL-terminated label from the loader. */
-        const char *hint = "Prismanta v" PRISMANTA_FIRMWARE_VERSION "\0PRISM:LIB3\0PRISM:VIDEO1\0PRISM:BOOT1";
-        if (!app->pref_help && app->row_index <= PREF_UPDATE) {
-            hint = app->swap_dials ?
-                pm_tr(lang,"后轮换页   前轮选择   左右调整","Rear tab  Front item  L/R edit") :
-                pm_tr(lang,"前轮换页   后轮选择   左右调整","Front tab  Rear item  L/R edit");
+        const char *hint = PM_VERSION_LABEL;
+        if (app->row_index <= PREF_UPDATE) {
+            hint = pm_tr(lang,"上下换行   左右调整","Up/down row   L/R change");
         }
         pm_draw_text_center(fb,0,STATUS_Y,STATUS_HELP_X,STATUS_H,hint,0,244,245,248,255);
         pm_key_hint(fb, STATUS_HELP_X+STATUS_TUNE_W/2, STATUS_Y+STATUS_H/2, "DISP",

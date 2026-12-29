@@ -20,10 +20,12 @@ $inputDir = Join-Path $target "package-input/$mode/$tag"
 $out = Join-Path $target "packages/$mode/$tag"
 New-Item -ItemType Directory -Force -Path $inputDir,$out | Out-Null
 if ($Product -eq 'firmware' -or !$Release) {
-    cmake --preset g100d-arm-gcc
-    cmake --build --preset g100d-arm-gcc
+    # Rehearse the exact release build without changing the local preset's cache.
+    $build = Join-Path $target 'cmake/g100d-package'
+    cmake --preset g100d-arm-gcc -B $build -DPRISMANTA_DEVELOPMENT=OFF
+    cmake --build $build
     $bin = Join-Path $inputDir 'G100DLDR.BIN'
-    Copy-Item -LiteralPath (Join-Path (./studio/target.ps1 -Preset g100d-arm-gcc) 'G100DLDR.BIN') -Destination $bin
+    Copy-Item -LiteralPath (Join-Path $build 'G100DLDR.BIN') -Destination $bin
 }
 if ($Product -eq 'studio') {
     ./studio/build.ps1 -Mode build -Package

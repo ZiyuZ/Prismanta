@@ -33,7 +33,7 @@ func cardState(files map[string][]byte) CardState {
 	case "ok", "safe", "skipped", "starting", "starting_bak", "failed", "disabled", "updated", "verify_fail", "ui_fail":
 		c.LastBoot = run
 	default:
-		if kind, version, ok := strings.Cut(run, " "); ok && (kind == "ok" || kind == "ok_bak") && release.ValidFirmwareVersion(version) {
+		if kind, version, ok := strings.Cut(run, " "); ok && (kind == "ok" || kind == "ok_bak") && release.ValidFirmwareVersion(release.FirmwareBase(version)) {
 			c.LastBoot, c.BootVersion = kind, version
 		}
 	}

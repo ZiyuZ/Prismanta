@@ -76,7 +76,7 @@ func Bundle(mode, tag, dir, out, expectedFW string) error {
 		if image, fw, err = readImage(filepath.Join(dir, File)); err != nil {
 			return err
 		}
-		if fw != expectedFW || !isApp && fw != v {
+		if !ValidFirmwareVersion(fw) || fw != expectedFW || !isApp && fw != v {
 			return ErrImage
 		}
 		stamp = []byte(firmwareStamp(fw, image) + "\n")

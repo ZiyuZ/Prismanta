@@ -9,7 +9,10 @@ import (
 
 // Presentation data only: no detector, volume root, firmware bytes or device.
 func (a *studio) previewConnectCard(reader bool) {
-	const version = "0.3.0"
+	version := a.firmware.Peek()
+	if version == "" {
+		version = "0.3.0"
+	}
 	w := a.setup
 	d := &camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version}
 	if w.intent == intentManageCard {

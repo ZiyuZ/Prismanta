@@ -25,6 +25,28 @@ target_include_directories(prismanta_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/firmware/core/include
 )
 
+# The simulator and camera share the same source ID, including uncommitted
+# edits. Reconfigure on edits as well as additions, even for cmake --build.
+option(PRISMANTA_DEVELOPMENT "Mark local firmware with its source ID" ON)
+if(PRISMANTA_DEVELOPMENT)
+    file(GLOB_RECURSE firmware_inputs CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+        firmware/core/*.c firmware/core/*.h firmware/core/*.inc firmware/hal/*.h
+        firmware/targets/g100d/*.c firmware/targets/g100d/*.h firmware/targets/g100d/*.inc
+        firmware/targets/g100d/*.S firmware/targets/g100d/*.ld)
+    list(APPEND firmware_inputs CMakeLists.txt CMakePresets.json studio/cmd/fwfooter/main.go)
+    set(source_hashes "")
+    foreach(input IN LISTS firmware_inputs)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${input}")
+        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/${input}" content)
+        string(SHA256 digest "${content}")
+        string(APPEND source_hashes "${input}:${digest}\n")
+    endforeach()
+    string(SHA256 digest "${source_hashes}")
+    string(SUBSTRING "${digest}" 0 8 build_id)
+    message(STATUS "Prismanta development build: ${build_id}")
+    target_compile_definitions(prismanta_core PUBLIC PRISMANTA_BUILD_ID="${build_id}")
+endif()
+
 if(CMAKE_CROSSCOMPILING OR PRISMANTA_ENABLE_SANITIZERS)
     add_library(prismanta_g100d STATIC
         firmware/targets/g100d/g100d_hal.c

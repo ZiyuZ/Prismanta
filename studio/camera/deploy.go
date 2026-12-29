@@ -128,7 +128,9 @@ func config(p film.Preferences, old []byte) []byte {
 	return text.Bytes()
 }
 func request(image []byte, version string) []byte {
-	return fmt.Appendf(nil, "prism-update-v1\nversion=%s\nsize=%d\ncrc32=%08X\n", version, len(image), crc32.ChecksumIEEE(image))
+	// Older loaders reserve only 16 bytes for this field. The CRC covers
+	// the exact build, and BOOT.RUN records its full ID on successful boot.
+	return fmt.Appendf(nil, "prism-update-v1\nversion=%s\nsize=%d\ncrc32=%08X\n", release.FirmwareBase(version), len(image), crc32.ChecksumIEEE(image))
 }
 
 // Bind both operations to the volume and file snapshot shown at confirmation.

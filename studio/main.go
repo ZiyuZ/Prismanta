@@ -255,11 +255,11 @@ func main() {
 		a.downloads.Set(settings.Downloads)
 		exe, _ := os.Executable()
 		a.folder = filepath.Dir(exe)
+		image, _ := release.Preferred(a.folder)
+		a.firmware.Set(release.Firmware(image))
 		if !options.dryRun {
 			a.detect = camera.Detect
 			a.device = camera.Backend(a.folder)
-			image, _ := release.Preferred(a.folder)
-			a.firmware.Set(release.Firmware(image))
 		}
 		if a.startSim(options) {
 			return

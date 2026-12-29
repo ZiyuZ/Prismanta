@@ -46,12 +46,12 @@ func (u *Updates) consider(item Listing, fw string) {
 	if !isApp {
 		var ok bool
 		v, ok = strings.CutPrefix(item.Tag, "firmware-g100d-v")
-		if !ok || strings.Contains(v, "-") {
+		if !ok || !ValidFirmwareVersion(v) {
 			return
 		}
 		dest, installed, limit = &u.Firmware, fw, 2<<20
 	}
-	if !Newer(v, installed) || !Newer(v, dest.Version) || strings.Contains(v, "-") && !strings.Contains(Studio, "-") {
+	if strings.Contains(v, "+") || !Newer(v, installed) || !Newer(v, dest.Version) || strings.Contains(v, "-") && !strings.Contains(Studio, "-") {
 		return
 	}
 	name := archiveName(v, isApp)
@@ -200,7 +200,7 @@ func (u Update) unpack(b []byte) (map[string][]byte, error) {
 		budget -= int64(len(body))
 	}
 	v := Firmware(data[File])
-	if v == "" || fw && v != u.Version {
+	if !ValidFirmwareVersion(v) || fw && v != u.Version {
 		return nil, invalid
 	}
 	var m manifest

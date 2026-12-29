@@ -1119,8 +1119,8 @@ static bool start_reload(g100d_lcd_t *lcd) {
         !install_reload_stub((uint32_t)(uintptr_t)__osd_start, len, g_state.task_id)) {
         if (armed_boot) {
             (void)record_boot((g_state.boot_flags & PRISM_FLAG_FALLBACK_BAK) != 0u
-                                  ? "ok_bak " PRISMANTA_FIRMWARE_VERSION "\n"
-                                  : "ok " PRISMANTA_FIRMWARE_VERSION "\n");
+                                  ? "ok_bak " PRISMANTA_BUILD_VERSION "\n"
+                                  : "ok " PRISMANTA_BUILD_VERSION "\n");
         }
         (void)install_verified_hooks();
         if (g_app.library) prismanta_video_notice(&g_app,video_apply(g_library.video));
@@ -1317,8 +1317,8 @@ static void ui_task(uint32_t argument) {
                 video_start();
                 g_state.boot_status = PRISM_BOOT_ACTIVE;
                 if ((g_state.boot_flags & PRISM_FLAG_FALLBACK_BAK) != 0u) {
-                    (void)record_boot("ok_bak " PRISMANTA_FIRMWARE_VERSION "\n");
-                } else if (record_boot("ok " PRISMANTA_FIRMWARE_VERSION "\n")) {
+                    (void)record_boot("ok_bak " PRISMANTA_BUILD_VERSION "\n");
+                } else if (record_boot("ok " PRISMANTA_BUILD_VERSION "\n")) {
                     acknowledge_update_marker();
                 }
                 if ((g_state.boot_flags & PRISM_FLAG_LOADER_ARMED) != 0u) {
