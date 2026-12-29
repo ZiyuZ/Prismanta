@@ -527,6 +527,14 @@ func TestStudio(t *testing.T) {
 		t.Fatal(tt.Texts())
 	}
 	snap("films")
+	a.filmFilter.query.Set("NC")
+	tt.Advance(time.Second)
+	if _, ok := tt.Find("切换胶片选择 · Classic Neg"); !ok {
+		t.Fatal("Classic Neg missing from search", tt.Texts())
+	}
+	snap("film-search-nc")
+	a.filmFilter.query.Set("")
+	tt.Advance(time.Second)
 	a.askToClose()
 	tt.Advance(time.Second)
 	snap("close-sync")

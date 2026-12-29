@@ -213,8 +213,16 @@ func TestAllFilms(t *testing.T) {
 	for i := range s.Films {
 		s.Films[i].Excluded = false
 	}
+	films, err := film.Library()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resources := len(s.LUTs)
+	for _, f := range films {
+		resources += len(f.Versions)
+	}
 	c, l, err := build(s, layout{})
-	if err != nil || l.films != 98 || len(c.resources) != 311+len(s.LUTs) {
+	if err != nil || l.films != len(films) || len(c.resources) != resources {
 		t.Fatal(len(c.resources), l.films, err)
 	}
 	idx, err := decodeIndex(c.index)

@@ -30,6 +30,11 @@ if ($Product -eq 'studio') {
     Copy-Item -LiteralPath (Join-Path $target 'mygo/release/prismanta-studio.exe') -Destination $inputDir
 }
 Copy-Item -LiteralPath 'third_party/nova/LICENSE' -Destination (Join-Path $inputDir 'NOVA-LICENSE.txt')
+if ($Product -eq 'studio') {
+    # Older updaters require the exact archive file list.
+    $license = Get-Content -LiteralPath 'third_party/t3mujinpack/LICENSE' -Raw
+    Add-Content -LiteralPath (Join-Path $inputDir 'NOVA-LICENSE.txt') -Value "`nt3mujinpack`n`n$license" -Encoding utf8
+}
 Copy-Item -LiteralPath 'third_party/nova/OFL-Barlow.txt' -Destination (Join-Path $inputDir 'Barlow-OFL.txt')
 Copy-Item -LiteralPath 'firmware/core/src/UI_FONT_LICENSE.txt' -Destination (Join-Path $inputDir 'NotoSansSC-OFL.txt')
 foreach ($doc in 'README.md','README.zh-CN.md') {

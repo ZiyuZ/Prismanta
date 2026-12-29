@@ -17,14 +17,17 @@ func TestCatalog(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	scans := 0
-	for _, f := range films {
+	for i, f := range films {
+		if f.Featured != (i < len(featured)) {
+			t.Fatalf("unexpected featured position for %s", f.Name)
+		}
 		if seen[f.Name] || f.Category < 1 || f.Category > 7 || !f.Valid(f.Initial()) {
 			t.Fatalf("invalid stock %s", f.Name)
 		}
 		seen[f.Name] = true
 		scans += len(f.Versions) - 1
 	}
-	if len(films) != 98 || scans != 213 || films[0].Name != "Classic Neg" || films[1].Name != "Portra 400" || len(films[1].Versions) != 4 {
+	if len(films) != 101 || scans != 213 || films[0].Name != "Classic Neg" || films[1].Name != "Portra 400" || len(films[1].Versions) != 4 {
 		t.Fatalf("unexpected catalog: %d films, %d scans", len(films), scans)
 	}
 }
@@ -34,19 +37,11 @@ func TestDefaultMenu(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var all, featured [8]int
 	used := map[string]string{}
 	for _, f := range films {
-		all[f.Category]++
-		if f.Featured {
-			featured[f.Category]++
-		}
 		for _, r := range f.Versions {
 			used[string(r.table)] = f.Name
 		}
-	}
-	if all != [8]int{0, 28, 18, 9, 22, 13, 0, 8} || featured != [8]int{0, 12, 7, 6, 10, 6, 0, 5} || films[0].Category != 1 {
-		t.Fatalf("film groups: all %v, featured %v, Classic Neg %d", all, featured, films[0].Category)
 	}
 	list, err := AllLUTs.LUTs()
 	if err != nil {

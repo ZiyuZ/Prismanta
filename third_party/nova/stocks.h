@@ -349,6 +349,9 @@ static const filmspec filmdb[] = {
     PM_STOCK("TimeZero Exp", "POLAROID", "TIMEZERO EXP", "PX", "INST", 8, 3, 2),
     PM_STOCK("Aerochrome IR", "KODAK", "AEROCHROME", "IR", "ALT", 2, 4, 0),
     PM_STOCK("X-T3 Sepia", "FUJIFILM", "X-T3 SEPIA", "IR", "ALT", 6, 5, 1),
+    PM_STOCK("Fuji Fortia SP 50", "FUJIFILM", "FORTIA SP", "50", "E-6", R_GREEN, R_CRIMSON, LS_BAND),
+    PM_STOCK("Kodak ColorPlus 200", "KODAK", "COLORPLUS", "200", "C-41", R_RED, R_AMBER, LS_CAP),
+    PM_STOCK("Kodak E100G", "KODAK", "E100G", "100", "E-6", R_BLUE, R_AMBER, LS_STRIPES),
 #undef PM_STOCK
 };
 static const filmspec SPEC_CARD = {

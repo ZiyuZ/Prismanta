@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
 	"github.com/egoist/mygo"
@@ -415,14 +414,14 @@ func (a *studio) filmList(l lang) func() bool {
 	shown := ui.NewMemoFunc(func() []string {
 		group := groups[filter.category.Get()]
 		set := filter.scope.Get()
-		q := strings.ToLower(strings.TrimSpace(filter.query.Get()))
+		q := filter.query.Get()
 		var out []string
 		for _, name := range a.order.Get() {
 			f := a.slots[name]
 			if set == 1 && !f.included.Get() || set == 2 && f.included.Get() {
 				continue
 			}
-			if (group == 0 || group == f.Category) && strings.Contains(strings.ToLower(f.Brand+" "+name), q) {
+			if (group == 0 || group == f.Category) && f.Matches(q) {
 				out = append(out, name)
 			}
 		}
@@ -433,7 +432,7 @@ func (a *studio) filmList(l lang) func() bool {
 			ui.Text(t("胶片库", "Films")).Style(headline)
 			ui.Text(func() string { return fmt.Sprintf("%d / %d", len(a.selectedFilms()), len(a.slots)) }).Style(small).Tooltip(t("已选 / 全部", "Selected / Total"))
 		})
-		ui.SearchField(filter.query).Placeholder(t("搜索胶片或品牌", "Search film or brand")).Label(t("搜索", "Search"))
+		ui.SearchField(filter.query).Placeholder(t("搜索胶片、缩写或品牌", "Film, initials or brand")).Label(t("搜索", "Search"))
 		indexSelect(filter.category, options, t("分类", "Category"))
 		ui.Segmented(filter.scope, t("全部", "All"), t("已选", "Selected"), t("未选", "Unused")).FillEqually().Label(t("胶片筛选", "Film filter"))
 		identity := func(name string) string { return name }

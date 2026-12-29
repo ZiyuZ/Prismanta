@@ -2,7 +2,8 @@ package film
 
 // Catalog indices in the initial display order, followed by unlisted stocks.
 var featured = [...]int{
-	0, 2, 13, 18, 1, 5, 10, 14, 21, 22, 23, 4, 7, 19, 83, 88,
+	0, 2, 13, 18, 1, 5, 10, 98, // Velvia 50 followed by Fortia SP 50
+	14, 21, 22, 23, 4, 7, 19, 83, 88,
 	3, 29, 6, 8, 34, 42, // Portra 160/800, UltraMax, Superia, Reala, ProNeg Hi
 	11, 12, 46, 52, // Provia, Kodachrome, Astia, E100VS
 	15, 16, 17, 59, // CineStill 50D, Vision3, Eterna
@@ -119,4 +120,7 @@ var catalog = [...]stock{
 	{"TimeZero Exp", "POLAROID", "", 5, 0, 0, 0, 9},
 	{"Aerochrome IR", "KODAK", "", 7, 0, 0, 0, 0},
 	{"X-T3 Sepia", "FUJIFILM", "", 7, 0, 0, 0, 0},
+	{"Fortia SP 50", "FUJIFILM", "50", 2, 0, 0, 0, 0},
+	{"ColorPlus 200", "KODAK", "200", 1, 0, 0, 1, 0},
+	{"Kodak E100G", "KODAK", "100", 2, 0, 0, 0, 0},
 }
