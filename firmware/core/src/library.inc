@@ -427,6 +427,15 @@ int prismanta_library_save(prismanta_app_t *a) {
         return 0;
     lib_store_tuning(l, a);
     uint8_t *p = l->layout;
+    /* A USB write can replace the library while this menu still holds the
+     * old index. Never overwrite Studio's newer slot on close or reload. */
+    const uint32_t old = lib_u32(p + 4);
+    const unsigned slot = (old + 1u) & 1u;
+    const int size = l->read(lib_file(slot), l->work->scratch, PM_LAYOUT_BYTES);
+    if (lib_valid(l->work->scratch, size, slot) > old) {
+        l->error = 2u;
+        return -1;
+    }
     /* Compact the working catalog only at commit. Unpinned LUTs need a
      * persistent row only while selected or when they carry custom tuning. */
     uint8_t *out = l->work->scratch;
@@ -469,7 +478,7 @@ int prismanta_library_save(prismanta_app_t *a) {
     out[22] = a->update_mode;
     out[23] = lib_display(a);
     const size_t len = header + stride * (size_t)count;
-    const uint32_t sum = lib_sum(l->work->scratch + 12, len - 12u), old = lib_u32(p + 4);
+    const uint32_t sum = lib_sum(l->work->scratch + 12, len - 12u);
     if (lib_u32(p + 8) == (sum ^ old)) {
         if (l->error == 2u) l->error = 0u;
         return 0;

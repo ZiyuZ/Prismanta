@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -274,5 +275,58 @@ func TestStagePackageAndFactoryRestore(t *testing.T) {
 	}
 	if err := VerifyPackage(filepath.Join(cardRoot, updatePackageName), restoreSpec); err != nil {
 		t.Fatal("staged restore package verify:", err)
+	}
+	original := vol
+	vol.Serial++
+	if err := CleanRestorePackage(detect, original, restoreSpec); !errors.Is(err, ErrTarget) {
+		t.Fatal("accepted a different card", err)
+	}
+	vol = original
+	vol.Drive = "H:"
+	bad := restoreSpec
+	bad.SHA256 = strings.Repeat("0", 64)
+	if err := CleanRestorePackage(detect, original, bad); !errors.Is(err, ErrInvalid) {
+		t.Fatal("wrong digest", err)
+	}
+	file := filepath.Join(cardRoot, updatePackageName)
+	if err := VerifyPackage(file, restoreSpec); err != nil {
+		t.Fatal("rejected cleanup modified file", err)
+	}
+	calls := 0
+	changed := func() (Volume, error) {
+		calls++
+		if calls == 2 {
+			if err := os.WriteFile(file, []byte("replacement"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return vol, nil
+	}
+	if err := CleanRestorePackage(changed, original, restoreSpec); !errors.Is(err, ErrChanged) {
+		t.Fatal("accepted modified restore package", err)
+	}
+	if contents, err := os.ReadFile(file); err != nil || string(contents) != "replacement" {
+		t.Fatal("replacement not preserved", err)
+	}
+	if err := os.WriteFile(file, payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CleanRestorePackage(detect, original, restoreSpec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("restore file left behind", err)
+	}
+	if err := os.WriteFile(file, payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := &Deployment{Target: vol, detect: detect, CardState: CardState{StagedPackage: true}}
+	vol.Serial++
+	if err := d.CleanStaged(); !errors.Is(err, ErrTarget) {
+		t.Fatal("reader card changed", err)
+	}
+	vol = d.Target
+	if err := d.CleanStaged(); err != nil {
+		t.Fatal(err)
 	}
 }

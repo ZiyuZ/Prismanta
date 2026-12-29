@@ -60,7 +60,7 @@ type installation struct {
 	image                          *ui.Signal[[]byte]
 	plan                           *camera.Deployment
 	backup                         *ui.Signal[bool]
-	mode, selection, configuration *ui.Signal[int]
+	selection, configuration       *ui.Signal[int]
 	status                         *ui.Signal[string]
 	reader, waitRemoval, activated bool
 	reactivating                   bool
@@ -74,6 +74,7 @@ type installation struct {
 	resourceBack                   step
 	archive                        string
 	cardAction                     installOperation
+	ejectErr                       error
 	initialPreset                  int
 	generation                     int
 }
@@ -81,14 +82,10 @@ type installation struct {
 func newInstallation() *installation {
 	return &installation{
 		task: ui.NewSignal(idle), transferred: ui.NewSignal(camera.Progress{}),
-		backup: ui.NewSignal(true), mode: ui.NewSignal(0), selection: ui.NewSignal(featuredPreset), configuration: ui.NewSignal(0),
+		backup: ui.NewSignal(true), selection: ui.NewSignal(featuredPreset), configuration: ui.NewSignal(0),
 		status: ui.NewSignal(""), image: ui.NewSignalFunc[[]byte](nil, nil),
 		resourcePhase: ui.NewSignal(""), resourceErr: ui.NewSignal(""),
 	}
-}
-
-func (w *installation) firstInstall() bool {
-	return w.plan != nil && !w.plan.Existing && w.plan.Installed == ""
 }
 
 // A matching firmware file alone is not a complete installation.
@@ -125,13 +122,8 @@ func (a *studio) beginIntent(intent wizardIntent) {
 	switch intent {
 	case intentInstallPersistent:
 		w.persistent = true
-		w.mode.Set(1)
 		a.flow.Set(connect)
-	case intentInstallRAM:
-		w.persistent = false
-		w.mode.Set(0)
-		a.flow.Set(connect)
-	case intentManageCard:
+	case intentInstallRAM, intentManageCard:
 		a.flow.Set(connect)
 	case intentReactivate:
 		w.reactivating = true
@@ -179,13 +171,6 @@ func (a *studio) prepareInstallation() func(camera.Detector) (*camera.Deployment
 		}
 		return camera.Prepare(detect, image)
 	}
-}
-
-func (a *studio) cardDetector() camera.Detector {
-	if a.setup != nil && a.setup.reader && a.setup.plan != nil {
-		return camera.Reader(a.setup.plan.Target.Root)
-	}
-	return a.detect
 }
 
 // Invalidate pending polls and file dialogs when the user changes steps.
@@ -315,7 +300,13 @@ func (a *studio) installError(err error) {
 	}
 	a.notice(t("安装暂停", "Installation paused"), msg)
 }
-func (a *studio) chooseReader() { a.chooseSource(mygo.OpenDialogOptions{Directory: true}) }
+func (a *studio) chooseReader() {
+	if a.setup.intent != intentManageCard || a.flow.Peek() != connect || a.dryRun {
+		return
+	}
+	a.chooseSource(mygo.OpenDialogOptions{Directory: true, Title: lang(a.english.Peek()).t(
+		"选择已安装 Prismanta 的存储卡根目录", "Select the root of a card with Prismanta installed")})
+}
 func (a *studio) pickFirmware() {
 	a.chooseSource(mygo.OpenDialogOptions{Title: release.File, Filters: []mygo.FileFilter{{Name: "Prismanta", Extensions: []string{"bin"}}}})
 }
@@ -323,6 +314,7 @@ func (a *studio) pickFirmware() {
 func (a *studio) chooseSource(opts mygo.OpenDialogOptions) {
 	w, c := a.setup, ui.Current()
 	current, prepare := a.installationStep(), a.prepareInstallation()
+	previous, reader := w.plan, w.reader
 	opts.Parent = a.window
 	go func() {
 		paths, err := mygo.Dialog.Open(opts)
@@ -333,6 +325,9 @@ func (a *studio) chooseSource(opts mygo.OpenDialogOptions) {
 				plan, err = prepare(camera.Reader(paths[0]))
 			} else {
 				image, err = release.ReadFirmware(paths[0])
+				if err == nil && previous != nil {
+					plan, err = previous.WithImage(image)
+				}
 			}
 		}
 		c.Post(func() {
@@ -347,15 +342,18 @@ func (a *studio) chooseSource(opts mygo.OpenDialogOptions) {
 					return
 				}
 			case plan != nil:
-				a.showReview(plan, true)
+				if image != nil {
+					w.image.Set(image)
+				}
+				a.showReview(plan, opts.Directory || reader)
+				if image != nil {
+					// The review step didn't change, but the version and available
+					// actions must reflect the replacement image.
+					a.reload.Set(a.reload.Peek() + 1)
+				}
 				return
 			case image != nil:
 				w.image.Set(image)
-				if a.flow.Peek() == review || a.flow.Peek() == manageCard {
-					w.plan, w.reader = nil, false
-					a.flow.Set(connect)
-					return
-				}
 			}
 			if a.flow.Peek() == connect {
 				w.status.Set("")
@@ -596,6 +594,10 @@ const (
 
 func (a *studio) showReview(plan *camera.Deployment, reader bool) {
 	w := a.setup
+	if reader && w.intent != intentManageCard {
+		a.installError(camera.ErrTarget)
+		return
+	}
 	w.plan, w.reader = plan, reader
 	w.cleaned = false
 	w.configuration.Set(0)
@@ -659,6 +661,10 @@ func (a *studio) startPersistentInstall() {
 func (a *studio) deployCard(pkgs *camera.LocalPackages) {
 	t := lang(a.english.Peek()).t
 	w := a.setup
+	if w.intent == intentManageCard && !w.plan.Existing {
+		a.installError(camera.ErrInstall)
+		return
+	}
 	reset := w.plan.Existing && w.configuration.Peek() == 1
 	english, backup := a.english.Peek(), w.backup.Peek()
 	var shelf film.Shelf
@@ -703,7 +709,7 @@ func (a *studio) deployCard(pkgs *camera.LocalPackages) {
 
 func (a *studio) stageLoaderPackage(pkgs *camera.LocalPackages) {
 	w := a.setup
-	detect := a.cardDetector()
+	detect := a.detect
 	target := w.plan.Target
 	enable := w.plan.Disabled
 	a.installTask(stagingLoader, func(report func(camera.Progress)) func() {
@@ -728,7 +734,7 @@ func (a *studio) startFactoryRestore() {
 	w := a.setup
 	w.restoring = true
 	a.ensureLocalPackages(restoreReview, func(pkgs *camera.LocalPackages) {
-		detect := a.cardDetector()
+		detect := a.detect
 		target := w.plan.Target
 		a.installTask(stagingRestore, func(report func(camera.Progress)) func() {
 			archive, err := camera.StageFactoryRestore(detect, target, pkgs.RestorePath, pkgs.RestoreSpec, report)
@@ -755,27 +761,15 @@ func (a *studio) cleanupRestoreCard() {
 	w := a.setup
 	t := lang(a.english.Peek()).t
 	a.installTask(cleaning, func(_ func(camera.Progress)) func() {
-		var det camera.Detector
-		var vol camera.Volume
-		var err error
-		if a.detect != nil {
-			det = a.detect
-			vol, err = det()
-		} else {
-			err = camera.ErrMissing
-		}
-		if errors.Is(err, camera.ErrMissing) && w.reader && w.plan != nil {
-			det = camera.Reader(w.plan.Target.Root)
-			vol, err = det()
-		}
-		if err == nil {
-			err = camera.CleanStagedPackage(det, vol)
+		err := camera.ErrMissing
+		if a.detect != nil && w.plan != nil && w.localPkgs != nil {
+			err = camera.CleanRestorePackage(a.detect, w.plan.Target, w.localPkgs.RestoreSpec)
 		}
 		return func() {
-			if errors.Is(err, camera.ErrMissing) {
-				a.notice(t("未检测到存储卡", "SD card not detected"),
-					t("请将相机以 PC (Storage) 模式重新连接电脑，或插入读卡器后重试；也可选择「稍后清理」。",
-						"Reconnect the camera in PC (Storage) mode or insert the SD card into a reader and retry, or choose Clean up later."))
+			if errors.Is(err, camera.ErrMissing) || errors.Is(err, camera.ErrTarget) || errors.Is(err, camera.ErrInvalid) {
+				a.notice(t("未清理恢复文件", "Restore file left untouched"),
+					t("请将原存储卡装回相机，以 PC (Storage) 模式重新连接。仅清理本次写入的恢复文件。也可选择「稍后清理」。",
+						"Reconnect the camera in PC (Storage) mode with the original card. Only the verified restore file can be removed. You can also choose Clean up later."))
 				return
 			}
 			if err != nil {
@@ -793,10 +787,16 @@ func (a *studio) cleanupRestoreCard() {
 
 func (a *studio) cleanStagedOnCard() {
 	w := a.setup
-	detect := a.cardDetector()
-	target := w.plan.Target
+	t := lang(a.english.Peek()).t
+	a.confirmDestructive(t("清理更新包？", "Remove update package?"), w.plan.Target.Drive+"   G100DV15.bin\n\n"+
+		t("确认已完成机身升级或恢复后再删除。", "Delete this file only after the camera update or restore has finished."),
+		action{t("确认删除", "Delete"), a.removeStagedOnCard})
+}
+
+func (a *studio) removeStagedOnCard() {
+	w := a.setup
 	a.installTask(cleaning, func(_ func(camera.Progress)) func() {
-		err := camera.CleanStagedPackage(detect, target)
+		err := w.plan.CleanStaged()
 		return func() {
 			if err != nil {
 				a.installError(err)
@@ -868,17 +868,7 @@ func (a *studio) finishCardTask(err error) {
 		a.openInstaller()
 		a.installError(err)
 	case w.reader:
-		if w.restoring {
-			a.flow.Set(cameraUpdate)
-		} else if w.persistent {
-			if w.plan != nil && w.plan.Existing {
-				a.startService()
-			} else {
-				a.flow.Set(shortcut)
-			}
-		} else {
-			a.flow.Set(complete)
-		}
+		a.flow.Set(complete)
 	default:
 		a.ejectCamera()
 	}
@@ -886,12 +876,13 @@ func (a *studio) finishCardTask(err error) {
 
 func (a *studio) ejectCamera() {
 	w := a.setup
-	a.installTask(ejecting, func(_ func(camera.Progress)) func() {
-		err := a.device.Eject(w.plan.Target.Root)
+	a.installTask(ejecting, func(report func(camera.Progress)) func() {
+		err := a.device.Eject(w.plan.Target.Root, report)
 		return func() {
+			w.ejectErr = err
 			if err != nil {
-				w.status.Set("eject")
 				a.flow.Set(eject)
+				a.reload.Set(a.reload.Peek() + 1)
 				return
 			}
 			a.afterEject()

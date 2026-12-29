@@ -9,6 +9,7 @@ import (
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
 	"github.com/ZiyuZ/Prismanta/studio/film"
+	"github.com/ZiyuZ/Prismanta/studio/release"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -34,12 +35,19 @@ func (a *studio) checkConnection() {
 		return
 	}
 	a.probeID++
-	id, c, detect := a.probeID, ui.Current(), a.detect
+	id, c, detect, folder := a.probeID, ui.Current(), a.detect, a.folder
 	go func() {
 		next := camera.Probe(detect)
+		var localVer string
+		if img, err := release.Preferred(folder); err == nil {
+			localVer = release.Firmware(img)
+		}
 		c.Post(func() {
 			if a.closing || id != a.probeID || a.flow.Peek() != desktop {
 				return
+			}
+			if localVer != "" && localVer != a.firmware.Peek() {
+				a.firmware.Set(localVer)
 			}
 			prev := a.connection.Peek()
 			a.connection.Set(next)
@@ -47,6 +55,16 @@ func (a *studio) checkConnection() {
 				return
 			}
 			t := lang(a.english.Peek()).t
+			if prev.Drive != next.Drive && next.Installed != "" && localVer != "" && release.Newer(localVer, next.Installed) {
+				a.ask(
+					t("发现新版固件", "Firmware update available"),
+					fmt.Sprintf(t("存储卡当前为 Prismanta v%s，本机已有 v%s。是否现在更新存储卡固件？",
+						"The SD card has Prismanta v%s, and v%s is available locally. Update the SD card now?"), next.Installed, localVer),
+					a.cancel(),
+					action{t("立即更新", "Update now"), func() { a.beginIntent(intentManageCard) }},
+				)
+				return
+			}
 			if a.cameraChanged() {
 				c.Toast(t("已连接 G100D，机身设置有变化。点击同步图标查看差异。", "G100D connected. Camera settings changed. Select Sync to review."))
 			} else if prev.Drive != next.Drive {

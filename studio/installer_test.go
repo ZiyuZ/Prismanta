@@ -18,15 +18,19 @@ type installFixture struct {
 	root      string
 	phase     atomic.Int32
 	ejections int
+	ejectErr  error
 	interrupt bool
 }
 
-func (f *installFixture) Eject(root string) error {
+func (f *installFixture) Eject(root string, report func(camera.Progress)) error {
 	if root != f.root {
 		return camera.ErrTarget
 	}
 	f.ejections++
-	return nil
+	if f.ejectErr != nil {
+		report(camera.Progress{Done: 4, Total: 5})
+	}
+	return f.ejectErr
 }
 func (f *installFixture) DetectService() (camera.ServiceState, error) {
 	switch f.phase.Load() {
@@ -130,16 +134,18 @@ func testInstall(t *testing.T, interrupt bool) {
 	a.device = device
 	a.start(launch{fresh: true})
 	tt := ui.NewTester(a.view, 940, 640)
+	defer tt.Close()
 	wait := func(st step) {
 		t.Helper()
 		waitForWizard(t, tt, func() bool { return a.flow.Peek() == st && !a.writing })
 	}
-	click := func(label string) {
+	click := testClick(t, tt, time.Second)
+	reopen := func() {
 		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err, tt.Texts())
-		}
-		tt.Advance(time.Second)
+		click("完成")
+		wait(desktop)
+		click("安装向导")
+		wait(chooseAction)
 	}
 	wait(welcome)
 	click("安装与管理")
@@ -157,6 +163,7 @@ func testInstall(t *testing.T, interrupt bool) {
 	if _, err = os.Stat(filepath.Join(root, "PRISM")); !os.IsNotExist(err) {
 		t.Fatal("automatic write")
 	}
+	defaults := a.entries()
 	click("写入固件和资源")
 	wait(shortcut)
 	click("已确认，开始激活")
@@ -186,15 +193,19 @@ func testInstall(t *testing.T, interrupt bool) {
 	wait(chooseAction)
 	click("更新与管理存储卡")
 	wait(manageCard)
-	click("重新写入固件")
+	device.ejectErr = camera.ErrEjectBusy
+	click("保留配置并重写")
+	wait(eject)
+	if !tt.HasText("尝试 5 次后") {
+		t.Fatal("missing exhausted retries", tt.Texts())
+	}
+	device.ejectErr = nil
+	click("重试弹出")
 	wait(complete)
 	if a.setup.activated || device.phase.Load() != 7 {
 		t.Fatal("file update should skip activation")
 	}
-	click("完成")
-	wait(desktop)
-	click("安装向导")
-	wait(chooseAction)
+	reopen()
 	device.phase.Store(1)
 	ejections := device.ejections
 	click("重新激活（RAM）")
@@ -202,27 +213,32 @@ func testInstall(t *testing.T, interrupt bool) {
 	if !a.setup.activated || device.phase.Load() != 7 || device.ejections != ejections {
 		t.Fatal("expected direct reactivation without storage", tt.Texts())
 	}
-	click("完成")
-	wait(desktop)
-	click("安装向导")
-	wait(chooseAction)
+	reopen()
 	click("更新与管理存储卡")
 	wait(manageCard)
+	click("清除配置并重写…")
+	click("清除配置并写入")
+	wait(complete)
+	if !tt.HasText("关机后再开机") || !tt.HasText("恢复默认配置") || !a.entries().Equal(defaults) {
+		t.Fatal("reset should restart with the featured shelf", tt.Texts())
+	}
+	reopen()
+	click("更新与管理存储卡")
+	wait(manageCard)
+	click("更多操作")
 	click("移除固件…")
 	click("取消")
 	if _, err = os.Stat(filepath.Join(root, "PRISM", "FW.BIN")); err != nil {
 		t.Fatal(err)
 	}
+	click("更多操作")
 	click("移除固件…")
 	click("确认移除")
 	wait(complete)
 	if a.setup.archive == "" || tt.HasText("重启后未加载？重新激活") || a.setup.activated {
 		t.Fatal("wrong removal result", tt.Texts())
 	}
-	click("完成")
-	wait(desktop)
-	click("安装向导")
-	wait(chooseAction)
+	reopen()
 	click("安装（RAM）")
 	wait(review)
 	if !tt.HasText("精选") || a.setup.plan.Update {

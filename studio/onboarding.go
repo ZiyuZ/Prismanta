@@ -161,19 +161,38 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 			// All actions are presented directly in the main panel.
 		case connect:
 			if a.dryRun {
-				primary(t("下一步", "Next"), a.previewConnectCard)
+				if w.intent == intentManageCard {
+					textButton(nil, t("使用读卡器", "Use card reader"), func() { a.previewConnectCard(true) })
+				}
+				primary(t("下一步", "Next"), func() { a.previewConnectCard(false) })
 				return
 			}
 			if page.route != restoreStockRoute {
 				a.firmwareFileButton(l).Style(height)
 			}
-			textButton(nil, t("使用读卡器", "Use card reader"), a.chooseReader)
+			if w.intent == intentManageCard {
+				textButton(nil, t("使用读卡器", "Use card reader"), a.chooseReader)
+			}
 		case restoreReview:
-			primary(t("下一步，连接存储卡", "Next: Connect SD card"), func() {
+			primary(t("下一步，连接相机", "Next: Connect camera"), func() {
 				w.status.Set("")
 				a.flow.Set(connect)
 			})
 		case prepareResources:
+			if a.dryRun {
+				ui.DynamicOn(w.resourcePhase.Get, func(phase string) {
+					if phase == "error" {
+						primary(t("重试下载", "Retry download"), a.previewPrepareResources)
+					} else if phase == "downloading" {
+						textButton(nil, t("模拟下载中断", "Simulate interruption"), func() {
+							w.generation++
+							w.resourceErr.Set(t("演练模式下已模拟网络中断。", "Simulated network interruption."))
+							w.resourcePhase.Set("error")
+						})
+					}
+				})
+				return
+			}
 			textButton(nil, t("打开官方下载页", "Open Panasonic page"), func() { openExternalURL(camera.OfficialPageURL) })
 			textButton(folderIcon, t("选择本地文件", "Choose local file"), a.pickOfficialFirmwareFile)
 			ui.Show(func() bool { return w.resourcePhase.Get() == "error" }, func() {
@@ -189,31 +208,14 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 			textButton(nil, t("稍后清理", "Clean up later"), func() { a.flow.Set(complete) })
 			primary(t("清理恢复文件", "Remove restore files"), a.cleanupRestoreCard)
 		case manageCard:
-			d := w.plan
-			if d != nil && !page.canManage && !d.Existing {
+			if !page.canManage {
 				primary(t("返回选择安装", "Back to install"), a.openInstaller)
 				return
 			}
-			if d != nil && !page.newer {
-				ui.DynamicOn(w.configuration.Get, func(choice int) {
-					if choice == 1 {
-						primary(t("写入固件并恢复默认配置", "Write firmware and restore defaults"), a.deploy)
-						return
-					}
-					label := t("写入固件", "Write firmware")
-					switch {
-					case page.route == repairRoute:
-						label = t("修复固件", "Repair firmware")
-					case page.same:
-						label = t("重新写入固件", "Rewrite firmware")
-					case d.Update:
-						label = t("写入更新", "Write update")
-					}
-					primary(label, a.deploy)
-				})
-				return
+			a.cardTools(l, page)
+			if page.newer {
+				primary(t("完成", "Done"), exit)
 			}
-			primary(t("完成", "Done"), exit)
 		case review:
 			if page.route == installPersistentRoute {
 				primary(t("下一步，准备固件", "Next: Prepare firmware"), a.startPersistentInstall)

@@ -51,7 +51,7 @@ type Device interface {
 	Activate(Progress, func(Progress)) (Activation, error)
 	InspectBody([]byte) (BodyState, error)
 	StagePublicKey([]byte, func(Progress)) (Activation, error)
-	Eject(string) error
+	Eject(string, func(Progress)) error
 }
 
 var ErrCleanup = errors.New("driver certificate cleanup failed")
@@ -260,18 +260,41 @@ func (d *USB) installDriver() (DriverResult, error) {
 	return "", windows.ERROR_NOT_READY
 }
 
+var ErrEjectBusy = errors.New("storage still in use")
+
 // pm_eject checks the G100D storage parent and physical disk on every
 // attempt, and pins both identities across a temporary Windows veto.
-func (d *USB) Eject(root string) error {
+func (d *USB) Eject(root string, report func(Progress)) error {
 	p, err := windows.UTF16PtrFromString(strings.TrimSuffix(root, "\\"))
 	if err != nil {
 		return err
 	}
 	var node, disk C.DWORD
-	// Give Windows time to release the volume after the last file closes.
-	for _, delay := range []time.Duration{750 * time.Millisecond, 750 * time.Millisecond, 1500 * time.Millisecond} {
-		time.Sleep(delay)
-		code := windows.Errno(C.pm_eject((*C.WCHAR)(unsafe.Pointer(p)), &node, &disk))
+	err = retryEject(time.Sleep, func() windows.Errno {
+		return windows.Errno(C.pm_eject((*C.WCHAR)(unsafe.Pointer(p)), &node, &disk))
+	}, report)
+	switch err {
+	case windows.ERROR_BUSY:
+		return ErrEjectBusy
+	case windows.ERROR_DEVICE_NOT_CONNECTED:
+		return ErrTarget
+	}
+	return err
+}
+
+// Let Windows release the last open handles. Only a temporary veto gets
+// extra time. A missing or changed device must stop the sequence immediately.
+func retryEject(sleep func(time.Duration), attempt func() windows.Errno, report func(Progress)) error {
+	delays := [...]time.Duration{
+		750 * time.Millisecond, 750 * time.Millisecond, 1500 * time.Millisecond,
+		2 * time.Second, 2 * time.Second,
+	}
+	for i, delay := range delays {
+		if report != nil {
+			report(Progress{Done: i, Total: len(delays)})
+		}
+		sleep(delay)
+		code := attempt()
 		if code == 0 {
 			return nil
 		}

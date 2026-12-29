@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
+	"github.com/ZiyuZ/Prismanta/studio/release"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -57,6 +58,14 @@ func (a *studio) devicePane(l lang) {
 		ui.DynamicOn(a.connection.Get, func(c camera.Connection) {
 			if c.Drive != "" {
 				info(t("存储卡", "SD card"), c.Drive)
+			}
+			if c.Installed != "" {
+				info(t("卡上固件", "Card firmware"), "Prismanta "+c.Installed)
+			}
+			if fw := a.firmware.Peek(); c.Drive != "" && c.Installed != "" && fw != "" && release.Newer(fw, c.Installed) {
+				ui.PrimaryButton(t("更新固件至 v", "Update to v") + fw).Style(s.Width(s.Fill), s.Height(34)).OnClick(func() {
+					a.beginIntent(intentManageCard)
+				})
 			}
 		})
 		rule()

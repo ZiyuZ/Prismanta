@@ -8,7 +8,7 @@ import (
 )
 
 // Presentation data only: no detector, volume root, firmware bytes or device.
-func (a *studio) previewConnectCard() {
+func (a *studio) previewConnectCard(reader bool) {
 	const version = "0.3.0"
 	w := a.setup
 	d := &camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version}
@@ -19,7 +19,7 @@ func (a *studio) previewConnectCard() {
 		d.Backup, d.CanRollback, d.CanPause = "0.2.0", true, true
 		d.LastBoot, d.BootVersion = "ok", d.Installed
 	}
-	a.showReview(d, false)
+	a.showReview(d, reader)
 }
 
 func (a *studio) previewPrepareResources() {
@@ -27,11 +27,15 @@ func (a *studio) previewPrepareResources() {
 	w.generation++
 	token := w.generation
 	w.resourceErr.Set("")
-	w.resourcePhase.Set("downloading")
-	w.transferred.Set(camera.Progress{Done: 0, Total: 100655})
-	a.flow.Set(prepareResources)
 	var elapsed time.Duration
-	const dlDur = 900 * time.Millisecond
+	const dlDur = 1500 * time.Millisecond
+	if w.resourcePhase.Peek() == "error" {
+		elapsed = dlDur * time.Duration(w.transferred.Peek().Done) / 100655
+	} else {
+		w.transferred.Set(camera.Progress{Total: 100655})
+	}
+	w.resourcePhase.Set("downloading")
+	a.flow.Set(prepareResources)
 	const buildDur = 600 * time.Millisecond
 	ui.OnFrame(func(frame ui.Frame) bool {
 		if a.setup != w || w.generation != token || a.flow.Peek() != prepareResources {
@@ -117,7 +121,7 @@ func (a *studio) previewTask(task installOperation) {
 				a.previewTask(stagingLoader)
 				return false
 			}
-			a.previewTask(ejecting)
+			a.finishCardTask(nil)
 		default:
 			switch task {
 			case removing:
@@ -125,7 +129,7 @@ func (a *studio) previewTask(task installOperation) {
 			case rollingBack, toggling:
 				w.cardAction = task
 			}
-			a.previewTask(ejecting)
+			a.finishCardTask(nil)
 		}
 		return false
 	})

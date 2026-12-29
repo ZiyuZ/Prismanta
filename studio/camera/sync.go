@@ -19,12 +19,12 @@ type Volume struct {
 type Detector func() (Volume, error)
 
 type Connection struct {
-	Drive, Stamp string
-	Multiple     bool
+	Drive, Stamp, Installed string
+	Multiple                bool
 }
 
-// Probe reads only the library index and settings. Firmware and LUT files
-// are opened only when the user asks to review or install.
+// Probe reads the library index, settings and installed firmware version.
+// LUT files are opened only when the user asks to review or install.
 func Probe(detect Detector) Connection {
 	v, err := detect()
 	if err != nil {
@@ -38,6 +38,9 @@ func Probe(detect Detector) Connection {
 	defer dir.Close()
 	if s, err := current(dir); err == nil {
 		c.Stamp = stamp(v, s.index, s.settings)
+	}
+	if fw, err := read(dir, "FW.BIN", release.MaxImageSize); err == nil {
+		c.Installed = release.Firmware(fw)
 	}
 	return c
 }

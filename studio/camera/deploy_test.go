@@ -74,7 +74,14 @@ func TestDeployment(t *testing.T) {
 	if err != nil || plan.Camera.Preferences.English || plan.Conflict {
 		t.Fatal("update replaced layout", err)
 	}
+	replacement := bytes.Replace(image, []byte("0.1.9"), []byte("0.2.0"), 1)
+	if next, err := p.WithImage(replacement); err != nil || next.Target != p.Target || next.Version != "0.2.0" {
+		t.Fatal("new image must retain the selected card", err)
+	}
 	v.Serial++
+	if _, err = p.WithImage(replacement); !errors.Is(err, ErrTarget) {
+		t.Fatal("accepted a different card after selecting firmware", err)
+	}
 	if _, err = p.Commit(s, true, nil); !errors.Is(err, ErrTarget) {
 		t.Fatal(err)
 	}

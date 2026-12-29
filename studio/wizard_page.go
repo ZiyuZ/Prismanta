@@ -1,9 +1,6 @@
 package main
 
-import (
-	"github.com/ZiyuZ/Prismanta/studio/camera"
-	"github.com/ZiyuZ/Prismanta/studio/release"
-)
+import "github.com/ZiyuZ/Prismanta/studio/release"
 
 // Explicit user intent chosen at the start of the wizard.
 type wizardIntent uint8
@@ -35,10 +32,9 @@ const (
 
 type wizardPage struct {
 	step
-	intent                       wizardIntent
-	route                        wizardRoute
-	first, same, newer, disabled bool
-	canManage, canReactivate     bool
+	intent                           wizardIntent
+	route                            wizardRoute
+	same, newer, disabled, canManage bool
 }
 
 func (w *installation) page(st step) wizardPage {
@@ -46,10 +42,9 @@ func (w *installation) page(st step) wizardPage {
 	d := w.plan
 	if d != nil {
 		p.same, p.newer = w.sameVersion(), release.Newer(d.Installed, d.Version)
-		p.canManage = d.Installed != "" || d.CanRollback || d.Corrupted
-		p.first = w.firstInstall() && !p.canManage
-		p.canReactivate = !w.reader && !w.persistent && w.body.Kind != camera.BodyPersistent &&
-			d.Installed != "" && d.Existing && !p.disabled && !d.NeedsRecovery()
+		// A lone FW.BIN isn't an installation. A validated library with a
+		// missing or damaged program can still be repaired on either path.
+		p.canManage = d.Existing
 	}
 	if st == chooseAction {
 		p.route = hubRoute
@@ -68,7 +63,7 @@ func (w *installation) page(st step) wizardPage {
 		p.route = installRAMRoute
 	case w.intent == intentManageCard || st == manageCard || w.cardAction != idle:
 		switch {
-		case d != nil && d.Installed == "" && (d.Existing || p.canManage):
+		case p.canManage && d.Installed == "":
 			p.route = repairRoute
 		case d != nil && d.Update && !p.same && !p.newer && st == complete && w.cardAction == idle:
 			p.route = updateRoute
@@ -83,7 +78,10 @@ func (w *installation) page(st step) wizardPage {
 
 func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 	t := l.t
-	source, finish := t("连接存储卡", "Connect"), t("完成", "Finish")
+	source, finish := t("连接相机", "Connect"), t("完成", "Finish")
+	if p.intent == intentManageCard {
+		source = t("连接存储卡", "Connect")
+	}
 	if reader {
 		source = t("选择存储卡", "Select card")
 	}

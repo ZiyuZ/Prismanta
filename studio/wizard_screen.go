@@ -14,13 +14,13 @@ var (
 )
 
 const (
-	bodyStageW     float32 = 404
-	bodyStageH     float32 = 292
-	bodyFooterH    float32 = 38
-	bodyCanvasH    float32 = bodyStageH - bodyFooterH // 254
-	bodyScale      float32 = bodyCanvasH / bodyStageH // 0.869863
-	bodyCanvasW    float32 = bodyStageW * bodyScale   // 351.4
-	bodyOffsetX    float32 = (bodyStageW - bodyCanvasW) / 2
+	bodyStageW  float32 = 404
+	bodyStageH  float32 = 292
+	bodyFooterH float32 = 38
+	bodyCanvasH float32 = bodyStageH - bodyFooterH // 254
+	bodyScale   float32 = bodyCanvasH / bodyStageH // 0.869863
+	bodyCanvasW float32 = bodyStageW * bodyScale   // 351.4
+	bodyOffsetX float32 = (bodyStageW - bodyCanvasW) / 2
 )
 
 func bx(x float32) float32 { return bodyOffsetX + x*bodyScale }
@@ -262,17 +262,6 @@ func screenDialog(width float32, content func()) {
 		s.BorderWidth(1), s.BorderColor(s.Hex("#87878a"))).Children(content)
 }
 
-func screenLine(label, value string, selected bool) {
-	ui.Row().Style(row, s.Height(40), s.Padding(0, 16), s.Justify(s.Center),
-		s.When(selected, s.Background(lcdYellow), s.TextColor(s.Hex("#111111")))).Children(func() {
-		ui.Text(label)
-		if value != "" {
-			ui.Box().Style(grow)
-			ui.Text(value).Style(s.FontWeight(s.Bold))
-		}
-	})
-}
-
 // Full 6-step animation for the stock PLAYBACK firmware update sequence:
 // 1. Unplug USB cable (reversed side-port animation)
 // 2. Shooting screen -> press Playback (▶)
@@ -287,24 +276,24 @@ func cameraUpdateDiagram(l lang, restoring bool) {
 
 	// 2.5s per step with each action occurring early so the resulting screen rests clearly before the next step.
 	tl := ui.NewTimeline(ui.TimelineOptions{Repeat: ui.RepeatForever, RepeatDelay: 1400 * time.Millisecond})
-	sUnplug := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond})                                              // Step 1: Unplug USB (0.0s .. 2.5s)
+	sUnplug := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond})                                             // Step 1: Unplug USB (0.0s .. 2.5s)
 	unplugAnim := tl.Tween(ui.Tween{To: 1, Duration: 600 * time.Millisecond}, ui.AfterPrevious(-2150*time.Millisecond)) // t=0.35s..0.95s
-	s0 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond}, ui.AfterPrevious(1550*time.Millisecond))          // Step 2: press ▶ on shooting screen (2.5s .. 5.0s)
-	stageBody := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(-2450*time.Millisecond))         // t=2.55s
-	playDown := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(399*time.Millisecond))      // t=2.95s
-	playUp := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(530*time.Millisecond))        // t=3.70s..3.92s
-	s1 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond}, ui.AfterPrevious(1080*time.Millisecond))          // Step 3: Firmware Update prompt "No" (5.0s .. 7.5s)
-	stageConfirm := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(-2450*time.Millisecond))      // t=5.05s
-	s2 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond}, ui.AfterPrevious(2449*time.Millisecond))          // Step 4: ← to Yes (7.5s .. 10.0s)
-	leftDown := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(-2250*time.Millisecond))    // t=7.75s
-	yesSelected := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(80*time.Millisecond))          // t=8.05s
-	leftUp := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(200*time.Millisecond))        // t=8.25s..8.47s
-	s3 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond}, ui.AfterPrevious(1530*time.Millisecond))          // Step 5: MENU/SET (10.0s .. 12.5s)
-	okDown := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(-2250*time.Millisecond))      // t=10.25s
-	stageUpdating := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(180*time.Millisecond))       // t=10.65s
-	okUp := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(200*time.Millisecond))          // t=10.85s..11.07s
-	s4 := tl.Tween(ui.Tween{To: 1, Duration: 2800 * time.Millisecond}, ui.AfterPrevious(1430*time.Millisecond))          // Step 6: updating (12.5s .. 15.3s)
-	bar := tl.Tween(ui.Tween{To: 1, Duration: 2200 * time.Millisecond}, ui.AfterPrevious(-2800*time.Millisecond))        // 0->100% by 14.7s, rests 0.6s
+	s0 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond}, ui.AfterPrevious(1550*time.Millisecond))         // Step 2: press ▶ on shooting screen (2.5s .. 5.0s)
+	stageBody := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(-2450*time.Millisecond))        // t=2.55s
+	playDown := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(399*time.Millisecond))     // t=2.95s
+	playUp := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(530*time.Millisecond))       // t=3.70s..3.92s
+	s1 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond}, ui.AfterPrevious(1080*time.Millisecond))         // Step 3: Firmware Update prompt "No" (5.0s .. 7.5s)
+	stageConfirm := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(-2450*time.Millisecond))     // t=5.05s
+	s2 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond}, ui.AfterPrevious(2449*time.Millisecond))         // Step 4: ← to Yes (7.5s .. 10.0s)
+	leftDown := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(-2250*time.Millisecond))   // t=7.75s
+	yesSelected := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(80*time.Millisecond))         // t=8.05s
+	leftUp := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(200*time.Millisecond))       // t=8.25s..8.47s
+	s3 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond}, ui.AfterPrevious(1530*time.Millisecond))         // Step 5: MENU/SET (10.0s .. 12.5s)
+	okDown := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(-2250*time.Millisecond))     // t=10.25s
+	stageUpdating := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(180*time.Millisecond))      // t=10.65s
+	okUp := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(200*time.Millisecond))         // t=10.85s..11.07s
+	s4 := tl.Tween(ui.Tween{To: 1, Duration: 2800 * time.Millisecond}, ui.AfterPrevious(1430*time.Millisecond))         // Step 6: updating (12.5s .. 15.3s)
+	bar := tl.Tween(ui.Tween{To: 1, Duration: 2200 * time.Millisecond}, ui.AfterPrevious(-2800*time.Millisecond))       // 0->100% by 14.7s, rests 0.6s
 
 	white, dark := s.Hex("#ffffff"), s.Hex("#181818")
 	const lcdW, lcdH = float32(174), float32(102)
@@ -604,12 +593,12 @@ func prismantaOpenDiagram(l lang) {
 func fn4SetupDiagram(l lang) {
 	t := l.t
 	tl := ui.NewTimeline(ui.TimelineOptions{Repeat: ui.RepeatForever, RepeatDelay: 1400 * time.Millisecond})
-	s0 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond})                                                 // Step 1: Hold Fn4 (0.0s .. 2.5s)
-	fn4Down := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(-2200*time.Millisecond))   // t=0.30s
-	menuOpen := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(880*time.Millisecond))          // t=1.40s (after holding ~1s)
-	fn4Up := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(180*time.Millisecond))       // t=1.58s..1.80s
-	s1 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond}, ui.AfterPrevious(700*time.Millisecond))         // Step 2: Select AF/AE LOCK (2.5s .. 5.0s)
-	selectLock := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(-2200*time.Millisecond))      // t=2.80s
+	s0 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond})                                               // Step 1: Hold Fn4 (0.0s .. 2.5s)
+	fn4Down := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(-2200*time.Millisecond)) // t=0.30s
+	menuOpen := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(880*time.Millisecond))        // t=1.40s (after holding ~1s)
+	fn4Up := tl.Tween(ui.Tween{To: 1, Duration: 220 * time.Millisecond}, ui.AfterPrevious(180*time.Millisecond))     // t=1.58s..1.80s
+	s1 := tl.Tween(ui.Tween{To: 1, Duration: 2500 * time.Millisecond}, ui.AfterPrevious(700*time.Millisecond))       // Step 2: Select AF/AE LOCK (2.5s .. 5.0s)
+	selectLock := tl.Tween(ui.Tween{To: 1, Duration: time.Millisecond}, ui.AfterPrevious(-2200*time.Millisecond))    // t=2.80s
 
 	white, dark := s.Hex("#ffffff"), s.Hex("#181818")
 	const lcdW, lcdH = float32(174), float32(102)
@@ -841,34 +830,6 @@ func (a *studio) wizardDiagram(l lang, page wizardPage) {
 		serviceModeDiagram(l)
 	case page.step == driver:
 		cameraDiagram(page.step)
-	case page.step == manageCard && d != nil && (page.canManage || d.Existing):
-		cameraScreen(t("存储卡信息", "SD card information")+"   "+d.Target.Drive, func() {
-			program := "v" + d.Installed
-			if d.Corrupted {
-				program = t("已损坏", "Damaged")
-			} else if d.Installed == "" {
-				program = t("缺失", "Missing")
-			}
-			backup := "—"
-			if d.Backup != "" {
-				backup = "v" + d.Backup
-			}
-			screenDialog(356, func() {
-				screenLine(t("主程序", "Program"), program, true)
-				screenLine(t("备份", "Backup"), backup, false)
-				screenLine(t("启动记录", "Last boot"), w.bootSummary(l), false)
-				if d.StagedPackage {
-					screenLine(t("更新包", "Package"), "G100DV15.bin", false)
-				}
-			})
-		})
-	case page.step == eject:
-		cameraScreen(t("USB模式", "USB Mode"), func() {
-			screenDialog(316, func() {
-				screenLine("PC (Storage)", "", false)
-				screenLine(t("等待安全弹出", "Waiting for safe removal"), "", true)
-			})
-		})
 	case page.step == complete && !w.activated && page.route != installPersistentRoute && page.route != restoreStockRoute && d != nil:
 		label := "Prismanta  v" + d.Version
 		switch {
@@ -883,7 +844,7 @@ func (a *studio) wizardDiagram(l lang, page wizardPage) {
 		}
 		if !w.reader {
 			step2 := t("2. 打开菜单重载", "2. Reload in menu")
-			if page.route == removeRoute || w.cardAction != idle || page.disabled || page.route == repairRoute || d.NeedsRecovery() {
+			if page.route == removeRoute || w.cardAction != idle || w.configuration.Peek() == 1 || page.disabled || page.route == repairRoute || d.NeedsRecovery() {
 				step2 = t("2. 关机再开机", "2. Restart camera")
 			}
 			unplugCompleteDiagram(l, d.Target.Drive, label, step2)

@@ -24,6 +24,7 @@ func TestTemporaryTitleBar(t *testing.T) {
 	for _, l := range []lang{false, true} {
 		tt := ui.NewTester(func() { a.titleBar(l) }, 940, 44)
 		tt.Frame()
+		defer tt.Close()
 		badge, found := tt.Find(l.t("临时模式", "Temporary"))
 		install, ok := tt.Find(l.t("安装向导", "Install"))
 		closeButton, visible := tt.Find(l.t("关闭", "Close"))
@@ -139,13 +140,7 @@ func TestOfflineWizard(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 	tt.Advance(time.Second)
-	click := func(label string) {
-		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatalf("%s: %v; %q", label, err, tt.Texts())
-		}
-		tt.Advance(250 * time.Millisecond)
-	}
+	click := testClick(t, tt, 250*time.Millisecond)
 	wait := func(want step) {
 		t.Helper()
 		for range 40 {
@@ -160,11 +155,19 @@ func TestOfflineWizard(t *testing.T) {
 	// 1. Persistent install flow (including independent prepareResources step)
 	click("安装（持久化）")
 	wait(connect)
+	if tt.HasText("使用读卡器") {
+		t.Fatal("reader offered on first installation")
+	}
 	saveView(t, tt, "install")
 	click("下一步")
 	wait(review)
 	saveView(t, tt, "dry-run-persistent")
 	click("下一步，准备固件")
+	click("模拟下载中断")
+	if tt.HasText("选择本地文件") || tt.HasText("打开官方下载页") {
+		t.Fatal("live actions in dry run")
+	}
+	click("重试下载")
 	wait(shortcut)
 	click("已确认，进入工程模式")
 	wait(service)
@@ -208,6 +211,14 @@ func TestOfflineWizard(t *testing.T) {
 	wait(review)
 	click("写入固件和资源")
 	wait(shortcut)
+	a.flow.Set(eject)
+	wait(eject)
+	if !tt.HasText("请安全弹出相机") || tt.HasText("等待安全弹出") || tt.HasText("PC (Storage)") {
+		t.Fatal("expected text-only eject instructions", tt.Texts())
+	}
+	saveView(t, tt, "eject")
+	click("已手动弹出")
+	wait(shortcut)
 	click("已确认，开始激活")
 	wait(service)
 	click("已进入工程模式")
@@ -226,17 +237,24 @@ func TestOfflineWizard(t *testing.T) {
 	// 4. Update & manage SD card flow
 	click("更新与管理存储卡")
 	wait(connect)
-	click("下一步")
+	click("使用读卡器")
 	wait(manageCard)
+	if !a.setup.reader {
+		t.Fatal("reader intent lost")
+	}
 	saveView(t, tt, "manage-card")
-	click("写入更新")
+	click("保留配置并更新")
 	wait(complete)
+	if !tt.HasText("安全弹出存储卡") {
+		t.Fatal("missing reader instructions", tt.Texts())
+	}
 	click("完成")
 	wait(chooseAction)
 	click("更新与管理存储卡")
 	wait(connect)
 	click("下一步")
 	wait(manageCard)
+	click("更多操作")
 	click("移除固件…")
 	click("确认移除")
 	wait(complete)
@@ -247,8 +265,11 @@ func TestOfflineWizard(t *testing.T) {
 	click("恢复原厂系统（卸载）")
 	wait(restoreReview)
 	saveView(t, tt, "dry-run-restore")
-	click("下一步，连接存储卡")
+	click("下一步，连接相机")
 	wait(connect)
+	if tt.HasText("使用读卡器") {
+		t.Fatal("reader offered for restore")
+	}
 	click("下一步")
 	wait(cameraUpdate)
 	click("相机已重启，下一步")
@@ -297,14 +318,9 @@ func TestStudio(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(a.view, 1220, 760)
+	defer tt.Close()
 	snap := func(file string) { saveView(t, tt, file) }
-	click := func(label string) {
-		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatalf("%s: %v; %q", label, err, tt.Texts())
-		}
-		tt.Advance(time.Second)
-	}
+	click := testClick(t, tt, time.Second)
 	snap("home")
 	if a.pending() {
 		t.Fatal("unexpected changes at startup")
@@ -337,6 +353,9 @@ func TestStudio(t *testing.T) {
 	snap("reactivate")
 	click("返回")
 	click("安装（RAM）")
+	if tt.HasText("使用读卡器") {
+		t.Fatal("reader offered for RAM install")
+	}
 	version := firmwareVersion(t)
 	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version}, false)
 	tt.Frame()
@@ -348,6 +367,15 @@ func TestStudio(t *testing.T) {
 		t.Fatal("preset widths", firstChoice, secondChoice)
 	}
 	a.beginIntent(intentManageCard)
+	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version,
+		CardState: camera.CardState{Installed: version, StagedPackage: true}}, true)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if !tt.HasText("存储卡尚未安装") || tt.HasText("清理更新包") || tt.HasText("移除固件") || tt.HasText("写入固件") {
+		t.Fatal("unconfigured reader card exposed management actions", tt.Texts())
+	}
+	click("返回选择安装")
+	click("更新与管理存储卡")
 	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version, Existing: true, Update: true,
 		CardState: camera.CardState{Installed: "0.1.9", Backup: "0.1.8", LastBoot: "ok_bak", BootVersion: "0.1.8", CanPause: true, CanRollback: true}}, false)
 	tt.Frame()
@@ -356,10 +384,23 @@ func TestStudio(t *testing.T) {
 	if !tt.HasText("可更新至") || tt.HasText("请勿断电") {
 		t.Fatal("SD update must not imply a camera firmware update", tt.Texts())
 	}
+	if tt.HasText("暂时停用…") || !tt.HasText("保留配置并更新") {
+		t.Fatal("card actions misplaced", tt.Texts())
+	}
+	click("清除配置并更新…")
+	snap("card-reset")
+	click("取消")
+	if a.setup.configuration.Peek() != 0 {
+		t.Fatal("cancelled reset remained selected")
+	}
+	click("更多操作")
+	snap("card-actions")
 	click("暂时停用…")
 	click("取消")
+	click("更多操作")
 	click("回退至备份…")
 	click("取消")
+	click("更多操作")
 	click("移除固件…")
 	snap("remove-firmware")
 	click("取消")
@@ -545,18 +586,6 @@ func TestStudio(t *testing.T) {
 	tt.Resize(940, 640)
 	tt.Frame()
 	snap("install-en")
-	if os.Getenv("PRISMANTA_SNAP_DIR") != "" {
-		a.beginIntent(intentManageCard)
-		a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version, Existing: true, Update: true,
-			CardState: camera.CardState{Installed: "0.2.1", Backup: "0.2.0", LastBoot: "ok", BootVersion: "0.2.1", CanPause: true, CanRollback: true, StagedPackage: true}}, false)
-		snap("manage-card-en")
-		a.flow.Set(eject)
-		snap("eject-en")
-		a.flow.Set(complete)
-		snap("updated-en")
-		a.openInstaller()
-		tt.Frame()
-	}
 	click("中文")
 	snap("install-dark")
 	click("EN")

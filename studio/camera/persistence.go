@@ -424,15 +424,69 @@ func StageFactoryRestore(detect Detector, target Volume, pkgPath string, spec Pa
 	return archive, nil
 }
 
+// Use the original detector. A reader resolves a drive letter to a volume
+// GUID, but the GUID itself is not a valid input to Reader.
+func (d *Deployment) CleanStaged() error {
+	if !d.StagedPackage || d.detect == nil {
+		return ErrTarget
+	}
+	return CleanStagedPackage(d.detect, d.Target)
+}
+
+// A drive letter may change after a reboot. Bind cleanup to the original
+// volume and restore package, then recheck the device after the long read.
+func CleanRestorePackage(detect Detector, original Volume, spec PackageSpec) error {
+	v, err := detect()
+	if err != nil {
+		return err
+	}
+	if v.Root == "" || v.Root != original.Root || v.Serial != original.Serial || spec.Kind != PackageRestore {
+		return ErrTarget
+	}
+	path := filepath.Join(v.Root, updatePackageName)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return ErrInvalid
+	}
+	if err := VerifyPackage(path, spec); err != nil {
+		return err
+	}
+	return cleanStagedPackage(detect, v, info)
+}
+
 // CleanStagedPackage removes a leftover G100DV15.bin from the SD card root.
 func CleanStagedPackage(detect Detector, target Volume) error {
+	return cleanStagedPackage(detect, target, nil)
+}
+
+func cleanStagedPackage(detect Detector, target Volume, verified os.FileInfo) error {
 	if target.ReadOnly {
 		return ErrReadOnly
 	}
 	if err := detect.check(target); err != nil {
 		return err
 	}
-	err := os.Remove(filepath.Join(target.Root, updatePackageName))
+	root, err := os.OpenRoot(target.Root)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Lstat(updatePackageName)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return ErrInvalid
+		}
+		if verified != nil && (!os.SameFile(verified, info) || verified.Size() != info.Size() || !verified.ModTime().Equal(info.ModTime())) {
+			return ErrChanged
+		}
+		err = root.Remove(updatePackageName)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

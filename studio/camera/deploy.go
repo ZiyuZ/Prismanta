@@ -94,6 +94,19 @@ func Prepare(detect Detector, image []byte) (*Deployment, error) {
 	return d, nil
 }
 
+// Re-read the selected card after a file dialog without switching from a
+// reader to an unrelated camera that was connected in the meantime.
+func (d *Deployment) WithImage(image []byte) (*Deployment, error) {
+	if d.detect == nil {
+		return nil, ErrTarget
+	}
+	next, err := Prepare(d.detect, image)
+	if err == nil && next.Target != d.Target {
+		return nil, ErrTarget
+	}
+	return next, err
+}
+
 func config(p film.Preferences, old []byte) []byte {
 	key := strings.ToLower(strings.ReplaceAll(p.Key, "MENU/SET", "menu"))
 	press := "click"
@@ -220,6 +233,15 @@ func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Pr
 			if err != nil {
 				return saved, err
 			}
+			// Older firmware can save its stale layout to the next slot
+			// when closing the menu to reload. Publish a second valid
+			// revision after the new index is complete so that save loses.
+			l.revision++
+			if l.revision == 0 {
+				return saved, ErrInvalid
+			}
+			settings = l.encode()
+			revision = append(revision, cardFile{fmt.Sprintf("USER%d.DAT", l.revision%2), settings})
 			files = c.resourceFiles()
 		} else {
 			files = c.initialFiles(settings)
@@ -289,6 +311,14 @@ func (d *Deployment) publishImage(writer *cardWriter, image []byte, version stri
 	}
 	if err := writer.publish(revision...); err != nil {
 		return err
+	}
+	// Announce the reset only after both settings slots have been read back.
+	for _, file := range revision {
+		if file.name == "USER0.DAT" || file.name == "USER1.DAT" {
+			if err := verifyFile(dir, file.name, file.data); err != nil {
+				return err
+			}
+		}
 	}
 	if err := d.detect.check(d.Target); err != nil {
 		return err

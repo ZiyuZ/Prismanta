@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/ZiyuZ/Prismanta/studio/camera"
 	"github.com/ZiyuZ/Prismanta/studio/film"
 	"github.com/ZiyuZ/Prismanta/studio/release"
 	s "github.com/egoist/mygo/style"
@@ -47,11 +48,18 @@ func (a *studio) wizardPanel(l lang, page wizardPage) {
 				w.taskPanel(l, task)
 				return
 			}
-			ui.Column().Style(s.Width(404), s.Align(s.Center)).Children(func() {
-				a.wizardDiagram(l, page)
-			})
+			if page.step == manageCard && page.canManage {
+				a.cardPanel(l, page)
+				return
+			}
+			if page.step != eject && page.step != manageCard {
+				ui.Column().Style(s.Width(404), s.Align(s.Center)).Children(func() {
+					a.wizardDiagram(l, page)
+				})
+			}
 			ui.Column().Style(grow, installEnter(13), s.Gap(12), s.FontSize(16),
-				s.When(page.step == chooseAction || page.step == manageCard, s.Gap(8))).Children(func() {
+				s.When(page.step == eject || page.step == manageCard, s.Align(s.Center), s.TextAlign(s.Center)),
+				s.When(page.step == chooseAction, s.Gap(8))).Children(func() {
 				a.installContent(l, page)
 			})
 		})
@@ -67,7 +75,7 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 	t := l.t
 	label, detail := "", t("请保持 USB 连接，勿关闭相机。", "Keep the camera on and connected via USB.")
 	checking := t("正在检查相机…", "Checking camera…")
-	if w.reader && task != activating && task != binding && task != preparingBody {
+	if w.reader {
 		checking = t("正在检查存储卡…", "Checking SD card…")
 		detail = t("请勿移除存储卡。", "Do not remove the SD card.")
 	}
@@ -105,12 +113,20 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 		ui.Column().Style(s.Width(396), s.Gap(9)).Children(func() {
 			ui.ProgressBar(func() float64 {
 				p := w.transferred.Get()
-				if p.Total == 0 || p.Done == p.Total {
+				if task == ejecting || p.Total == 0 || p.Done == p.Total {
 					return -1
 				}
 				return float64(p.Done) / float64(p.Total)
 			}).Style(s.Width(s.Fill), s.Height(7))
-			if task == activating || task == deploying || task == stagingLoader || task == stagingRestore || task == preparingBody {
+			if task == ejecting {
+				ui.Text(func() string {
+					p := w.transferred.Get()
+					if p.Done == 0 {
+						return t("正在等待 Windows 释放存储卡…", "Waiting for Windows to release the card…")
+					}
+					return fmt.Sprintf(t("存储卡仍在使用中，正在重试（第 %d/%d 次）", "Card in use. Retrying (attempt %d of %d)"), p.Done+1, p.Total)
+				}).Style(muted, s.AlignSelf(s.Center))
+			} else if task == activating || task == deploying || task == stagingLoader || task == stagingRestore || task == preparingBody {
 				ui.Text(func() string {
 					p := w.transferred.Get()
 					switch {
@@ -178,14 +194,19 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			false, true, func() { a.beginIntent(intentRestoreStock) })
 
 	case connect:
-		if page.route == restoreStockRoute {
+		if w.intent == intentManageCard {
 			heading(t("连接相机或存储卡", "Connect camera or SD card"))
-			ui.Text(t("打开相机并连接 USB，选择 PC (Storage) 后按 MENU/SET 确认。", "Turn on the camera, connect USB, select PC (Storage) and press MENU/SET.")).Style(s.FontWeight(s.Bold))
-			hint(t("也可直接点击下方「使用读卡器」选择任意存储卡，无需卡上已有 Prismanta。", "Or click Use card reader below to select any SD card—Prismanta does not need to be on it."))
 		} else {
 			heading(t("通过 USB 连接相机", "Connect via USB"))
-			ui.Text(t("打开相机并连接 USB 数据线，选择 PC (Storage) 并按 MENU/SET 确认。", "Turn on the camera, connect USB, select PC (Storage) and press MENU/SET.")).Style(s.FontWeight(s.Bold))
-			hint(t("也可将存储卡插入读卡器后点击下方「使用读卡器」。", "You can also insert the SD card into a reader and click Use card reader below."))
+		}
+		ui.Text(t("打开相机并连接 USB 数据线，选择 PC (Storage) 并按 MENU/SET 确认。", "Turn on the camera, connect USB, select PC (Storage) and press MENU/SET.")).Style(s.FontWeight(s.Bold))
+		switch w.intent {
+		case intentManageCard:
+			hint(t("已安装 Prismanta 的存储卡也可通过「使用读卡器」管理。请选择存储卡根目录。", "For a card with Prismanta installed, you can also choose Use card reader and select the root of the card."))
+		case intentRestoreStock:
+			hint(t("请使用相机格式化过的存储卡。恢复后请用同一张卡连接相机清理恢复文件。", "Use a camera-formatted card. Reconnect the camera with the same card after recovery to remove the restore file."))
+		default:
+			hint(t("安装时 Studio 需通过 USB 与工程模式下的相机通信。", "Studio needs a USB data connection to the camera in service mode during installation."))
 		}
 		a.connectionStatus(l, st)
 		ui.Dynamic(func() {
@@ -209,7 +230,9 @@ func (a *studio) installContent(l lang, page wizardPage) {
 				if detail := w.resourceErr.Peek(); detail != "" {
 					hint(detail)
 				}
-				hint(t("支持断点续传，可直接重试；或点击下方打开松下官网下载 G100DV15.zip 后选择本地文件。", "Downloads resume automatically on retry, or open Panasonic’s page below to download G100DV15.zip manually."))
+				if !a.dryRun {
+					hint(t("支持断点续传，可直接重试；或点击下方打开松下官网下载 G100DV15.zip 后选择本地文件。", "Downloads resume automatically on retry, or open Panasonic’s page below to download G100DV15.zip manually."))
+				}
 				return
 			}
 			ui.ProgressBar(func() float64 {
@@ -238,7 +261,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 	case cameraUpdate:
 		if w.restoring {
 			heading(t("在相机上完成恢复", "Complete recovery on the camera"))
-			ui.Text(t("1. 拔下 USB 线，关机后再开机（如使用读卡器请插回存储卡并开机），按下背面回放键（▶）。", "1. Disconnect USB, power the camera off and back on (or reinsert the SD card and switch on), then press Playback (▶).")).Style(s.FontWeight(s.Bold))
+			ui.Text(t("1. 拔下 USB 线，关机后再开机，按下背面回放键（▶）。", "1. Disconnect USB, power the camera off and back on, then press Playback (▶).")).Style(s.FontWeight(s.Bold))
 		} else {
 			heading(t("在相机上完成机身安装", "Complete installation on the camera"))
 			ui.Text(t("1. 保持相机开机（请勿关机），拔下 USB 线，按下背面回放键（▶）。", "1. Keep the camera powered on (do not switch off), disconnect USB, and press Playback (▶).")).Style(s.FontWeight(s.Bold))
@@ -255,15 +278,15 @@ func (a *studio) installContent(l lang, page wizardPage) {
 
 	case cleanupCard:
 		heading(t("清理存储卡", "Clean up the SD card"))
-		ui.Text(t("恢复完成后机身已回到原厂系统，存储卡根目录仍保留恢复文件 G100DV15.bin。重新连接相机（PC Storage）或读卡器清理后，可避免再次弹出升级提示。", "The camera is back on stock firmware, and G100DV15.bin remains in the SD card root. Reconnect the camera in PC (Storage) mode or use a card reader to remove it."))
-		hint(t("保留照片和已归档的资源与设置，也可直接在相机中格式化存储卡。", "Photos and archived settings are kept. You can also format the card in the camera."))
+		ui.Text(t("保留刚才使用的存储卡，重新连接相机并选择 PC (Storage)。清理 G100DV15.bin 可避免再次弹出升级提示。", "Leave the original card in the camera and reconnect in PC (Storage) mode. Remove G100DV15.bin to avoid another update prompt."))
+		hint(t("仅删除本次恢复文件，保留照片和已归档的资源与设置。", "Only the verified restore file is removed. Photos and archived settings are kept."))
 
 	case review:
 		d := w.plan
 		heading(t("选择安装配置", "Configure installation"))
 		ui.Row().Style(row, s.Height(30)).Children(func() {
 			ui.Text(d.Target.Drive + "   Prismanta v" + d.Version).Style(grow)
-			if !a.dryRun && !w.reader {
+			if !a.dryRun {
 				ui.Show(func() bool { return w.configuration.Get() == 0 }, func() { a.firmwareFileButton(l) })
 			}
 		})
@@ -291,78 +314,21 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		}
 
 	case manageCard:
-		d := w.plan
-		if d == nil || (!page.canManage && !d.Existing) {
-			heading(t("存储卡尚未安装 Prismanta", "Prismanta not installed"))
-			ui.Text(t("这张存储卡上未检测到 Prismanta 固件。如需安装，请返回向导首页选择「安装（持久化）」或「安装（RAM）」。", "No Prismanta firmware was found on this SD card. Go back and choose Install (Persistent) or Install (RAM)."))
-			if d != nil && d.StagedPackage {
-				rule()
-				ui.Row().Style(row).Children(func() {
-					ui.Text(t("卡根目录存在残留更新包 G100DV15.bin", "Staged package G100DV15.bin on card")).Style(grow)
-					ui.Button(t("清理更新包", "Remove package")).OnClick(a.cleanStagedOnCard)
-				})
-			}
-			return
-		}
-		switch {
-		case page.route == repairRoute:
-			heading(t("主程序损坏或缺失", "Firmware missing or damaged"))
-		case page.newer:
-			heading(t("卡上固件版本较新", "Newer firmware on card"))
-		case page.same:
-			heading(fmt.Sprintf(t("存储卡已安装 v%s", "v%s installed on card"), d.Installed))
-		default:
-			heading(fmt.Sprintf(t("可更新至 v%s", "Update available: v%s"), d.Version))
-		}
-		ui.Row().Style(row, s.Height(28)).Children(func() {
-			info := d.Target.Drive + "   Prismanta v" + d.Version
-			if page.newer {
-				info = d.Target.Drive + "   Prismanta v" + d.Installed
-			}
-			ui.Text(info).Style(grow, muted, s.FontSize(14))
-			if !a.dryRun {
-				a.firmwareFileButton(l)
-			}
-		})
-		if !page.newer && d.Existing {
-			ui.Segmented(w.configuration, t("保留现有配置", "Keep current settings"), t("恢复最新默认配置", "Restore latest defaults")).FillEqually().Label(t("配置", "Configuration"))
-			ui.Switch(w.backup, t("写入时备份原固件和启动配置", "Back up firmware and boot settings on write"))
-		} else if page.newer {
-			hint(t("无法写入较旧版本。请选择新版固件，或在 Studio 偏好中检查更新。", "Cannot write an older version. Choose a newer firmware file or check for updates in Preferences."))
-		}
-		rule()
-		if d.CanPause {
-			label := t("暂时停用…", "Disable…")
-			state := t("启动时自动加载 Prismanta", "Load Prismanta at startup")
-			if page.disabled {
-				label = t("重新启用…", "Enable…")
-				state = t("已停用自动加载", "Startup disabled")
-			}
-			ui.Row().Style(row).Children(func() {
-				ui.Text(state).Style(grow, s.FontSize(15))
-				ui.Button(label).OnClick(func() { a.confirmCardAction(toggling) })
-			})
-		}
-		if d.CanRollback {
-			ui.Row().Style(row).Children(func() {
-				ui.Text(t("回退至上一版本 v", "Roll back to v")+d.Backup).Style(grow, s.FontSize(15))
-				ui.Button(t("回退至备份…", "Restore backup…")).OnClick(func() { a.confirmCardAction(rollingBack) })
-			})
-		}
-		if d.StagedPackage {
-			ui.Row().Style(row).Children(func() {
-				ui.Text(t("清理根目录更新包 G100DV15.bin", "Remove staged G100DV15.bin")).Style(grow, s.FontSize(15))
-				ui.Button(t("清理更新包", "Remove package")).OnClick(a.cleanStagedOnCard)
-			})
-		}
-		ui.Row().Style(row).Children(func() {
-			ui.Text(t("仅移除存储卡文件，不改动机身系统", "Removes SD files only; leaves camera unchanged")).Style(muted, grow, s.FontSize(14))
-			command(trashIcon, t("移除固件…", "Remove firmware…"), a.confirmRemoval).Style(s.TextColor(dangerText))
-		})
+		heading(t("存储卡尚未安装 Prismanta", "Prismanta not installed"))
+		hint(t("请将存储卡装回相机，通过 USB 连接电脑，返回选择「安装（持久化）」或「安装（RAM）」。", "Insert the card in the camera, connect via USB and go back to choose Install (Persistent) or Install (RAM)."))
 
 	case eject:
 		heading(t("请安全弹出相机", "Safely eject your camera"))
-		hint(t("请关闭占用存储卡的窗口，重试或使用 Windows 安全弹出。", "Close any windows using the card and retry or eject through Windows."))
+		switch w.ejectErr {
+		case camera.ErrEjectBusy:
+			ui.Text(fmt.Sprintf(t("尝试 %d 次后，Windows 仍提示存储卡正在使用中。", "Windows reports the card is still in use after %d attempts."), w.transferred.Peek().Total))
+		case camera.ErrTarget:
+			ui.Text(t("无法确认仍是原来的相机和存储卡，已停止自动弹出。", "Cannot verify the original camera and card. Automatic ejection stopped."))
+		case nil:
+		default:
+			ui.Text(t("Windows 未能弹出设备。", "Windows could not eject the device. ") + w.ejectErr.Error())
+		}
+		hint(t("请关闭正在使用存储卡的窗口后重试，或在 Windows 中手动弹出相机。", "Close any windows using the SD card and try again, or eject the camera manually in Windows."))
 
 	case shortcut:
 		if w.plan != nil && !w.plan.Update {
@@ -399,7 +365,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			if w.cleaned {
 				ui.Text(t("机身固件版本 1.5。存储卡上的恢复文件已清理。", "Camera firmware version 1.5. Restore files removed from the SD card."))
 			} else {
-				ui.Text(t("机身固件版本 1.5。请记得删除存储卡根目录的 G100DV15.bin 或在相机中格式化存储卡。", "Camera firmware version 1.5. Remove G100DV15.bin from the SD card root or format the card in the camera."))
+				ui.Text(t("确认机身固件已恢复至 1.5 后，请删除存储卡根目录的恢复包 G100DV15.bin，以免再次提示升级。", "After confirming the camera is back on version 1.5, remove the restore package G100DV15.bin from the SD card root to avoid another update prompt."))
 			}
 			if w.archive != "" {
 				hint(t("资源和设置已保存在卡上的 ", "Library and settings saved on the card in ") + w.archive)
@@ -441,7 +407,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			}
 			ui.Text(l.shortcut(p) + t(" 打开菜单。", " to open the menu."))
 			hint(t("可在机身设置或 Studio 偏好中更改快捷键。", "Change the shortcut on the camera or in Studio preferences."))
-		} else if w.cardAction != idle || page.disabled || page.route == repairRoute || w.plan != nil && w.plan.NeedsRecovery() {
+		} else if w.cardAction != idle || w.configuration.Peek() == 1 || page.disabled || page.route == repairRoute || w.plan != nil && w.plan.NeedsRecovery() {
 			switch {
 			case w.cardAction == rollingBack:
 				heading(t("已回退至备份版本 ", "Restored backup ") + "v" + w.plan.Backup)
@@ -463,13 +429,9 @@ func (a *studio) installContent(l lang, page wizardPage) {
 				hint(t("这张卡上的 Prismanta 将保持停用。可在「更新与管理存储卡」中重新启用。", "Prismanta stays disabled on this card. Use Update & manage SD card to enable it again."))
 			}
 		} else {
-			if w.configuration.Peek() == 1 {
-				heading(t("已写入固件并恢复默认配置", "Firmware written and defaults restored"))
-			} else {
-				heading(t("固件已写入", "Firmware written"))
-			}
+			heading(t("固件已写入", "Firmware written"))
 			if w.reader {
-				ui.Text(t("安全弹出存储卡，插回已开机的相机以加载新固件。", "Safely eject the card and insert it into the powered-on camera to load the firmware."))
+				ui.Text(t("安全弹出存储卡，装回已关机的相机后再开机。", "Safely eject the card, insert it while the camera is off, then switch it on."))
 			} else if w.plan != nil && w.plan.Preferences.UpdateMode == film.Off {
 				ui.Text(t("拔下 USB 线，在机身 Prismanta 设置中选择「重载固件」。", "Disconnect USB and choose Reload firmware in Prismanta settings on the camera."))
 			} else {
