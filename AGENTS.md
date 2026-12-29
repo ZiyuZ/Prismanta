@@ -36,4 +36,5 @@ Read this file before modifying any code in Prismanta.
 
 ## 5. Others
 
+- Use Conventional Commits (`feat`, `fix`, `refactor`, `docs`, `chore`, `test`, `release`, with optional scope such as `feat(g100d): ...` or `fix(studio): ...`) for all commit messages.
 - Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
