@@ -101,6 +101,18 @@ typedef enum {
     PRISMANTA_UPDATE_COUNT  = 3,
 } prismanta_update_mode_t;
 
+/* Layout byte 19, bits 2–3. Zero is the default for existing cards. */
+typedef enum {
+    PRISMANTA_TRANSPARENCY_MEDIUM,
+    PRISMANTA_TRANSPARENCY_LOW,
+    PRISMANTA_TRANSPARENCY_HIGH,
+    PRISMANTA_TRANSPARENCY_COUNT
+} prismanta_transparency_t;
+
+enum { PRISMANTA_OPEN_LAST, PRISMANTA_OPEN_HOME, PRISMANTA_OPEN_FILMS, PRISMANTA_OPEN_LUTS };
+enum { PRISMANTA_INFO_BRIEF, PRISMANTA_INFO_ALWAYS, PRISMANTA_INFO_OFF };
+enum { PRISMANTA_BOOT_FULL, PRISMANTA_BOOT_BRIEF, PRISMANTA_BOOT_OFF };
+
 typedef struct {
     const prismanta_hal_t *hal;
     /* Attached NLUT pack (caller-owned static/FARPOOL buffer; zero heap). */
@@ -108,7 +120,7 @@ typedef struct {
         const uint8_t *lut_pack_data;
         struct prismanta_library *library; /* Tagged by lut_rec_size == 0 */
     };
-    size_t lut_pack_len;
+    uint32_t lut_pack_len;
     uint32_t elapsed_ms;
 
     uint16_t lut_count;
@@ -145,19 +157,39 @@ typedef struct {
     uint8_t update_mode;        /* prismanta_update_mode_t */
 
     uint16_t previous;          /* Selection on entry to the shooting menu. */
+    uint16_t display_ms;        /* Picker idle timeout or brief live-view label. */
     uint8_t original[7];        /* Tuning or preferences before editing. */
     bool native_log : 1;
     bool texture_unavailable : 1;
     bool home : 1;
     bool auto_apply : 1;
     bool half_shutter_exit : 1;
-    bool hud_mode : 1;
+    uint8_t transparency : 2;  /* prismanta_transparency_t */
+    bool collapsed : 1;
     uint8_t tune_first : 4;     /* First visible parameter, zero based. */
     bool peek_mode : 1;         /* Full-bleed DISP peek */
     bool grain_unavailable : 1; /* Preserve saved values if the target cannot apply grain. */
     bool update_available : 1;  /* Target found a valid pending update marker. */
     bool reload_requested : 1;  /* Target must perform the controlled self-reload. */
+    uint8_t hide_after : 2;
+    uint8_t effect_info : 2;
+    uint8_t open_page : 2;
+    uint8_t boot_notice : 2;
+    bool swap_dials : 1;
+    bool large_text : 1;
+    bool temporary_tune : 1;
+    bool pref_help : 1;         /* DISP, only while browsing camera settings. */
 } prismanta_app_t;
+
+/* Small read-only overlay shared by the LCD task and the simulator. */
+#define PRISMANTA_INFO_WIDTH 320u
+#define PRISMANTA_INFO_HEIGHT 34u
+#define PRISMANTA_INFO_X 24u
+#define PRISMANTA_INFO_Y 92u
+bool prismanta_info_visible(const prismanta_app_t *app);
+bool prismanta_draw_info(const prismanta_app_t *app, uint8_t *rgba, size_t capacity);
+uint32_t prismanta_redraw_ms(const prismanta_app_t *app);
+uint32_t prismanta_ready_ms(const prismanta_app_t *app);
 
 /* The opaque borders can be replaced without reconstructing the canisters.
  * All coordinates and colors come from the same layout as the full painter. */
@@ -170,7 +202,7 @@ typedef struct {
 typedef struct {
     prismanta_film_card_t cards[PRISMANTA_FILM_COLUMNS];
     uint16_t first, y, width, height;
-    uint8_t count, thickness, accent, lang, guide, dim, safe, group;
+    uint8_t count, thickness, accent, lang, guide, dim, safe, group, opacity;
 } prismanta_film_strip_t;
 
 bool prismanta_film_strip(const prismanta_app_t *app, prismanta_film_strip_t *strip);

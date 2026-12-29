@@ -95,7 +95,7 @@ func TestReadmeScreenshots(t *testing.T) {
 		}
 
 		a.page.Set(1)
-		v := &simWindow{engine: engine, frame: ui.NewSignal[*ui.Bitmap](nil), slow: ui.NewSignal(false)}
+		v := newSimWindow(engine, false)
 		if err := a.mountPreview(v, true); err != nil {
 			t.Fatal(err)
 		}
@@ -247,6 +247,9 @@ func TestStudio(t *testing.T) {
 	}
 	click("Fn2")
 	click("长按")
+	click("显示")
+	snap("preferences-display")
+	click("固件")
 	click("自动")
 	if p := a.prefs.value(); p.Key != "Fn2" || !p.Hold || p.UpdateMode != 2 {
 		t.Fatal(p)

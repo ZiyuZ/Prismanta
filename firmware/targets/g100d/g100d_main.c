@@ -815,10 +815,14 @@ static bool install_jpeg_hooks(void) {
     return true;
 }
 
-static bool lcd_current(const uint32_t *front, const uint32_t *back) {
+static bool lcd_same_pair(const uint32_t *front, const uint32_t *back) {
     uint32_t *f;
     const uint32_t *b;
-    return atomic_load(&g_events.display_budget) && lcd_pair(&f, &b, NULL) && f == front && b == back;
+    return lcd_pair(&f, &b, NULL) && f == front && b == back;
+}
+
+static bool lcd_current(const uint32_t *front, const uint32_t *back) {
+    return atomic_load(&g_events.display_budget) && lcd_same_pair(front,back);
 }
 
 static void lcd_prepare(const void *src, uint32_t bytes) {
@@ -1019,7 +1023,9 @@ static void ui_task(uint32_t argument) {
     prismanta_film_strip_t previous;
     previous.count = 0;
     uint32_t ready_since = 0u, shown_at = 0u;
-    bool pending = true, showing = false, warm_fonts = true;
+    g100d_info_t info;
+    zero_bytes(&info, sizeof(info));
+    bool pending = prismanta_ready_ms(&g_app) != 0u, showing = false, warm_fonts = true;
     bool ready = false, was_menu_open = false, boot_ok = false;
     unsigned interrupted = 0u, display_hook_misses = 0u;
     for (;;) {
@@ -1032,6 +1038,7 @@ static void ui_task(uint32_t argument) {
                 for (;;) (void)ui_delay(500u);
             }
             if (ready) {
+                zero_bytes(&info, sizeof(info));
                 g100d_events_enable(&g_events, false);
                 g100d_ui_close(&g_events.input, &g_app);
                 painted = NULL;
@@ -1055,8 +1062,10 @@ static void ui_task(uint32_t argument) {
                 acknowledge_update_marker();
             }
         }
-        bool changed = g100d_dispatch(&g_events, &g_app, now, live_view());
+        const bool shooting = live_view();
+        bool changed = g100d_dispatch(&g_events, &g_app, now, shooting);
         if (g_app.menu_open && !was_menu_open) {
+            zero_bytes(&info, sizeof(info));
             const uint8_t before = g_app.update_available;
             check_update_on_menu_open();
             if (before != g_app.update_available) changed = true;
@@ -1108,7 +1117,7 @@ static void ui_task(uint32_t argument) {
         if (g_app.menu_open || changed) pending = false;
         if (pending && g_events.input.held) ready_since = now;
         if (showing && (g_app.menu_open || g_events.input.held || changed ||
-                        now - shown_at >= PRISMANTA_READY_MS ||
+                        now - shown_at >= prismanta_ready_ms(&g_app) ||
                         painted != lcd.front || stock != lcd.back)) {
             if (!g_app.menu_open && painted == lcd.front && stock == lcd.back)
                 (void)g100d_lcd_ready(&lcd, NULL, 0u, 0u);
@@ -1160,6 +1169,13 @@ static void ui_task(uint32_t argument) {
                 (void)g100d_lcd_present(&lcd, NULL, NULL, 0u);
             painted = NULL;
             g100d_hold_display(&g_events, false);
+            /* Live view must continue to swap stock frames normally. */
+            if (!pending && (info.cached || (shooting && prismanta_info_visible(&g_app)))) {
+                g100d_lcd_t view = lcd;
+                view.current = lcd_same_pair;
+                g100d_lcd_info(&view, &info, shooting ? &g_app : NULL,
+                               g_library.scratch, sizeof(g_library.scratch));
+            }
         }
         const uint32_t delay = g_app.menu_open ? 16u : 25u;
         (void)ui_delay(delay);

@@ -66,7 +66,7 @@ static uint16_t pm_cursor(const prismanta_app_t *a) {
 static const char *lib_file(unsigned n) { return (n & 1u) ? "USER1.DAT" : "USER0.DAT"; }
 static uint32_t lib_valid(const uint8_t *p, int len, unsigned file) {
     if (len < 24) return 0u;
-    if (lib_u32(p) != 0x32534D50u) return 0u;
+    if (lib_u32(p) != 0x32534D50u || ((p[23] >> 2) & 3u) == 3u || (p[23] >> 6) == 3u) return 0u;
     const uint32_t rev = lib_u32(p + 4);
     const uint32_t q = pm_read_le16(p + 12);
     /* The header counts LUTs only. All preceding rows are film slots. */
@@ -168,6 +168,27 @@ static unsigned lib_row_photo(const uint8_t *s) {
 static void lib_pack_photo(uint8_t *s, unsigned bits) {
     s[8] = (uint8_t)((s[8] & 3u) | ((bits & 63u) << 2));
     s[11] = (uint8_t)((s[11] & 15u) | ((bits >> 6) << 4));
+}
+static uint8_t lib_controls(const prismanta_app_t *a) {
+    return (uint8_t)(a->auto_apply | (a->half_shutter_exit << 1) | (a->transparency << 2) |
+                     (a->swap_dials << 4) | (a->large_text << 5) | (a->temporary_tune << 6));
+}
+static uint8_t lib_display(const prismanta_app_t *a) {
+    return (uint8_t)(a->hide_after | (a->effect_info << 2) | (a->open_page << 4) | (a->boot_notice << 6));
+}
+static void lib_preferences(prismanta_app_t *a, uint8_t controls, uint8_t display) {
+    a->auto_apply = controls & 1u;
+    a->half_shutter_exit = (controls & 2u) != 0u;
+    a->transparency = (controls >> 2) & 3u;
+    if (a->transparency >= PRISMANTA_TRANSPARENCY_COUNT)
+        a->transparency = PRISMANTA_TRANSPARENCY_MEDIUM;
+    a->swap_dials = (controls & 16u) != 0u;
+    a->large_text = (controls & 32u) != 0u;
+    a->temporary_tune = (controls & 64u) != 0u;
+    a->hide_after = display & 3u;
+    a->effect_info = (display >> 2) & 3u;
+    a->open_page = (display >> 4) & 3u;
+    a->boot_notice = (display >> 6) & 3u;
 }
 static void lib_store_tuning(prismanta_library_t *l, const prismanta_app_t *a) {
     if (!a->lut_index || a->lut_index > a->lut_count) return;
@@ -293,6 +314,7 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     l->tune_pin = l->pinned = PM_CACHE_SIZE;
     l->heading_count = 0u;
     l->batching = 0u;
+    l->temporary_pos = 0u;
     l->pending_steps = 0;
     for (unsigned tab = 0; tab < 2u; ++tab)
         for (unsigned g = 0; g < PM_MENU_GROUPS; ++g) l->remembered[tab][g] = 0u;
@@ -308,8 +330,7 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_libra
     if (p[18] < PRISMANTA_TRIGGER_COUNT) a->trigger_mode = p[18];
     a->lang_id = p[21] & 1u;
     a->accent_mode = p[20] % PRISMANTA_ACCENT_COUNT;
-    a->auto_apply = p[19] & 1u;
-    a->half_shutter_exit = (p[19] >> 1) & 1u;
+    lib_preferences(a, p[19], p[23]);
     a->update_mode = p[22] < PRISMANTA_UPDATE_COUNT ? p[22] : (uint8_t)PRISMANTA_UPDATE_PROMPT;
     a->home = true;
     a->last_lut_index = pm_read_le16(p + 16);
@@ -336,7 +357,7 @@ int prismanta_library_save(prismanta_app_t *a) {
     lib_put(out + 14, 0u, 4u);
     uint16_t count = 0u;
     for (uint16_t i = 1; i <= a->lut_count; ++i) {
-        const uint8_t *row = lib_row(l, i);
+        const uint8_t *row = i == l->temporary_pos ? l->saved_row : lib_row(l, i);
         if (row[9] == PM_UNLISTED &&
             i != a->lut_index && i != a->last_lut_index) continue;
         uint8_t *dest = out + 24u + (size_t)count * 12u;
@@ -349,11 +370,11 @@ int prismanta_library_save(prismanta_app_t *a) {
     }
     lib_put(out + 12, count - l->films, 2u);
     out[18] = a->trigger_mode;
-    out[19] = (uint8_t)(a->auto_apply | (a->half_shutter_exit << 1));
+    out[19] = lib_controls(a);
     out[20] = a->accent_mode;
     out[21] = a->lang_id;
     out[22] = a->update_mode;
-    out[23] = 0u;
+    out[23] = lib_display(a);
     const size_t len = 24u + 12u * (size_t)count;
     const uint32_t sum = lib_sum(l->scratch + 12, len - 12u), old = lib_u32(p + 4);
     if (lib_u32(p + 8) == (sum ^ old)) {

@@ -39,6 +39,8 @@ typedef struct prismanta_library {
     uint16_t remembered[2][PM_MENU_GROUPS]; /* Last chosen position in each category. */
     uint8_t headings[PM_MENU_GROUPS], heading_count, tune_pin, original_variant;
     uint8_t batching;
+    uint16_t temporary_pos;
+    uint8_t saved_row[12]; /* Original card values while a temporary edit is active. */
     int32_t pending_steps;
     pm_library_read_t read;
     pm_library_write_t write;

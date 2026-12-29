@@ -32,7 +32,11 @@ static bool valid_display(const g100d_lcd_t *lcd) {
 #if defined(__arm__)
 __attribute__((section(".osd"), aligned(64)))
 #endif
-static uint16_t runs[172u * 1024u / sizeof(uint16_t)];
+static union {
+    uint16_t encoded[172u * 1024u / sizeof(uint16_t)];
+    uint32_t label[PRISMANTA_INFO_WIDTH * PRISMANTA_INFO_HEIGHT];
+} panel_storage;
+#define runs panel_storage.encoded
 static uint32_t palette[64];
 _Static_assert(PRISMANTA_SIM_WIDTH < 1024u, "LCD run length");
 
@@ -137,8 +141,8 @@ bool g100d_lcd_present(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8
 }
 
 static bool same_page(const prismanta_film_strip_t *a, const prismanta_film_strip_t *b) {
-    if (!a->count || a->count != b->count || a->first != b->first ||
-        a->accent != b->accent || a->lang != b->lang || a->guide != b->guide ||
+    if (!a->count || a->count != b->count || a->first != b->first || a->width != b->width ||
+        a->opacity != b->opacity || a->accent != b->accent || a->lang != b->lang || a->guide != b->guide ||
         a->group != b->group || a->dim != b->dim || a->safe != b->safe) return false;
     for (uint8_t i = 0; i < b->count; ++i)
         if (a->cards[i].id != b->cards[i].id) return false;
@@ -191,6 +195,59 @@ bool g100d_lcd_menu(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t 
             ((unsigned char *)previous)[i] = ((const unsigned char *)&next)[i];
     } else previous->count = 0;
     return ok;
+}
+
+/* Reuse the idle menu buffer for one line of stock-style text. Only the
+ * currently visible plane may be touched. Yield the entire line to Panasonic
+ * if any stock icon appears there. Never restore from a stale screen copy. */
+void g100d_lcd_info(const g100d_lcd_t *lcd, g100d_info_t *info, const prismanta_app_t *app,
+                    uint8_t *scratch, size_t capacity) {
+    const bool show = app && prismanta_info_visible(app);
+    if (!valid_display(lcd)) return;
+    const unsigned slot = (uintptr_t)lcd->front > (uintptr_t)lcd->back ? 1u : 0u;
+    const bool ours = info->painted[slot] == lcd->front;
+    if (!show && !ours) { info->last = NULL; return; }
+    /* Recheck a stationary plane occasionally: stock icons can disappear
+     * without a buffer swap. */
+    if (show && info->last == lcd->front && app->elapsed_ms-info->checked_ms < 250u) return;
+    uint32_t *mask = panel_storage.label;
+    const unsigned w = PRISMANTA_INFO_WIDTH, h = PRISMANTA_INFO_HEIGHT;
+    if (show && !info->cached) {
+        if (!prismanta_draw_info(app, scratch, capacity)) return;
+        info->width = 0u;
+        for (unsigned i = 0; i < w*h; ++i) {
+            mask[i] = lcd_pixel(scratch+4u*i);
+            if (mask[i] && i%w >= info->width) info->width = (uint16_t)(i%w+1u);
+        }
+        info->cached = true;
+    }
+    uint32_t *base = lcd->front + PRISMANTA_INFO_Y*G100D_LCD_STRIDE + PRISMANTA_INFO_X;
+    const uint32_t bytes = ((h-1u)*G100D_LCD_STRIDE+w)*4u;
+    if (lcd->current && !lcd->current(lcd->front,lcd->back)) return;
+    if (lcd->prepare) lcd->prepare(base,bytes);
+    bool clear = show;
+    for (unsigned y=0; clear && y<h; ++y) {
+        for (unsigned x=0; x<info->width; ++x) {
+            const uint32_t p = base[y*G100D_LCD_STRIDE+x];
+            if ((p & 255u) && !(ours && p == mask[y*w+x])) { clear = false; break; }
+        }
+    }
+    if (lcd->current && !lcd->current(lcd->front,lcd->back)) return;
+    info->last = show ? lcd->front : NULL;
+    if (show) info->checked_ms = app->elapsed_ms;
+    if (!clear && !ours) return;
+    bool changed = false;
+    for (unsigned y=0; y<h; ++y) {
+        for (unsigned x=0; x<info->width; ++x) {
+            const uint32_t ink = mask[y*w+x];
+            if (!ink) continue;
+            uint32_t *p = base + y*G100D_LCD_STRIDE+x;
+            if (clear && !(*p & 255u)) { *p = ink; changed = true; }
+            else if (!clear && *p == ink) { *p = 0; changed = true; }
+        }
+    }
+    info->painted[slot] = clear ? lcd->front : NULL;
+    if (changed && lcd->publish) lcd->publish(base,bytes);
 }
 
 /* Paint only the notification rectangle over the stock UI. A null scratch

@@ -34,9 +34,12 @@ func (t Tune) Valid(grain int) bool {
 }
 
 type Preferences struct {
-	English, Hold, RestoreLast, HalfExit bool
-	Key                                  string
-	UpdateMode                           int
+	English, Hold, RestoreLast, HalfExit        bool
+	SwapDials, LargeText, TemporaryTune         bool
+	HideAfter, EffectInfo, OpenPage, BootNotice int
+	Transparency                                int
+	Key                                         string
+	UpdateMode                                  int
 }
 
 var Keys = []string{"Fn1", "Fn2", "Fn3", "Fn4", "MENU/SET", "DISP"}
@@ -47,8 +50,18 @@ const (
 	Auto
 )
 
+// PMS2 byte 19, bits 2–3. An unset value keeps the standard menu contrast.
+const (
+	TransparencyMedium = iota
+	TransparencyLow
+	TransparencyHigh
+)
+
 func (p Preferences) Valid() bool {
-	return slices.Contains(Keys, p.Key) && p.UpdateMode >= Prompt && p.UpdateMode <= Auto
+	return slices.Contains(Keys, p.Key) && p.UpdateMode >= Prompt && p.UpdateMode <= Auto &&
+		p.Transparency >= TransparencyMedium && p.Transparency <= TransparencyHigh &&
+		p.HideAfter >= 0 && p.HideAfter <= 3 && p.EffectInfo >= 0 && p.EffectInfo <= 2 &&
+		p.OpenPage >= 0 && p.OpenPage <= 3 && p.BootNotice >= 0 && p.BootNotice <= 2
 }
 
 func DefaultPreferences(english bool) Preferences {

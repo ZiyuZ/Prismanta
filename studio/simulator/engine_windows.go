@@ -21,9 +21,10 @@ const Width = 960
 const Height = 640
 
 type Engine struct {
-	dll       *windows.DLL
-	proc      map[string]*windows.Proc
-	lastFrame time.Time
+	dll           *windows.DLL
+	proc          map[string]*windows.Proc
+	lastFrame     time.Time
+	readyDuration time.Duration
 }
 
 var files map[string][]byte
@@ -76,15 +77,20 @@ func (e *Engine) call(name string, args ...uintptr) int {
 func (e *Engine) Mount(card map[string][]byte, index, tab int) error {
 	old := files
 	files = card
-	if n := e.call("card", read, write); n != 0 {
+	preview := uintptr(0)
+	if index >= 0 {
+		preview = 1
+	}
+	if n := e.call("card", read, write, preview); n != 0 {
 		files = old
 		return fmt.Errorf("mount: %d", n)
 	}
+	e.lastFrame = time.Now()
 	e.call("open")
 	if index >= 0 {
 		// Enter the real category picker to populate the firmware's visible rows.
 		if tab == 1 {
-			e.call("key", 12)
+			e.call("key", 2)
 		}
 		e.call("key", 5)
 	}
@@ -106,6 +112,7 @@ func (e *Engine) Background(im *image.RGBA) {
 	runtime.KeepAlive(b)
 }
 func (e *Engine) Key(n int) {
+	e.tick()
 	if n == 0 {
 		e.call("open")
 	} else {
@@ -114,6 +121,7 @@ func (e *Engine) Key(n int) {
 	e.call("idle")
 }
 func (e *Engine) Touch(x, y, phase int) {
+	e.tick()
 	e.call("touch", uintptr(min(959, max(0, x))), uintptr(min(639, max(0, y))), uintptr(phase))
 	if phase == 2 {
 		e.call("idle")
@@ -123,11 +131,15 @@ func (e *Engine) Language(lang int) { e.call("set_lang", uintptr(lang)) }
 func (e *Engine) NoticeDuration() time.Duration {
 	return time.Duration(e.call("notice_ms", 0)) * time.Millisecond
 }
+func (e *Engine) ReadyDuration() time.Duration { return e.readyDuration }
+func (e *Engine) tick() {
+	now := time.Now()
+	e.call("notice_ms", uintptr(now.Sub(e.lastFrame).Milliseconds()))
+	e.lastFrame = now
+}
 func (e *Engine) Frame(budget, elapsed int, notice bool) (*image.RGBA, bool) {
 	if elapsed == 0 {
-		now := time.Now()
-		e.call("notice_ms", uintptr(now.Sub(e.lastFrame).Milliseconds()))
-		e.lastFrame = now
+		e.tick()
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, Width, Height))
 	b := dst.Pix
@@ -135,7 +147,7 @@ func (e *Engine) Frame(budget, elapsed int, notice bool) (*image.RGBA, bool) {
 	if notice || e.call("is_open") == 0 {
 		e.call("render", 0, uintptr(unsafe.Pointer(&b[0])))
 		if notice {
-			e.call("ready", uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
+			e.readyDuration = time.Duration(e.call("ready", uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))) * time.Millisecond
 		}
 	} else {
 		more = e.call("lcd", uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(budget), uintptr(elapsed)) > 0

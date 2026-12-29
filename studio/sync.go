@@ -219,6 +219,16 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 	language := func(en bool) string { return lang(en).t("简体中文", "English") }
 	mode := []string{film.Prompt: t("提示", "Prompt"), film.Auto: t("自动", "Auto"), film.Off: t("关", "Off")}
 	c, d := p.Camera.Preferences, p.Local.Preferences
+	transparency := l.transparencyOptions()
+	add(t("菜单背景透明度", "Menu background transparency"), transparency[slices.Index(transparencyValues, c.Transparency)], transparency[slices.Index(transparencyValues, d.Transparency)])
+	add(t("互换前后拨轮", "Swap dials"), toggle(c.SwapDials), toggle(d.SwapDials))
+	add(t("切换效果时还原微调", "Reset on switch"), toggle(c.TemporaryTune), toggle(d.TemporaryTune))
+	choice := func(name string, labels []string, left, right int) { add(name, labels[left], labels[right]) }
+	choice(t("菜单文字大小", "Menu text size"), []string{t("标准", "Standard"), t("大", "Large")}, option(c.LargeText), option(d.LargeText))
+	choice(t("自动收起效果列表", "Auto-hide effect list"), l.hideOptions(), c.HideAfter, d.HideAfter)
+	choice(t("取景时显示当前效果", "Effect in live view"), l.infoOptions(), c.EffectInfo, d.EffectInfo)
+	choice(t("默认打开页面", "Open menu to"), l.openOptions(), c.OpenPage, d.OpenPage)
+	choice(t("启动提示", "Startup notice"), l.bootOptions(), c.BootNotice, d.BootNotice)
 	add(t("菜单快捷键", "Shortcut"), l.shortcut(c), l.shortcut(d))
 	add(t("菜单语言", "Menu language"), language(c.English), language(d.English))
 	add(t("固件更新检查", "Firmware updates"), mode[c.UpdateMode], mode[d.UpdateMode])

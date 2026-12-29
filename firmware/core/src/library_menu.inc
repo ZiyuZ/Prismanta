@@ -156,7 +156,7 @@ static void pm_draw_home(const prismanta_app_t *a, pm_layer_t *fb) {
     for (int i = 0; i < 3; ++i) {
         const bool active = a->tab_index == pm_home_tab(i);
         const int x = CONTENT_X + i*HOME_W;
-        const int cx = x+(HOME_W-pm_heading_width(labels[i],0)-50)/2+18;
+        const int cx = x+(HOME_W-pm_heading_width(fb,labels[i],0)-50)/2+18;
         const int cy = HOME_Y+HOME_H/2;
         const uint8_t c = active ? 12u : 245u;
         if (active) {

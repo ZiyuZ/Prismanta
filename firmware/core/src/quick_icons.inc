@@ -154,7 +154,7 @@ static void pm_symbol(pm_layer_t *fb, pm_symbol_t id, int x, int y, uint8_t c) {
 static void pm_q_tab(pm_layer_t *fb, int x, int width, pm_symbol_t icon, const char *label, bool active) {
     if (fb->first >= HEADER_H) return;
     const uint8_t c = active ? 12u : 245u;
-    const int size = pm_heading_width(label,0);
+    const int size = pm_heading_width(fb,label,0);
     const bool small = size+48 > width;
     const int text = small ? pm_text_w(label,0) : size;
     if (text+42 > width) {

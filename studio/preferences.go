@@ -11,12 +11,14 @@ import (
 )
 
 type preferences struct {
-	language, key, press, update *ui.Signal[int]
-	restore, half                *ui.Signal[bool]
+	language, key, press, transparency, update *ui.Signal[int]
+	restore, half, swap, temporary             *ui.Signal[bool]
+	hide, info, open, boot, large              *ui.Signal[int]
 }
 
-// Keep presentation order independent of PMS2's numeric update modes.
+// Keep presentation order independent of PMS2's numeric values.
 var modeValues = []int{film.Prompt, film.Auto, film.Off}
+var transparencyValues = []int{film.TransparencyLow, film.TransparencyMedium, film.TransparencyHigh}
 
 func (l lang) shortcut(p film.Preferences) string {
 	if p.Hold {
@@ -32,19 +34,54 @@ func option(b bool) int {
 	return 0
 }
 func makePrefs(p film.Preferences) preferences {
-	return preferences{ui.NewSignal(option(p.English)), ui.NewSignal(slices.Index(film.Keys, p.Key)), ui.NewSignal(option(p.Hold)), ui.NewSignal(slices.Index(modeValues, p.UpdateMode)), ui.NewSignal(p.RestoreLast), ui.NewSignal(p.HalfExit)}
+	return preferences{
+		language: ui.NewSignal(option(p.English)), key: ui.NewSignal(slices.Index(film.Keys, p.Key)),
+		press: ui.NewSignal(option(p.Hold)), transparency: ui.NewSignal(slices.Index(transparencyValues, p.Transparency)),
+		update:  ui.NewSignal(slices.Index(modeValues, p.UpdateMode)),
+		restore: ui.NewSignal(p.RestoreLast), half: ui.NewSignal(p.HalfExit),
+		swap: ui.NewSignal(p.SwapDials), temporary: ui.NewSignal(p.TemporaryTune),
+		hide: ui.NewSignal(p.HideAfter), info: ui.NewSignal(p.EffectInfo), open: ui.NewSignal(p.OpenPage),
+		boot: ui.NewSignal(p.BootNotice), large: ui.NewSignal(option(p.LargeText)),
+	}
 }
 func (p preferences) value() film.Preferences {
-	return film.Preferences{English: p.language.Get() == 1, Key: film.Keys[p.key.Get()], Hold: p.press.Get() == 1, UpdateMode: modeValues[p.update.Get()], RestoreLast: p.restore.Get(), HalfExit: p.half.Get()}
+	return film.Preferences{
+		English: p.language.Get() == 1, Key: film.Keys[p.key.Get()], Hold: p.press.Get() == 1,
+		Transparency: transparencyValues[p.transparency.Get()], UpdateMode: modeValues[p.update.Get()],
+		RestoreLast: p.restore.Get(), HalfExit: p.half.Get(),
+		SwapDials: p.swap.Get(), TemporaryTune: p.temporary.Get(), LargeText: p.large.Get() == 1,
+		HideAfter: p.hide.Get(), EffectInfo: p.info.Get(), OpenPage: p.open.Get(), BootNotice: p.boot.Get(),
+	}
+}
+func (l lang) transparencyOptions() []string {
+	return []string{l.t("低", "Low"), l.t("中", "Medium"), l.t("高", "High")}
+}
+func (l lang) hideOptions() []string { return []string{l.t("关", "Off"), "1 s", "2 s", "3 s"} }
+func (l lang) infoOptions() []string {
+	return []string{l.t("短暂", "Brief"), l.t("常驻", "Always"), l.t("关", "Off")}
+}
+func (l lang) openOptions() []string {
+	return []string{l.t("上次使用", "Last used"), l.t("主菜单", "Main menu"), l.t("胶片模拟", "Film"), "LUT"}
+}
+func (l lang) bootOptions() []string {
+	return []string{l.t("完整", "Full"), l.t("短暂", "Brief"), l.t("关", "Off")}
 }
 func (p preferences) reset(english bool) {
 	defaults := film.DefaultPreferences(english)
 	p.language.Set(option(english))
 	p.key.Set(slices.Index(film.Keys, defaults.Key))
 	p.press.Set(option(defaults.Hold))
+	p.transparency.Set(slices.Index(transparencyValues, defaults.Transparency))
 	p.update.Set(slices.Index(modeValues, defaults.UpdateMode))
 	p.restore.Set(defaults.RestoreLast)
 	p.half.Set(defaults.HalfExit)
+	p.swap.Set(defaults.SwapDials)
+	p.temporary.Set(defaults.TemporaryTune)
+	p.large.Set(option(defaults.LargeText))
+	p.hide.Set(defaults.HideAfter)
+	p.info.Set(defaults.EffectInfo)
+	p.open.Set(defaults.OpenPage)
+	p.boot.Set(defaults.BootNotice)
 }
 
 func (a *studio) preferences(l lang, enter s.Attr) {
@@ -64,22 +101,46 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 		})
 	}
 	ui.Column().Style(grow, enter, s.Background(s.Palette.Background)).Children(func() {
-		ui.Column().Style(grow, s.Padding(19, 34), s.Gap(12), s.MaxWidth(1000), s.Width(s.Fill), s.AlignSelf(s.Center)).Children(func() {
+		ui.Column().Style(grow, s.Padding(19, 34), s.Gap(9), s.MaxWidth(1000), s.Width(s.Fill), s.AlignSelf(s.Center)).Children(func() {
 			ui.Row().Style(row).Children(func() {
 				ui.Text(t("偏好", "Preferences")).Style(title)
 				ui.Box().Style(grow)
 				ui.Button(t("恢复默认资源与偏好", "Restore library and preferences")).OnClick(a.resetShelf).Disabled(a.importing.Get)
 				command(resetIcon, t("重置机身偏好", "Reset camera preferences"), func() { p.reset(bool(l)) }).Disabled(func() bool { return p.value() == film.DefaultPreferences(bool(l)) })
 			})
-			group(settingsIcon, t("菜单", "Menu"), func() {
-				choice(t("机身菜单语言", "Menu language"), p.language, "简体中文", "English")
-				choice(t("唤起按键", "Trigger key"), p.key, film.Keys...)
-				choice(t("按键方式", "Press type"), p.press, t("短按", "Short press"), t("长按", "Long press"))
-				choice(t("打开菜单时检查固件更新", "Check for firmware updates on menu open"), p.update, t("提示", "Prompt"), t("自动", "Auto"), t("关", "Off"))
-			})
-			group(cameraIcon, t("拍摄", "Shooting"), func() {
-				ui.Switch(p.restore, t("开机时恢复上次使用的胶片或 LUT", "Restore the last film or LUT on startup"))
-				ui.Switch(p.half, t("半按快门退出菜单", "Half-press shutter to close the menu"))
+			section := ui.NewSignal("controls")
+			rule()
+			ui.Row().Style(s.Gap(24), s.Height(222)).Children(func() {
+				ui.Sidebar(section, func() {
+					ui.SidebarItem("controls", settingsIcon, t("操作", "Controls"))
+					ui.SidebarItem("display", panelIcon, t("显示", "Display"))
+					ui.SidebarItem("startup", cameraIcon, t("启动", "Startup"))
+					ui.SidebarItem("firmware", syncIcon, t("固件", "Firmware"))
+				}).Style(s.Width(156), s.Height(s.Fill))
+				ui.Column().Style(grow, s.Gap(8)).Children(func() {
+					ui.DynamicOn(section.Get, func(group string) {
+						switch group {
+						case "controls":
+							choice(t("唤起按键", "Trigger key"), p.key, film.Keys...)
+							choice(t("按键方式", "Press type"), p.press, t("短按", "Short press"), t("长按", "Long press"))
+							ui.Switch(p.swap, t("互换前后拨轮", "Swap front and rear dials"))
+							ui.Switch(p.half, t("半按快门退出菜单", "Half-press shutter to close the menu"))
+							ui.Switch(p.temporary, t("切换效果时还原微调", "Reset adjustments when switching effects"))
+						case "display":
+							choice(t("机身菜单语言", "Menu language"), p.language, "简体中文", "English")
+							choice(t("菜单背景透明度", "Menu background transparency"), p.transparency, l.transparencyOptions()...)
+							choice(t("自动收起效果列表", "Auto-hide effect list"), p.hide, l.hideOptions()...)
+							choice(t("取景时显示当前效果", "Effect in live view"), p.info, l.infoOptions()...)
+							choice(t("菜单文字大小", "Menu text size"), p.large, t("标准", "Standard"), t("大", "Large"))
+						case "startup":
+							choice(t("默认打开页面", "Open menu to"), p.open, l.openOptions()...)
+							choice(t("启动提示", "Startup notice"), p.boot, l.bootOptions()...)
+							ui.Switch(p.restore, t("开机时恢复上次使用的胶片或 LUT", "Restore the last film or LUT on startup"))
+						case "firmware":
+							choice(t("打开菜单时检查固件更新", "Check for firmware updates on menu open"), p.update, t("提示", "Prompt"), t("自动", "Auto"), t("关", "Off"))
+						}
+					})
+				})
 			})
 			group(filmIcon, t("资源选择", "Library"), func() {
 				set := func(label string, counts func() (int, int), selectItems func(bool), presets bool) {

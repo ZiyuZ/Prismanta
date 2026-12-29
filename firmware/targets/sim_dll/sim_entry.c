@@ -114,7 +114,7 @@ static void sim_style_tick(void) {
 
 PRISMANTA_EXPORT uint32_t prismanta_sim_notice_ms(uint32_t dt_ms) {
     if (prismanta_app_advance_time(&g_sim_app, dt_ms)) panel.strip.count = 0u;
-    return prismanta_app_notice_ms(&g_sim_app);
+    return prismanta_redraw_ms(&g_sim_app);
 }
 
 static const prismanta_hal_t g_sim_hal = {
@@ -260,7 +260,7 @@ static void sim_render_impl(uint32_t dt_ms, void *rgba_out) {
 
 /* Composite the camera's notice on a single frame. The host owns its timer. */
 PRISMANTA_EXPORT uint32_t prismanta_sim_ready(uint8_t *rgba, size_t capacity) {
-    if (!rgba || capacity < PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u ||
+    if (!prismanta_ready_ms(&g_sim_app) || !rgba || capacity < PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u ||
         !prismanta_draw_ready(g_library.scratch, sizeof(g_library.scratch), g_sim_app.lang_id))
         return 0u;
     const size_t x = (PRISMANTA_SIM_WIDTH - PRISMANTA_READY_WIDTH) / 2u;
@@ -269,11 +269,11 @@ PRISMANTA_EXPORT uint32_t prismanta_sim_ready(uint8_t *rgba, size_t capacity) {
         size_t offset = ((PRISMANTA_READY_Y + y) * PRISMANTA_SIM_WIDTH + x) * 4u;
         memcpy(rgba + offset, g_library.scratch + y * bytes, bytes);
     }
-    return PRISMANTA_READY_MS;
+    return prismanta_ready_ms(&g_sim_app);
 }
 
 /* The host resolves UTF-8 card roots and restricts writes to the two settings files. */
-PRISMANTA_EXPORT int prismanta_sim_card(pm_library_read_t read, pm_library_write_t write) {
+PRISMANTA_EXPORT int prismanta_sim_card(pm_library_read_t read, pm_library_write_t write, int preview) {
     prismanta_app_t next;
     prismanta_app_init(&next, &g_sim_hal);
     int rc = prismanta_library_mount(&next, &g_library, read, write, &g_swatches);
@@ -281,6 +281,8 @@ PRISMANTA_EXPORT int prismanta_sim_card(pm_library_read_t read, pm_library_write
         if (g_sim_app.lut_rec_size == 0u) prismanta_app_init(&g_sim_app, &g_sim_hal);
         return rc;
     }
+    /* An explicit Studio selection takes precedence over the opening page. */
+    next.menu_open = (uint8_t)(preview != 0);
     g_sim_app = next;
     return 0;
 }

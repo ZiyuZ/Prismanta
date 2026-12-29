@@ -107,7 +107,8 @@ static void pm_wrapper_band(pm_layer_t *fb, int x, int y, int h, uint32_t rgb) {
  * its coverage masks. Scale the horizontal advance only when a line is long. */
 static void pm_print_stock(pm_layer_t *fb, int cx, int baseline, const char *text,
                            int limit, int quarters, uint8_t ink) {
-    if (baseline - 24 >= fb->end || baseline + 8 <= fb->first) return;
+    const int first_row = fb->first - fb->text_shadow;
+    if (baseline - 24 >= fb->end || baseline + 8 <= first_row) return;
     const int width = pm_text_w(text, 0);
     if (width <= 0) return;
     if (quarters == 4 && width <= limit) {
@@ -125,11 +126,11 @@ static void pm_print_stock(pm_layer_t *fb, int cx, int baseline, const char *tex
         const int w = (gl->width*span+width/2)/width;
         const int h = (gl->height*quarters+2)/4;
         pen += gl->advance;
-        if (!w || !h || top >= fb->end || top+h <= fb->first) continue;
+        if (!w || !h || top >= fb->end || top+h <= first_row) continue;
         /* Fixed-point steps keep software division out of the pixel loop. */
         const int step_x = (gl->width << 16)/w;
         const int step_y = (gl->height << 16)/h;
-        const int first = pm_clamp_i32(fb->first-top, 0, h);
+        const int first = pm_clamp_i32(first_row-top, 0, h);
         for (int dx = 0; dx < w; ++dx) {
             const int u = ((dx*step_x + step_x/2) >> 8) - 128;
             const int col = u >> 8;
@@ -144,7 +145,7 @@ static void pm_print_stock(pm_layer_t *fb, int cx, int baseline, const char *tex
                 const unsigned a = pm_mask_value(mask,i)*(256u-fx)+pm_mask_value(mask,i+right)*fx;
                 const unsigned b = pm_mask_value(mask,j)*(256u-fx)+pm_mask_value(mask,j+right)*fx;
                 const unsigned alpha = ((a*(256u-fy)+b*fy)*17u+32768u)>>16;
-                if (alpha) pm_blend_px(fb,left+dx,top+dy,ink,ink,ink,(uint8_t)alpha);
+                if (alpha) pm_text_pixel(fb,left+dx,top+dy,ink,ink,ink,(uint8_t)alpha);
             }
         }
     }

@@ -79,8 +79,10 @@ func (l layout) encode() []byte {
 	le.PutUint16(b[12:], uint16(len(l.rows)-l.films))
 	p := l.prefs
 	b[18] = triggers[slices.Index(film.Keys, p.Key)][flag(p.Hold)]
-	b[19] = flag(p.RestoreLast) | flag(p.HalfExit)<<1
+	b[19] = flag(p.RestoreLast) | flag(p.HalfExit)<<1 | byte(p.Transparency)<<2 |
+		flag(p.SwapDials)<<4 | flag(p.LargeText)<<5 | flag(p.TemporaryTune)<<6
 	b[20], b[21], b[22] = l.accent, flag(p.English), byte(p.UpdateMode)
+	b[23] = byte(p.HideAfter | p.EffectInfo<<2 | p.OpenPage<<4 | p.BootNotice<<6)
 	for i, r := range l.rows {
 		if r.id() == l.active {
 			le.PutUint16(b[14:], uint16(i+1))
@@ -97,7 +99,7 @@ func (l layout) encode() []byte {
 func decodeLayout(b []byte, file int) (layout, error) {
 	var l layout
 	n := len(b) - layoutHeader
-	if n < layoutRowSize || len(b) > maxLayoutSize || n%layoutRowSize != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > film.Auto || b[23] != 0 {
+	if n < layoutRowSize || len(b) > maxLayoutSize || n%layoutRowSize != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > film.Auto || b[23]>>2&3 == 3 || b[23]>>6 == 3 {
 		return l, ErrInvalid
 	}
 	count := n / layoutRowSize
@@ -107,7 +109,15 @@ func decodeLayout(b []byte, file int) (layout, error) {
 		return l, ErrInvalid
 	}
 	l.accent = b[20]
-	l.prefs = film.Preferences{RestoreLast: b[19]&1 != 0, HalfExit: b[19]&2 != 0, English: b[21] != 0, UpdateMode: int(b[22])}
+	l.prefs = film.Preferences{
+		RestoreLast: b[19]&1 != 0, HalfExit: b[19]&2 != 0, Transparency: int(b[19] >> 2 & 3),
+		SwapDials: b[19]&16 != 0, LargeText: b[19]&32 != 0, TemporaryTune: b[19]&64 != 0,
+		HideAfter: int(b[23] & 3), EffectInfo: int(b[23] >> 2 & 3), OpenPage: int(b[23] >> 4 & 3), BootNotice: int(b[23] >> 6),
+		English: b[21] != 0, UpdateMode: int(b[22]),
+	}
+	if l.prefs.Transparency > film.TransparencyHigh {
+		l.prefs.Transparency = film.TransparencyMedium
+	}
 	for i, pair := range triggers {
 		for j, id := range pair {
 			if id == b[18] {
@@ -115,6 +125,9 @@ func decodeLayout(b []byte, file int) (layout, error) {
 				l.prefs.Hold = j == 1
 			}
 		}
+	}
+	if !l.prefs.Valid() {
+		return layout{}, ErrInvalid
 	}
 	l.rows = make([]row, count)
 	seen := make(map[uint32]bool, count)

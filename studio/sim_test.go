@@ -24,7 +24,7 @@ func TestSimulator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := &simWindow{engine: e, frame: ui.NewSignal[*ui.Bitmap](nil), slow: ui.NewSignal(false), linked: ui.NewSignal(true)}
+	v := newSimWindow(e, true)
 	if err = a.mountPreview(v, false); err != nil {
 		t.Fatal(err)
 	}

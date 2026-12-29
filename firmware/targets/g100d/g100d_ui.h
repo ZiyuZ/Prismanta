@@ -27,6 +27,16 @@ bool g100d_lcd_menu(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t 
                     size_t capacity, prismanta_film_strip_t *previous);
 bool g100d_lcd_ready(const g100d_lcd_t *lcd, uint8_t *scratch, size_t capacity, uint8_t lang);
 
+/* The live-view readout never owns stock display swaps. */
+typedef struct {
+    const uint32_t *last, *painted[2];
+    uint32_t checked_ms;
+    uint16_t width;
+    bool cached;
+} g100d_info_t;
+void g100d_lcd_info(const g100d_lcd_t *lcd, g100d_info_t *info, const prismanta_app_t *app,
+                    uint8_t *scratch, size_t capacity);
+
 #define G100D_OPEN_MS 550u
 #define G100D_DEBOUNCE_MS 20u
 

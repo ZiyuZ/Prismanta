@@ -150,6 +150,11 @@ func (a *studio) observePreview(v *simWindow) {
 		}
 	}, nil)
 }
+func newSimWindow(e *simulator.Engine, linked bool) *simWindow {
+	return &simWindow{engine: e, frame: ui.NewSignal[*ui.Bitmap](nil), slow: ui.NewSignal(false),
+		linked: ui.NewSignal(linked)}
+}
+
 func (a *studio) loadSimulator() (*simWindow, error) {
 	path := a.options.dll
 	if path == "" {
@@ -159,7 +164,7 @@ func (a *studio) loadSimulator() (*simWindow, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := &simWindow{engine: e, frame: ui.NewSignal[*ui.Bitmap](nil), slow: ui.NewSignal(false), linked: ui.NewSignal(a.window != nil)}
+	v := newSimWindow(e, a.window != nil)
 	if a.options.source != "" {
 		err = e.Open(a.options.source)
 		if err == nil {
@@ -227,7 +232,7 @@ func (v *simWindow) paint(timed, ready bool) {
 			c := ui.Current()
 			delay := 16 * time.Millisecond
 			if ready {
-				delay = time.Second
+				delay = v.engine.ReadyDuration()
 			}
 			time.AfterFunc(delay, func() {
 				c.Post(func() {
@@ -248,7 +253,7 @@ func (v *simWindow) paint(timed, ready bool) {
 func (a *studio) simView(v *simWindow, l lang) {
 	t := l.t
 	ui.Current().SetTheme(studioTheme(true))
-	// The simulator is event-driven. Only redraw when a visible notice expires.
+	// Schedule the next notice, live-view label or picker timeout without polling.
 	ui.Watch(v.frame.Get, func(_, _ *ui.Bitmap) {
 		if left := v.engine.NoticeDuration(); left > 0 {
 			ui.OnCleanup(ui.Current().After(left, func() {
