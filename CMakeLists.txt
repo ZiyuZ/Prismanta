@@ -84,12 +84,16 @@ if(CMAKE_CROSSCOMPILING)
     )
 
     find_program(PRISMANTA_OBJCOPY arm-none-eabi-objcopy REQUIRED)
+    find_program(PRISMANTA_GO_EXE go REQUIRED)
     add_custom_command(TARGET prismanta_g100d_elf POST_BUILD
         BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/G100DLDR.BIN"
         COMMAND ${PRISMANTA_OBJCOPY} -O binary
             "$<TARGET_FILE:prismanta_g100d_elf>"
             "${CMAKE_CURRENT_BINARY_DIR}/G100DLDR.BIN"
-        COMMENT "Generating G100DLDR.BIN from prismanta_g100d.elf"
+        COMMAND ${PRISMANTA_GO_EXE} run "${CMAKE_CURRENT_SOURCE_DIR}/studio/cmd/fwfooter"
+            "${CMAKE_CURRENT_BINARY_DIR}/G100DLDR.BIN"
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        COMMENT "Generating G100DLDR.BIN with PMFT CRC-32 footer"
         VERBATIM
     )
 endif()

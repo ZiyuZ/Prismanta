@@ -684,7 +684,24 @@ static void test_boot_safety(void) {
     /* Sticky failed / verify_fail states never oscillate across reboots. */
     assert(g100d_boot_decide("failed\n", 7u, true, false, false) == G100D_BOOT_ACTION_HALT_FAILED);
     assert(g100d_boot_decide("verify_fail\n", 12u, true, false, false) == G100D_BOOT_ACTION_HALT_FAILED);
-    puts("Boot safety: defaults, temporary disable, FW.BAK rollback and sticky failure guard verified");
+
+    /* Image verification: G100 magic + optional PMFT CRC-32 integrity footer. */
+    uint8_t img[32] = { 'G', '1', '0', '0', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+    assert(!g100d_verify_image(NULL, 16u));
+    assert(!g100d_verify_image(img, 7u));
+    assert(g100d_verify_image(img, 16u)); /* Legacy build without PMFT footer */
+    const uint32_t crc = g100d_crc32(img, 16u);
+    img[16] = 'P'; img[17] = 'M'; img[18] = 'F'; img[19] = 'T';
+    img[20] = 16u; img[21] = 0u;  img[22] = 0u;  img[23] = 0u;
+    img[24] = (uint8_t)crc; img[25] = (uint8_t)(crc >> 8u);
+    img[26] = (uint8_t)(crc >> 16u); img[27] = (uint8_t)(crc >> 24u);
+    assert(g100d_verify_image(img, 32u));
+    img[7] ^= 0x01u; /* Single-bit body corruption must be rejected */
+    assert(!g100d_verify_image(img, 32u));
+    img[7] ^= 0x01u;
+    img[20] = 15u; /* Length mismatch must be rejected */
+    assert(!g100d_verify_image(img, 32u));
+    puts("Boot safety: defaults, temporary disable, FW.BAK rollback, PMFT CRC-32 and sticky failure guard verified");
 }
 
 int main(int argc, char **argv) {

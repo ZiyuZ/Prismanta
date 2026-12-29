@@ -319,6 +319,26 @@ uint32_t g100d_crc32(const uint8_t *data, size_t len) {
     return ~crc;
 }
 
+static uint32_t g100d_rd_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8u) |
+           ((uint32_t)p[2] << 16u) | ((uint32_t)p[3] << 24u);
+}
+
+bool g100d_verify_image(const uint8_t *data, size_t len) {
+    if (data == NULL || len < 8u) return false;
+    if (g100d_rd_le32(data) != 0x30303147u) return false; /* 'G100' */
+    if (len >= 24u) {
+        const uint8_t *ft = data + len - 16u;
+        if (g100d_rd_le32(ft) == 0x54464D50u) { /* 'PMFT' */
+            const uint32_t payload_len = g100d_rd_le32(ft + 4u);
+            const uint32_t expected_crc = g100d_rd_le32(ft + 8u);
+            if (payload_len != (uint32_t)(len - 16u)) return false;
+            if (g100d_crc32(data, (size_t)payload_len) != expected_crc) return false;
+        }
+    }
+    return true;
+}
+
 static bool g100d_parse_u32_dec(const char *p, size_t n, uint32_t *out) {
     if (n == 0u || n > 10u) return false;
     uint32_t v = 0u;

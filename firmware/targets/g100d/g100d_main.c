@@ -891,11 +891,7 @@ static bool stage_update_image(uint32_t *out_len) {
     g_library.swatches = NULL;
     const int n = sd_read_file(G100D_UPDATE_STAGE_PATH, __osd_start, cap);
     if (n < 8 || (uint32_t)n >= cap) return false;
-    const uint32_t magic = (uint32_t)__osd_start[0] |
-        ((uint32_t)__osd_start[1] << 8u) |
-        ((uint32_t)__osd_start[2] << 16u) |
-        ((uint32_t)__osd_start[3] << 24u);
-    if (magic != 0x30303147u) return false;
+    if (!g100d_verify_image(__osd_start, (size_t)n)) return false;
     if (have_marker) {
         if (marker.size != (uint32_t)n) return false;
         if (g100d_crc32(__osd_start, (size_t)n) != marker.crc32) return false;
@@ -916,11 +912,7 @@ static bool stage_backup_image(uint32_t *out_len) {
     g_library.swatches = NULL;
     const int n = sd_read_file(G100D_BACKUP_STAGE_PATH, __osd_start, cap);
     if (n < 8 || (uint32_t)n >= cap) return false;
-    const uint32_t magic = (uint32_t)__osd_start[0] |
-        ((uint32_t)__osd_start[1] << 8u) |
-        ((uint32_t)__osd_start[2] << 16u) |
-        ((uint32_t)__osd_start[3] << 24u);
-    if (magic != 0x30303147u) return false;
+    if (!g100d_verify_image(__osd_start, (size_t)n)) return false;
     *out_len = (uint32_t)n;
     return true;
 }
