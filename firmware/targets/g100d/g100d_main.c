@@ -30,10 +30,11 @@ typedef struct {
 } g100d_fs_file_t;
 
 /* File I/O (SD card a:\) */
-FW_THUMB_FN(int, fw_fs_open,  0x3E4968u, g100d_fs_file_t *f, const char *path, int mode, int access);
-FW_THUMB_FN(int, fw_fs_read,  0x3E4B26u, g100d_fs_file_t *f, void *buf, uint32_t len);
-FW_THUMB_FN(int, fw_fs_write, 0x3E4B64u, g100d_fs_file_t *f, const void *buf, uint32_t len);
-FW_THUMB_FN(int, fw_fs_close, 0x3E4B18u, g100d_fs_file_t *f);
+FW_THUMB_FN(int, fw_fs_open,   0x3E4968u, g100d_fs_file_t *f, const char *path, int mode, int access);
+FW_THUMB_FN(int, fw_fs_read,   0x3E4B26u, g100d_fs_file_t *f, void *buf, uint32_t len);
+FW_THUMB_FN(int, fw_fs_write,  0x3E4B64u, g100d_fs_file_t *f, const void *buf, uint32_t len);
+FW_THUMB_FN(int, fw_fs_close,  0x3E4B18u, g100d_fs_file_t *f);
+FW_THUMB_FN(int, fw_fs_remove, 0x3A571Eu, const char *path);
 
 /* ARM D-cache helpers (used around SD DMA reads/writes) */
 FW_ARM_FN(void, fw_dcache_clean_inv, 0x4A4050u, void *addr, uint32_t len);
@@ -1155,6 +1156,14 @@ static void ui_task(uint32_t argument) {
                     (void)record_boot("ok_bak " PRISMANTA_FIRMWARE_VERSION "\n");
                 } else if (record_boot("ok " PRISMANTA_FIRMWARE_VERSION "\n")) {
                     acknowledge_update_marker();
+                }
+                if ((g_state.boot_flags & PRISM_FLAG_LOADER_ARMED) != 0u) {
+                    uint8_t upd_hdr[G100D_UPD_HEADER_LEN];
+                    if (sd_read_file(G100D_UPD_PACKAGE_PATH, upd_hdr,
+                                     (uint32_t)sizeof(upd_hdr)) == (int)sizeof(upd_hdr) &&
+                        g100d_is_loader_upd_header(upd_hdr, sizeof(upd_hdr))) {
+                        (void)fw_fs_remove(G100D_UPD_PACKAGE_PATH);
+                    }
                 }
             }
         }

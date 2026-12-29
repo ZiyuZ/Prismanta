@@ -421,6 +421,25 @@ bool g100d_update_marker_parse(const char *buf, size_t len, g100d_update_marker_
     return true;
 }
 
+bool g100d_is_loader_upd_header(const uint8_t *hdr, size_t len) {
+    if (hdr == NULL || len < G100D_UPD_HEADER_LEN) {
+        return false;
+    }
+    if (hdr[0] != (uint8_t)'U' || hdr[1] != (uint8_t)'P' ||
+        hdr[2] != (uint8_t)'D' || hdr[3] != 0u) {
+        return false;
+    }
+    static const uint8_t model[7] = { 'M', 'C', '3', '2', '3', '1', 0u };
+    for (size_t i = 0u; i < sizeof(model); ++i) {
+        if (hdr[12u + i] != model[i]) {
+            return false;
+        }
+    }
+    const uint16_t v0 = (uint16_t)((uint16_t)hdr[28] | ((uint16_t)hdr[29] << 8u));
+    const uint16_t v1 = (uint16_t)((uint16_t)hdr[30] | ((uint16_t)hdr[31] << 8u));
+    return v0 == G100D_UPD_LOADER_VERSION && v1 == G100D_UPD_LOADER_VERSION;
+}
+
 /* =========================================================================
  * Pre-Patch Original-Word Safety Verifier
  * ========================================================================= */

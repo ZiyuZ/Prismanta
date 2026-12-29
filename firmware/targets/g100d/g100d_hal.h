@@ -66,6 +66,9 @@ static inline bool g100d_movie_busy(uint32_t status, uint8_t flag_a,
 #define G100D_UPDATE_MARKER_PATH "a:\\PRISM\\UPD.REQ"
 #define G100D_UPDATE_STAGE_PATH  "a:\\PRISM\\FW.BIN"
 #define G100D_BACKUP_STAGE_PATH  "a:\\PRISM\\FW.BAK"
+#define G100D_UPD_PACKAGE_PATH   "a:\\G100DV15.bin"
+#define G100D_UPD_HEADER_LEN     32u
+#define G100D_UPD_LOADER_VERSION 0x0151u
 #define G100D_UPDATE_MARKER_MAGIC "prism-update-v1"
 /* Text marker written by Studio after PRISM/FW.BIN is verified:
  *   prism-update-v1
@@ -169,6 +172,10 @@ bool g100d_update_marker_parse(const char *buf, size_t len, g100d_update_marker_
 uint32_t g100d_crc32(const uint8_t *data, size_t len);
 /* Verify G100 magic and optional 16-byte PMFT CRC-32 integrity footer. */
 bool g100d_verify_image(const uint8_t *data, size_t len);
+
+/* Return true only if hdr starts a G100D (MC3231) 0x0151 persistent-loader UPD
+ * package. Rejects restore (0x0152) and stock (0x0150/0x0160+) packages. */
+bool g100d_is_loader_upd_header(const uint8_t *hdr, size_t len);
 
 /*
  * Pack 729 x 3-byte 6-bit {Y, Cb, Cr} entries (2187 bytes) into the G100D

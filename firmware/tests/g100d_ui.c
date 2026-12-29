@@ -701,7 +701,23 @@ static void test_boot_safety(void) {
     img[7] ^= 0x01u;
     img[20] = 15u; /* Length mismatch must be rejected */
     assert(!g100d_verify_image(img, 32u));
-    puts("Boot safety: defaults, temporary disable, FW.BAK rollback, PMFT CRC-32 and sticky failure guard verified");
+
+    /* Auto-cleanup guard: match only MC3231 0x0151 persistent loader UPD. */
+    uint8_t upd[G100D_UPD_HEADER_LEN] = {
+        'U', 'P', 'D', 0,  0, 2, 0, 0,  0, 2, 0, 0,
+        'M', 'C', '3', '2', '3', '1', 0, 0,  0, 0, 0, 0,
+        0, 0, 0, 0,  0x51, 0x01, 0x51, 0x01
+    };
+    assert(!g100d_is_loader_upd_header(NULL, sizeof(upd)));
+    assert(!g100d_is_loader_upd_header(upd, sizeof(upd) - 1u));
+    assert(g100d_is_loader_upd_header(upd, sizeof(upd)));
+    upd[28] = 0x52u; upd[30] = 0x52u; /* Restore package 0x0152 must NOT be removed */
+    assert(!g100d_is_loader_upd_header(upd, sizeof(upd)));
+    upd[28] = 0x60u; upd[30] = 0x60u; /* Future stock 0x0160 must NOT be removed */
+    assert(!g100d_is_loader_upd_header(upd, sizeof(upd)));
+    upd[28] = 0x51u; upd[30] = 0x51u; upd[12] = 'X'; /* Wrong model */
+    assert(!g100d_is_loader_upd_header(upd, sizeof(upd)));
+    puts("Boot safety: defaults, temporary disable, FW.BAK rollback, PMFT CRC-32, UPD cleanup guard and sticky failure guard verified");
 }
 
 int main(int argc, char **argv) {
