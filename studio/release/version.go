@@ -13,7 +13,7 @@ import (
 	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
 )
 
-const Studio = "0.2.0-beta.3"
+const Studio = "0.3.0"
 const File = "G100DLDR.BIN"
 const Cache = ".prismanta-firmware"
 const MaxImageSize = 0x70000 // G100D loader region.
