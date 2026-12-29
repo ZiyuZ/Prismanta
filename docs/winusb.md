@@ -6,9 +6,9 @@ Windows 10 and 11 x64 include WinUSB. Studio can bind it to the G100D service in
 
 ## First connection
 
-1. Connect one camera. If **Install USB driver** appears during the service mode step, read the notice. Studio skips this step if it can already open the WinUSB interface.
-2. Select **Install USB driver** and approve the Windows prompt. Only the helper needs administrator privileges. This replaces any existing binding for **04DA:2370**, which may affect other service tools. Storage mode **04DA:2372** stays unchanged.
-3. Keep USB connected. Studio checks the service interface again and starts activation automatically. Wait for Studio to confirm activation before unplugging USB. Windows saves the binding. Removing the camera battery does not remove the driver from the PC.
+1. Connect one camera. If **Install driver** appears during the service mode step, read the notice. Studio skips this step if it can already open the WinUSB interface.
+2. Select **Install driver** and approve the Windows prompt. Only the helper needs administrator privileges. This replaces any existing binding for **04DA:2370**, which may affect other service tools. Storage mode **04DA:2372** stays unchanged.
+3. Keep USB connected. Studio checks the service interface again and resumes camera preparation or RAM activation. Disconnect only when prompted. For persistent installation, keep the camera on as you proceed to the camera update. Windows saves the driver binding.
 
 ## Permissions and troubleshooting
 

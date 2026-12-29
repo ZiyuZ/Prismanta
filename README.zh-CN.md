@@ -10,7 +10,7 @@
 适用于 Panasonic LUMIX G100D 的第三方固件，支持胶片模拟和自定义 LUT。
 
 <p>
-  <img src="docs/assets/badges/status-beta.svg" alt="Beta 测试版" />
+  <img src="docs/assets/badges/version.svg" alt="版本 0.3.0" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="固件 · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
@@ -22,34 +22,45 @@
 </div>
 
 <p align="center">
-  <img src="docs/assets/g100d-zh.gif" alt="G100D 模拟器切换彩色和黑白胶片，再根据 Ontario 和 Everything Golden 两款 LUT 自动切换照片格调" width="720" /><br />
-  <em>在模拟器中切换胶片和快捷 LUT。实机显示和成像效果可能有所不同。</em>
+  <img src="docs/assets/g100d-zh.gif" alt="在 G100D 模拟器中预览 Velvia 50 和 Fortia SP 50，再切换 Daydream 和 Everything Golden 两款快捷 LUT" width="720" /><br />
+  <em>模拟器演示。选择 Daydream 时切换到 V-Log L，选择 Everything Golden 时切回标准。实机效果可能有所不同。</em>
 </p>
-
-> [!NOTE]
-> Prismanta 仍在开发中，目前仅支持临时激活。如果开机后未加载 Prismanta，请保留装有 Prismanta 的存储卡，在 Studio 的「安装向导」中选择「重新激活」。此操作只恢复 RAM 中的启动钩子，会保留卡上的固件和设置。
 
 ## 首次安装
 
 > [!WARNING]
-> Prismanta 仅支持原厂固件为 **V1.5 / MC3231** 的 Panasonic LUMIX **DC-G100D**。
->
-> 使用第三方固件可能导致相机运行异常或 SD 卡数据丢失。安装或更新前，请备份 SD 卡并确保电量充足。写入和激活期间，请勿关机或断开 USB 连接。
+> 仅支持原厂固件为 **V1.5 / MC3231** 的 Panasonic LUMIX **DC-G100D**。第三方固件可能导致相机异常或数据丢失。请先备份存储卡并充满电。写卡和工程模式通信期间请保持 USB 连接。**机身升级或恢复期间切勿关机、取出电池或存储卡。**
 
-安装需要一台 Windows x64 电脑和一根 USB 数据线。首次安装需要按组合键进入工程模式，激活完成后再正常开机。
+从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** Windows x64 ZIP，完整解压到可写目录，运行 `prismanta-studio.exe`。在欢迎页选择「安装与管理」，或从 Studio 标题栏打开「安装向导」。
 
-1. 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** 的 Windows x64 ZIP。安装包已包含 Prismanta 固件。完整解压到可写目录，运行 `prismanta-studio.exe`，选择「安装 Prismanta」。
-2. 使用 USB 数据线连接相机和电脑，在相机上选择 **PC (Storage)**。确认机型和版本。使用新卡时，可选择要安装的胶片和 LUT。选择「写入固件和资源」。等待 Studio 提示存储卡已安全弹出，USB 线可保持连接。
+- **安装（持久化）** 会在机身安装加载器。装有 Prismanta 的存储卡在机内时，换电池后仍会自动加载。
+- **安装（RAM）** 仅临时激活，不改写机身系统。取出电池等完全断电操作会清除激活，卡上的固件和设置会保留。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wizard-zh-dark.png" />
+    <img src="docs/assets/wizard-zh-light.png" alt="安装与管理向导，提供持久化安装、RAM 安装、存储卡管理、重新激活和恢复原厂" width="800" />
+  </picture>
+</p>
+
+两种安装都需要 **USB 数据线**。读卡器只用于管理已安装 Prismanta 的存储卡。
+
+1. 将存储卡装入相机，选择安装方式。开机并连接电脑，在相机上选择 **PC (Storage)**，按 **MENU/SET** 确认。在 Studio 选择配置或要安装的资源。
+2. 持久化安装选择「下一步，准备固件」。首次需要时，Studio 从松下官网下载原厂 V1.5 包，在本机校验并准备文件。下载中断可重试续传，也可选择本地原厂 `G100DV15.zip` 或 `G100DV15.bin`。RAM 安装直接选择「写入固件和资源」。等 Studio 安全弹出存储卡，保持 USB 连接。
 3. 在拍摄界面按下 **Fn4**。若屏幕左下角显示 **AEL**，表示设置正确。若未显示 AEL，请长按 Fn4 约 2 秒，选择 **AF/AE LOCK**。若长按后未显示设置菜单，请进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」，将 Fn4 设为 **AF/AE LOCK**。
-4. 选择「已确认，开始激活」。关闭相机，保留电池，按住 **Fn4 + WB + DISP** 开机，随后松开按键。工程模式下仍可能显示拍摄画面。Studio 将自动检测并激活。若出现「安装驱动」，请阅读[驱动说明](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.zh-CN.md)并按 Windows 提示授权。
-5. 激活完成后，拔下 USB 线，**关机后再开机**。屏幕显示「Prismanta 已加载」后，短按 **Fn4** 打开菜单。
+4. 在 Studio 确认 Fn4 设置后，关机并保留电池。按住 **Fn4 + WB + DISP** 开机，随后松开按键。工程模式下仍可能显示拍摄画面。Studio 会自动检测相机。若出现「安装驱动」，请先阅读[驱动说明](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.zh-CN.md)。
 
 <p align="center">
   <img src="docs/assets/g100d-buttons.png" alt="G100D 背面，Fn4 位于左上方，WB 和 DISP 位于右下方" width="404" /><br />
   <em>按住 Fn4 + WB + DISP 开机，进入工程模式。</em>
 </p>
 
-若激活中断，请按向导提示重新进入工程模式。Studio 会读取相机中的实际进度，再继续写入。
+### 根据向导提示完成安装
+
+- **持久化**　进入「在相机上完成机身安装」后，**保持开机**，拔下 USB 线，按回放键 ▶。出现「版本升级」后，按左键选「是」，按 **MENU/SET** 确认，等待相机自动重启。首次正常加载后，Prismanta 会自动清理卡根目录的安装包。如果向导提示已安装加载器，按提示正常重启即可。
+- **RAM**　等 Studio 提示「激活完成」，拔下 USB 线，关机再正常开机。完全断电后，保留原卡，选择「重新激活（RAM）」，连接 USB 并按上述组合键进入工程模式，无需重写存储卡。
+
+进入拍摄界面后，默认短按 **Fn4** 打开 Prismanta 菜单。若工程模式通信中断，请按向导提示重新进入工程模式。
 
 ## 机身操作
 
@@ -71,50 +82,82 @@
   </picture>
 </p>
 
+Studio 内置 101 款胶片模拟，默认勾选 47 款。在「胶片模拟」中，可以按名称、缩写或品牌搜索。试试输入 `NC`（胶卷上的标记）或 `CN`（名称首字母）查找 Classic Neg，也可以输入 `柯达 400` 组合搜索。
+
+**Fortia SP 50** 已加入精选，适合拍花卉和蓝天。它和富士 X-T6 的 [FORTE CHROME](https://www.fujifilm-x.com/global/products/film-simulation/forte-chrome/) 都以 Fortia SP 反转片为原型。Prismanta 使用第三方模拟，效果与富士机内模式会有差异。想要更暖的日常色调可以试试 **ColorPlus 200**，偏好自然肤色可以试试 **Kodak E100G**。
+
 ### 浏览和整理 LUT
 
 Studio 和机身按日常、人像、风景、夜景、电影感、创意和黑白整理 LUT。分类由 Prismanta 根据拍摄用途和效果编排，与输入照片格调相互独立。点击工具栏中的照片缩略图选择内置照片，或通过「打开照片」载入自己的照片，即可在同一张照片上对比不同 LUT。主页、胶片模拟和 LUT 库共用所选照片。
 
+「LUT 库」默认打开「发现」，展示 LUMIX Lab 官方的综合、照片和视频周榜、月榜。右上角可切换全球、亚洲、美洲或欧洲。每榜先展示前五名，点击榜名或「查看全部」可浏览前 50 名、在榜内搜索或批量加入。筛选后保留官方名次，下载图标旁的数字是累计下载量。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/discover-zh-dark.webp" />
+    <img src="docs/assets/discover-zh-light.webp" alt="LUMIX Lab 官方热榜，展示综合、照片和视频的周榜与月榜" width="900" />
+  </picture>
+</p>
+
+打开「发现」时，Studio 会在榜单超过 6 小时未更新时自动刷新。也可以点击右上角的刷新按钮更新榜单和下载量。离线时使用上次保存的榜单，首次离线使用内置榜单。
+
+想在同一张照片上比较多款效果时，切换到「全部 LUT」。可以按分类筛选，按名称或下载量排序。「发现」和「全部 LUT」各自保留搜索条件，共用自动切换格调的筛选设置。
+
 打开 LUT 可离线查看基础照片格调和中英文作者介绍。在选图菜单中选择「作者样片」可下载并缓存原图和成片。「自动选图」优先使用已缓存的作者原图，没有时按 LUT 匹配内置照片。「发现」详情页可对比作者的原图和成片，「我的 LUT」在原图上实时预览调整效果。
 
-默认仅显示能自动切换格调的 LUT。取消勾选可查看全部。在「我的 LUT」中，可为每款 LUT 单独选择「机身格调」，同步后生效。标有「近似」的 LUT 会使用相近的格调，标有「待指定」的 LUT 默认保持机身当前格调。
+勾选「仅显示可自动切换格调的 LUT」可筛出支持自动切换的项目。在「我的 LUT」中，可为每款 LUT 单独选择「机身格调」，同步后生效。标有「近似」的 LUT 会使用相近的格调，标有「待指定」的 LUT 默认保持机身当前格调。
 
-V-Log L 和自定义格调需在机身选择。V-Log L 的最低 ISO 为 400。若未启用 V-Log L，固件会为需要 V-Log 输入的 LUT 做近似转换。
+**V-Log L 自动切换（实验功能）**　在机身格调设为「默认」时，选择带 VLOG 标记的 LUT，固件会尝试切换到 V-Log L。已使用 V-Log L 的自定义格调会保留。关闭 LUT 后恢复原格调，录制期间暂缓切换和恢复。首次试用请先将 ISO 设为 400 或更高，拍摄前核对格调、曝光和视频亮度范围。机身是否自动调整 ISO 和亮度范围仍待验证。若要手动控制，请在「我的 LUT」选择「保持机身当前格调」。未检测到原生 Log 时，固件为 V-Log 输入做近似转换。
 
 点击 **＋** 添加到「我的 LUT」，也可以在该页导入 `.cube` 或包含它们的 ZIP 文件。勾选要同步到相机的 LUT，拖动调整顺序，点击图钉加入快捷列表。G100D 使用 9³ 色表，实际效果可能与作者样片不同。
 
-想换回精选组合，请在「偏好 → 资源选择 → 同步到相机的 LUT」一行点击「精选」。其他 LUT 会保留在 Studio 中，已有调整也会保留。
+「精选」按本版内置的 LUMIX Lab 全球综合周榜顺序，选取支持自动切换机身格调的前 37 款 LUT，前 6 款放入快捷列表。Daydream 和 Sunset Hour 使用 V-Log L。刷新「发现」不会改变精选或你的列表。
+
+已有用户可以在「偏好 → 资源选择 → 同步到相机的 LUT」一行点击「精选」，再同步到相机。其他 LUT 和已有调整会保留在 Studio 中。
 
 「偏好 → 恢复默认资源与偏好」会重置 Studio 中的胶片、LUT 和机身偏好，移除额外添加和导入的条目。原始文件保留，相机仅在同步后更新。
 
 要从首次启动重新开始，在「偏好」中选择「清空本地配置」。确认后，Studio 会清空导入记录、同步记录和所有偏好，丢弃未同步的更改并返回欢迎页。若旧配置导致程序无法打开，可运行 `prismanta-studio.exe --reset`。仅想临时使用默认配置时，运行 `prismanta-studio.exe --fresh`。
 
+## 更新与管理存储卡
+
+Studio 默认在启动时检查更新，也可以在「偏好」中选择「检查更新」。更新 Studio 前请保存或同步修改，完成后应用会自动重启。
+
+**下载线路**　在「偏好 → 下载线路」中可选「自动」「仅 GitHub」「镜像优先」或「自定义」。自动模式先尝试 GitHub，连接不畅时改用第三方镜像 [GH-Proxy](https://gh-proxy.com/docs/github-accelerator)（`gh-proxy.org`），24 小时内优先使用最近成功的自动线路。镜像优先和自定义线路失败后会尝试 GitHub。自定义地址应为可拼接完整 GitHub 链接的 HTTPS 前缀。下载中断后可续传，取决于服务器支持。
+
+镜像仅用于下载 Studio 和 Prismanta 更新包。检查版本和获取 SHA-256 校验值仍需访问 GitHub API，校验不符的文件会被丢弃。松下原厂固件的下载不受线路设置影响。
+
+**更新卡上固件**　选择新版 Prismanta 后，Studio 会下载并打开存储卡管理页。如果本机已有新版，连接相机时可直接选择「立即更新」。也可以打开「安装向导 → 更新与管理存储卡」。
+
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/discover-zh-dark.webp" />
-    <img src="docs/assets/discover-zh-light.webp" alt="「发现」页用海岸、日落、人像等场景预览不同 LUT" width="900" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/card-zh-dark.png" />
+    <img src="docs/assets/card-zh-light.png" alt="从 0.2.2 更新至 0.3.0，默认保留配置，另可选择清除配置并更新" width="900" />
   </picture>
 </p>
 
-## 更新
+1. 用 USB 连接相机并选择 **PC (Storage)**，或将已安装的卡插入读卡器，点击「使用读卡器」并选择卡的根目录。
+2. 核对盘符及版本，点击「保留配置并更新」。重写同一版本时，点击「保留配置并重写」。需要停用、重新启用、回退至备份或清理更新包时，打开下方的「更多操作」。
+3. 相机直连时，按向导提示拔线并打开 Prismanta 菜单。若关闭了机身更新检查，选择「设置 → 固件 → 重新加载固件」。使用读卡器时，先安全弹出存储卡，关机装卡后再开机。
 
-Studio 默认在启动时检查固件和应用更新，也可在「偏好」中选择「检查更新」。
-
-- **Prismanta 固件**　连接相机并选择 **PC (Storage)**，在更新提示中选择新版 **Prismanta**。向导默认保留现有配置，选择「写入固件」即可。安全弹出后断开 USB，打开机身上的 Prismanta 菜单。若已关闭更新检查，请在机身 Prismanta 设置中选择「重载固件」。
-- **Studio**　保存或同步修改，再选择新版 **Studio**。更新完成后，Studio 会自动重启。
-
-更新或重装同一版本时，可选择「恢复最新默认配置」，再点击「写入固件并恢复默认配置」。相机和 Studio 将恢复当前 Studio 内置的精选胶片、LUT 和默认机身偏好，菜单语言跟随 Studio，快捷键恢复为短按 Fn4。额外添加的 LUT 和未同步的调整会从 Studio 中移除，照片和源文件不变。
+如果要恢复默认值，选择「清除配置并更新…」或「清除配置并重写…」，核对提示后点击「清除配置并写入」。相机和 Studio 将恢复当前 Studio 内置的精选胶片、LUT 和默认机身偏好，菜单语言跟随 Studio，快捷键恢复为短按 Fn4。额外添加的 LUT 和未同步的调整会从 Studio 中移除，照片和源文件不变。写入完成后按向导安全弹出，拔线后直接关机再开机，避免旧菜单保存过期配置。
 
 ## 卸载
 
-如需移除卡上的固件，请先连接相机并选择 **PC (Storage)**。在 Studio「安装向导」的确认页选择「移除固件…」并确认。Studio 会删除当前固件，将 `PRISM` 中的其余内容保存在卡上的 `PRISM-backup-日期-时间` 文件夹中。照片和本机设置不变。下次安装时可重新选择资源。
+**移除持久化加载器**　请在「安装向导」选择「恢复原厂系统（卸载）」。充满电，插入经相机格式化的存储卡，通过 USB 连接相机并选择 **PC (Storage)**。Studio 会准备恢复文件，并将卡上已有的 Prismanta 资源和设置归档。
 
-如只需解除临时激活，可跳过上一步。安全弹出后拔下 USB 线并关闭相机，待指示灯熄灭后，**取出电池再装回**。
+按向导提示拔线，**关机再开机**，按回放键 ▶，选「是」并按 **MENU/SET**。等待自动重启后，保留同一张卡并重新连接 **PC (Storage)**，选择「清理恢复文件」。Studio 会核对存储卡和恢复文件，保留照片和归档。若选择「稍后清理」，请在恢复完成后删除卡根目录的 `G100DV15.bin`，避免再次出现升级提示。
+
+**解除 RAM 激活**　安全弹出并拔线，关机后等待指示灯熄灭，再取出并装回电池。
+
+**仅移除卡上文件**　在「更新与管理存储卡」打开「更多操作 → 移除固件…」。Studio 会删除主程序并把其余资源与设置归档到卡上的 `PRISM-backup-日期-时间` 文件夹。此操作不会移除机身中的持久化加载器。
 
 ## 致谢
 
 感谢 [LUMIX Lab](https://www.panasonic.com/global/consumer/lumix/lumix-lab.html) 社区的创作者。LUT 和样片的作者见 Studio 中的作品详情。
 
-Prismanta 自有代码采用 [MIT 许可](LICENSE)。部分胶片数据来自 t3mujinpack 和 NOVA。感谢 ColorReps 提供 [GR 正片](https://colorreps.com/lut/ricoh-gr-positive-film)和 [GR 负片](https://colorreps.com/lut/ricoh-gr-negative-film)的 LUT，Prismanta 已将其转换为 G100D 使用的色表。GR 高反差黑白采用 Prismanta 独立设计的黑白曲线。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考照片来自 Unsplash 和 [Wikimedia Commons](https://github.com/ZiyuZ/Prismanta/blob/main/studio/assets/samples/CREDITS.md)。
+感谢 João Almeida 和 [t3mujinpack](https://github.com/t3mujinpack/t3mujinpack) 贡献者以 [MIT 许可](third_party/t3mujinpack/LICENSE) 开放胶片模拟色表。Prismanta 将其中的 Fortia SP 50、ColorPlus 200 和 Ektachrome 100 G 等色表转换为 G100D 使用的格式。部分胶片数据也来自 NOVA。
+
+Prismanta 自有代码采用 [MIT 许可](LICENSE)。感谢 ColorReps 提供 [GR 正片](https://colorreps.com/lut/ricoh-gr-positive-film)和 [GR 负片](https://colorreps.com/lut/ricoh-gr-negative-film)的 LUT，Prismanta 已将其转换为 G100D 使用的色表。GR 高反差黑白采用 Prismanta 独立设计的黑白曲线。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考照片来自 Unsplash 和 [Wikimedia Commons](https://github.com/ZiyuZ/Prismanta/blob/main/studio/assets/samples/CREDITS.md)。
 
 特别感谢 [frxncyyy/nova](https://github.com/frxncyyy/nova) 和 [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) 两个项目的贡献者，前者开发了 NOVA 固件，后者将它移植到了 LUMIX G100D。

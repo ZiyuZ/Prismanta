@@ -85,11 +85,6 @@ func TestReadmeScreenshots(t *testing.T) {
 	if dir == "" {
 		t.Skip("run just snap to capture documentation")
 	}
-	engine, err := simulator.LoadDLL(os.Getenv("PRISMANTA_TEST_DLL"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer engine.Close()
 	version := firmwareVersion(t)
 	for _, l := range []lang{false, true} {
 		code := l.t("zh", "en")
@@ -103,25 +98,58 @@ func TestReadmeScreenshots(t *testing.T) {
 			a.settings.Dark = &dark
 			tt := ui.NewTester(a.view, 1220, 760)
 			saveView(t, tt, "studio-"+code+"-"+theme)
+			a.page.Set(2)
+			tt.Resize(1220, 940)
+			saveView(t, tt, "discover-"+code+"-"+theme)
+			if !tt.HasText(chartTitle(l, 5)) {
+				t.Fatal("missing monthly video chart")
+			}
+			a.page.Set(0)
+			tt.Resize(1220, 760)
+			a.openInstaller()
+			saveView(t, tt, "wizard-"+code+"-"+theme)
+			a.beginIntent(intentManageCard)
+			a.showReview(&camera.Deployment{
+				Target: camera.Volume{Drive: "E:"}, Version: version, Existing: true, Update: true,
+				CardState: camera.CardState{Installed: "0.2.2", LastBoot: "ok", BootVersion: "0.2.2", CanPause: true},
+			}, false)
+			saveView(t, tt, "card-"+code+"-"+theme)
 			tt.Close()
+			a.setup = nil
+			a.flow.Set(desktop)
 		}
 
 		a.page.Set(1)
-		v := newSimWindow(engine, false)
-		if err := a.mountPreview(v, true); err != nil {
-			t.Fatal(err)
+		captureReadmeCamera(t, a, dir, code)
+	}
+}
+
+// The DLL holds camera state, including pending style notices, across card
+// mounts. Start each language with a fresh camera for identical frames.
+func captureReadmeCamera(t *testing.T, a *studio, dir, code string) {
+	t.Helper()
+	engine, err := simulator.LoadDLL(os.Getenv("PRISMANTA_TEST_DLL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer engine.Close()
+	v := newSimWindow(engine, false)
+	if err := a.mountPreview(v, true); err != nil {
+		t.Fatal(err)
+	}
+	// Follow the camera's own picker and return to Films for the loop.
+	const set, back, frontPrev, frontNext, rearNext = 5, 7, 11, 12, 14
+	// Show the first eight films through Velvia and Fortia, then switch
+	// between V-Log L and Standard using the first two Quick LUTs.
+	keys := []int{rearNext, rearNext, rearNext, rearNext, rearNext, rearNext, rearNext,
+		back, frontNext, set, rearNext, rearNext, back, frontPrev}
+	for i := 0; i <= len(keys); i++ {
+		if i > 0 {
+			engine.Key(keys[i-1])
+			v.paint(false, false)
 		}
-		// Follow the camera's own picker and return to Films for the loop.
-		const set, back, frontPrev, frontNext, rearNext = 5, 7, 11, 12, 14
-		keys := []int{rearNext, rearNext, rearNext, rearNext, back, frontNext, set, rearNext, rearNext, back, frontPrev}
-		for i := 0; i <= len(keys); i++ {
-			if i > 0 {
-				engine.Key(keys[i-1])
-				v.paint(false, false)
-			}
-			if err := simulator.SavePNG(filepath.Join(dir, fmt.Sprintf("g100d-%s-%02d.png", code, i)), v.image); err != nil {
-				t.Fatal(err)
-			}
+		if err := simulator.SavePNG(filepath.Join(dir, fmt.Sprintf("g100d-%s-%02d.png", code, i)), v.image); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
