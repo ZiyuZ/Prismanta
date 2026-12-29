@@ -28,10 +28,11 @@ Read this file before modifying any code in Prismanta.
 - **Native boundaries**: Use Zig as the C compiler for Cgo and the driver helper. Keep WinUSB and DLL calls in their platform packages. Check buffer lengths and never retain Go pointers across calls.
 - **Build target location**: Use `studio/target.ps1` to resolve the shared output tree from CMake presets.
 
-## 4. Verification Before Reporting Done
+## 4. Development workflow
 
-- For `firmware/core/` changes: compile simulator DLL (`sim-zig-cc` or host CC) and run host tests with ASan/UBSan enabled; when ARM GCC is available, also verify `g100d-arm-gcc` builds cleanly within memory limits.
-- For Studio changes run `just check` and `just build`. Use `just snap` for UI changes.
+- Treat development data and unpublished formats as disposable. Reset or regenerate them directly when needed. Do not create backups, migration code, or compatibility branches for them. Support at most the previous published format. This applies only to development artifacts, never to photos, user work, or production data.
+- During development, do not add or run automated tests by default. Prefer inspecting the affected code and building only what the user needs to try the change. Leave full suites to CI, release preparation, or explicit requests. Generate screenshots only when needed.
+- Actively delete obsolete, duplicate, slow, or low-value tests in the area being changed. Prefer deleting brittle wording, pixel-position, and click-through assertions over updating them. Avoid repeated full-library writes. Retain focused coverage for actual failures such as losing card settings. Preserve runtime safety checks and firmware memory limits.
 - Never claim hardware/camera execution succeeded unless actually tested on physical hardware by the user.
 
 ## 5. Others

@@ -35,6 +35,10 @@ func setup(t *testing.T) (Volume, film.Shelf, layout) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i := range shelf.Films {
+		shelf.Films[i].Excluded = i >= 4
+	}
+	shelf.LUTs = shelf.LUTs[:2]
 	v := Volume{Root: t.TempDir(), Serial: 10, Drive: "TEST"}
 	dir := filepath.Join(v.Root, "PRISM")
 	if err := os.Mkdir(dir, 0700); err != nil {

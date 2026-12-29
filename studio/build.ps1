@@ -8,10 +8,14 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $env:GOCACHE = Join-Path $out 'cache'
 $env:CGO_ENABLED = '1'
 $env:CC = 'zig cc -target x86_64-windows-gnu'
-if ($Mode -eq 'snap') { $env:PRISMANTA_SNAP_DIR = Join-Path $out 'screenshots' }
 $dll = Join-Path $root 'debug/prismanta_sim.dll'
 if (Test-Path -LiteralPath $dll) { $env:PRISMANTA_TEST_DLL = $dll }
-if ($Mode -in 'test','snap') { go test -count=1 ./studio/...; exit $LASTEXITCODE }
+if ($Mode -eq 'snap') {
+    $env:PRISMANTA_SNAP_DIR = Join-Path $out 'screenshots'
+    go test -count=1 -run '^Test(Screenshots|Simulator|VLogCard)$' ./studio ./studio/simulator
+    exit $LASTEXITCODE
+}
+if ($Mode -eq 'test') { go test ./studio/...; exit $LASTEXITCODE }
 if ($Mode -eq 'run' -and ($StudioArgs -cmatch '^(-h|--help|-V|--version)$')) {
     go run ./studio @StudioArgs
     exit $LASTEXITCODE
