@@ -114,7 +114,7 @@ const (
 )
 
 func (s BodyStyle) Valid() bool  { return s < StyleCount }
-func (s BodyStyle) Manual() bool { return s == StyleVLog || s == StyleCustom }
+func (s BodyStyle) Manual() bool { return s == StyleCustom }
 
 // NLUT tags identify the author's input, independently of the PMS2 choice.
 // The order matches PRISMANTA_STYLE_* in hal.h.

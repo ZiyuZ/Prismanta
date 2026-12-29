@@ -128,6 +128,7 @@ static const prismanta_hal_t g_sim_hal = {
     .photo_style_map = g100d_photo_style_map,
     .photo_style_get = sim_photo_style_get,
     .photo_style_set = sim_photo_style_set,
+    .photo_style_is_log = g100d_native_log,
 };
 
 static void sim_open_impl(void) {

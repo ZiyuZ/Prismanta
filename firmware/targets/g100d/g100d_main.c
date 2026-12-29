@@ -9,6 +9,7 @@
 #include "g100d_events.h"
 #include "g100d_font.h"
 #include "g100d_jpeg.h"
+#include "g100d_lut_swap.h"
 #include "prismanta_photo.h"
 #include "g100d_reload.h"
 #include "prismanta_core.h"
@@ -417,11 +418,15 @@ static const g100d_hook_desc_t g_display_hook = {
     (uint32_t)(uintptr_t)&prismanta_display_tramp, PRISM_HOOK_DISPLAY
 };
 
-/* MC3231 V1.5 stock text service. The firmware's UI thread owns the font
- * engine. A private message requests a small batch, never a menu draw. */
+/* MC3231 V1.5 stock UI thread message bridge. The firmware's UI thread owns
+ * both the font engine and the CameraInformation flush (0x04C37C62 -> 0x04D75A30).
+ * Private messages request a font batch or mark Dirty Flag 0 without touching
+ * stock menus, shutter/AF/AE, or EEPROM shadow. */
 static g100d_font_t g_font;
 static atomic_uint font_pending;
-static const uint32_t font_tag = 0x50524D46u, font_id = 0x000E70FDu, font_tail = 0x474C5950u;
+static atomic_uint style_pending;
+static const uint32_t font_tag = 0x50524D46u, font_id = 0x000E70FDu;
+static const uint32_t font_tail = 0x474C5950u, style_tail = 0x5354594Cu;
 FW_THUMB_FN(int, ui_send, 0x39DCC0u, uint32_t, uint32_t, uint32_t, uint32_t,
             uint32_t, uint32_t, uint32_t, uint32_t);
 FW_THUMB_FN(void, ui_dispatch, 0x1B7A8Au, const uint32_t *);
@@ -434,11 +439,28 @@ static bool font_available(void) {
            *(volatile uint32_t *)0x084752D4u && *(volatile uint32_t *)0x0519FCB0u;
 }
 
+static bool style_flush_available(void) {
+    return read_site_word_aligned((uint32_t)(uintptr_t)ui_send & ~1u) == 0x4FFFE92Du &&
+           read_site_word_aligned((uint32_t)(uintptr_t)ui_dispatch & ~1u) == 0x2500B5F0u &&
+           read_site_word_aligned(0x04C37C62u) == 0xFEE5F13Du &&
+           read_site_word_aligned(0x04D75ABCu) == 0x20014926u &&
+           read_site_word_aligned(0x04D75AC0u) == 0x0500F8C1u;
+}
+
 static void font_dispatch(const uint32_t *msg) {
-    if (msg && msg[0] == font_tag && !msg[1] && msg[2] == font_id && msg[4] == font_tail) {
-        if (atomic_load(&font_pending) && font_available()) g100d_font_service(&g_font, ui_raster);
-        atomic_store(&font_pending, 0u);
-        return;
+    if (msg && msg[0] == font_tag && !msg[1] && msg[2] == font_id) {
+        if (msg[4] == font_tail) {
+            if (atomic_load(&font_pending) && font_available()) g100d_font_service(&g_font, ui_raster);
+            atomic_store(&font_pending, 0u);
+            return;
+        }
+        if (msg[4] == style_tail) {
+            /* Set Dirty Flag 0 on the OEM UI thread; 0x04C37C62 immediately calls
+             * 0x04D75A30 -> 0x04E4A360 to publish master into 0x06A58EB8. */
+            *(volatile uint32_t *)G100D_CAMINFO_DIRTY0_RAM = 1u;
+            atomic_store(&style_pending, 0u);
+            return;
+        }
     }
     ui_dispatch(msg);
 }
@@ -454,6 +476,49 @@ static const g100d_hook_desc_t g_font_hook = {
     0x04C37C28u, 0xF7FFu, 0xFF2Fu,
     (uint32_t)(uintptr_t)&font_dispatch, PRISM_HOOK_FONT
 };
+
+static bool ensure_aligned_hook(const g100d_hook_desc_t *hook);
+static bool g_style_dirty;
+
+static void style_set(uint8_t s, uint8_t c) {
+    /* RAM-only: write master (sync source) and live copy (instant OSD).
+     * Defer the OEM UI thread flush until prismanta_app_update_photo_style()
+     * finishes so a restore-then-switch never flashes the intermediate style. */
+    *(volatile uint8_t *)G100D_STYLE_MASTER_S_RAM = s;
+    *(volatile uint8_t *)G100D_STYLE_MASTER_C_RAM = c;
+    *(volatile uint8_t *)G100D_STYLE_S_RAM = s;
+    *(volatile uint8_t *)G100D_STYLE_C_RAM = c;
+    g_style_dirty = true;
+}
+
+static void flush_style_if_dirty(void) {
+    if (!g_style_dirty) return;
+    g_style_dirty = false;
+    __asm__ volatile("dmb sy" ::: "memory");
+    if (!style_flush_available() || !ensure_aligned_hook(&g_font_hook)) return;
+    if (atomic_exchange(&style_pending, 1u) == 0u) {
+        if (ui_send(0xC2u, font_tag, 0u, style_tail, font_id, 0u, 0u, 0u) != 0) {
+            atomic_store(&style_pending, 0u);
+        }
+    }
+}
+
+typedef struct {
+    uint32_t next_front;
+    uint32_t next_serial;
+    uint32_t next_enabled;
+    uint8_t  target_s;
+    uint8_t  target_c;
+} g100d_lut_swap_t;
+
+static g100d_lut_swap_t g_swap;
+static atomic_uint g_swap_state;
+static uint8_t g_swap_wait;
+
+static void cancel_pending_swap(void) {
+    g100d_cancel_lut_swap(&g_swap_state, &g_state.staged_lut_index);
+    g_swap_wait = 0u;
+}
 
 /* V1.5 still development has two callers of the same stock effect selector.
  * Both must be present. The original owns output format, priority and encoding. */
@@ -627,10 +692,46 @@ static bool install_verified_hooks(void) {
  * 9x9x9 LUT Staging (packs into inactive double-buffer slot via HAL packer)
  * ========================================================================= */
 static void stage_active_lut_if_changed(void) {
-    /* Native Photo Style, including the four custom Photo Style slots. */
-    g_app.native_log = g100d_native_log(*(const volatile uint8_t *)0x0865F434u,
-                                        *(const volatile uint8_t *)0x0865F43Eu);
+    /* Resolve the style before building the table, including on first boot.
+     * Defer both switches and restores during a take. */
+    if (!movie_recording()) prismanta_app_update_photo_style(&g_app);
+    flush_style_if_dirty();
+
+    const bool use_engine = style_flush_available();
+    const uint8_t master_s = *(const volatile uint8_t *)G100D_STYLE_MASTER_S_RAM;
+    const uint8_t master_c = *(const volatile uint8_t *)G100D_STYLE_MASTER_C_RAM;
+    const uint8_t engine_s = *(const volatile uint8_t *)(use_engine ? G100D_ENGINE_STYLE_S_RAM : G100D_STYLE_S_RAM);
+    const uint8_t engine_c = *(const volatile uint8_t *)(use_engine ? G100D_ENGINE_STYLE_C_RAM : G100D_STYLE_C_RAM);
+    bool style_in_flight = use_engine && (master_s != engine_s || master_c != engine_c);
+
+    if (atomic_load(&g_swap_state) == G100D_SWAP_ARMED) {
+        if (!style_in_flight || ++g_swap_wait >= 6u) {
+            /* Engine already caught up (or timed out): commit directly. */
+            style_in_flight = false;
+            cancel_pending_swap();
+        }
+    }
+
+    g_app.native_log = g100d_native_log(style_in_flight ? master_s : engine_s,
+                                        style_in_flight ? master_c : engine_c);
     if (!prismanta_app_is_lut_active(&g_app)) {
+        if (style_in_flight && g_state.lut_enabled) {
+            if (atomic_load(&g_swap_state) != G100D_SWAP_ARMED || g_swap.next_enabled != 0u ||
+                g_swap.target_s != master_s || g_swap.target_c != master_c) {
+                cancel_pending_swap();
+                g_swap.next_front = g_packed_front;
+                g_swap.next_serial = g_state.serial;
+                g_swap.next_enabled = 0u;
+                g_swap.target_s = master_s;
+                g_swap.target_c = master_c;
+                g_swap_wait = 0u;
+                g_state.staged_lut_index = 0u;
+                __asm__ volatile("dmb sy" ::: "memory");
+                atomic_store(&g_swap_state, G100D_SWAP_ARMED);
+            }
+            return;
+        }
+        cancel_pending_swap();
         g_state.lut_enabled = 0u;
         g_state.staged_lut_index = 0u;
         return;
@@ -640,23 +741,40 @@ static void stage_active_lut_if_changed(void) {
                             ((uint32_t)(uint8_t)g_app.wb_tint << 16) | ((uint32_t)(uint8_t)g_app.contrast << 24);
     const uint32_t tone = (uint8_t)g_app.shadows | ((uint32_t)(uint8_t)g_app.highlights << 8) |
                           ((uint32_t)g_app.native_log << 16);
+    const bool swap_armed = atomic_load(&g_swap_state) == G100D_SWAP_ARMED;
     if (resource == g_state.staged_lut_index && tuning == g_state.staged_tuning &&
-        tone == g_state.staged_tone &&
-        g_state.lut_enabled && g_state.lut_ready) return;
+        tone == g_state.staged_tone && g_state.lut_ready &&
+        ((!swap_armed && g_state.lut_enabled) ||
+         (swap_armed && g_swap.next_enabled && g_swap.target_s == master_s && g_swap.target_c == master_c))) {
+        return;
+    }
     const uint8_t *table = prismanta_output_table(&g_app, workspace.scratch, sizeof(workspace.scratch));
     if (!table) {
+        cancel_pending_swap();
         g_state.lut_enabled = 0u;
         return;
     }
+    cancel_pending_swap();
     const uint32_t back = g_packed_front ^ 1u;
     g100d_lut3d_pack(g_packed_lut[back], table);
     __asm__ volatile("dmb sy" ::: "memory");
-    g_packed_front = back;
-    g_state.serial++;
     g_state.staged_lut_index = resource;
     g_state.staged_tuning = tuning;
     g_state.staged_tone = tone;
     g_state.lut_ready = 1u;
+    if (style_in_flight) {
+        g_swap.next_front = back;
+        g_swap.next_serial = g_state.serial + 1u;
+        g_swap.next_enabled = 1u;
+        g_swap.target_s = master_s;
+        g_swap.target_c = master_c;
+        g_swap_wait = 0u;
+        __asm__ volatile("dmb sy" ::: "memory");
+        atomic_store(&g_swap_state, G100D_SWAP_ARMED);
+        return;
+    }
+    g_packed_front = back;
+    g_state.serial++;
     g_state.lut_enabled = 1u;
 }
 
@@ -667,6 +785,19 @@ static void stage_active_lut_if_changed(void) {
 /* ISP 3D LUT apply hook: writes the double-buffered packed 9x9x9 table into sec. */
 void prismanta_lut_hook_pre(uint8_t *sec) {
     g_state.lut_calls++;
+    if (atomic_load(&g_swap_state) == G100D_SWAP_ARMED &&
+        *(const volatile uint8_t *)G100D_ENGINE_STYLE_S_RAM == g_swap.target_s &&
+        *(const volatile uint8_t *)G100D_ENGINE_STYLE_C_RAM == g_swap.target_c) {
+        unsigned expected = G100D_SWAP_ARMED;
+        if (atomic_compare_exchange_strong(&g_swap_state, &expected, G100D_SWAP_COMMITTING)) {
+            g_packed_front = g_swap.next_front;
+            g_state.serial = g_swap.next_serial;
+            g_state.lut_enabled = g_swap.next_enabled;
+            if (g_swap.next_enabled) g_state.lut_ready = 1u;
+            __asm__ volatile("dmb sy" ::: "memory");
+            atomic_store(&g_swap_state, G100D_SWAP_IDLE);
+        }
+    }
     if (sec == NULL || g_state.lut_enabled == 0u || g_state.lut_ready == 0u) {
         return;
     }
@@ -1001,6 +1132,10 @@ static bool start_reload(g100d_lcd_t *lcd) {
         return false;
     }
 
+    /* The replacement image starts a new style session. Release our
+     * temporary style first, or it would capture Log as the original. */
+    g_app.lut_index = 0u;
+    if (!movie_recording()) prismanta_app_update_photo_style(&g_app);
     g_app.reload_requested = 0u;
     g100d_reload_switch(G100D_RELOAD_STACK_TOP, G100D_RELOAD_STUB_ADDR | 1u);
 }
@@ -1081,6 +1216,7 @@ static bool boot_initialize(void) {
 
     static prismanta_hal_t camera;
     camera = *g100d_target_hal();
+    camera.photo_style_set = style_set;
     camera.video_apply = video_apply;
     prismanta_app_init(&g_app, &camera);
     /* The desktop simulator starts open. On camera the stock view owns input until triggered. */
@@ -1231,8 +1367,9 @@ static void ui_task(uint32_t argument) {
             g100d_font_cancel(&g_font);
             warm_fonts = false;
         }
-        /* Consume a delayed private message before restoring stock dispatch. */
-        if (!warm_fonts && (g_state.hooks_mask & PRISM_HOOK_FONT) && !atomic_load(&font_pending)) {
+        /* Consume delayed private messages before restoring stock dispatch. */
+        if (!warm_fonts && (g_state.hooks_mask & PRISM_HOOK_FONT) &&
+            !atomic_load(&font_pending) && !atomic_load(&style_pending)) {
             restore_hook_if_ours(&g_font_hook);
         }
         if (changed) last_input = now;
@@ -1242,11 +1379,6 @@ static void ui_task(uint32_t argument) {
             changed = true;
         }
         stage_active_lut_if_changed();
-        /* Base-tag auto-switch: never mid-recording, so a take keeps one
-         * look; pending switches/restores apply once recording stops. */
-        if (!movie_recording()) {
-            prismanta_app_update_photo_style(&g_app);
-        }
         /* Grain can change without altering a single color-table node. */
         atomic_store(&g_jpeg_level, g100d_still_level(&g_app));
         /* Only the running UI task can announce a successful load. Wait for

@@ -37,6 +37,16 @@ func TestTemporaryTitleBar(t *testing.T) {
 	}
 }
 
+func testClick(t *testing.T, tt *ui.Tester, delay time.Duration) func(string) {
+	return func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		tt.Advance(delay)
+	}
+}
+
 func saveView(t *testing.T, tt *ui.Tester, file string) {
 	t.Helper()
 	dir := os.Getenv("PRISMANTA_SNAP_DIR")

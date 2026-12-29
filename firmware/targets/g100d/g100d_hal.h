@@ -19,8 +19,9 @@ extern "C" {
 #define G100D_BSS_HARD_CAP     0x053F0000u
 #define G100D_TASK_STACK_BYTES 12288u      /* 12 KiB ThreadX task stack */
 
+#define G100D_STYLE_VLOG_L 14u
 static inline bool g100d_native_log(uint8_t style, uint8_t custom) {
-    return style == 14u || (style >= 7u && style <= 10u && custom == 14u);
+    return style == G100D_STYLE_VLOG_L || (style >= 7u && style <= 10u && custom == G100D_STYLE_VLOG_L);
 }
 
 /* Photo Style bytes. The stock background sync copies the MASTER struct
@@ -33,17 +34,26 @@ static inline bool g100d_native_log(uint8_t style, uint8_t custom) {
  * STD=0, VIVID=1, NAT=2, L.MONOD=16, V-Log L=14. */
 #define G100D_STYLE_MASTER_S_RAM 0x06D09E04u
 #define G100D_STYLE_MASTER_C_RAM 0x06D09E0Eu
-#define G100D_STYLE_S_RAM       0x0865F434u  /* live copy (sync target) */
-#define G100D_STYLE_C_RAM       0x0865F43Eu  /* live copy (sync target) */
+#define G100D_STYLE_S_RAM        0x0865F434u /* live copy (sync target) */
+#define G100D_STYLE_C_RAM        0x0865F43Eu /* live copy (sync target) */
+/* CameraInformation dirty flag 0 (0x06CFA64C + 0x500) triggers 0x04D75A30 ->
+ * 0x04E4A360 on the OEM UI thread, packing master (0x06D09850) into 0x06A58EB8.
+ * Sensor VSync (rec_ccdvd_frt.c) then pulls it into the imaging engine snapshot
+ * at 0x06F339D0 (s @ +0x27, c @ +0x30). */
+#define G100D_CAMINFO_DIRTY0_RAM 0x06CFAB4Cu
+#define G100D_ENGINE_STYLE_S_RAM 0x06F339F7u
+#define G100D_ENGINE_STYLE_C_RAM 0x06F33A00u
 
 /* Fixed stills styles from the MC3231 style table. The stock monochrome
  * check groups Mono (3), L.Monochrome (4) and L.Monochrome D (16).
- * V-Log L requires stock ISO/mode checks. Cinelike V/D are not V2/D2. */
+ * V-Log L switching is experimental. ISO and mode handling stay with the
+ * stock camera. Cinelike V/D are not V2/D2. */
 static inline int g100d_photo_style_map(uint8_t tag) {
     switch (tag) {
     case PRISMANTA_STYLE_STD: return 0;
     case PRISMANTA_STYLE_VIVD: return 1;
     case PRISMANTA_STYLE_NAT: return 2;
+    case PRISMANTA_STYLE_VLOG: return G100D_STYLE_VLOG_L;
     case PRISMANTA_STYLE_MONO: return 3;
     case PRISMANTA_STYLE_LMONO: return 4;
     case PRISMANTA_STYLE_LMONOD: return 16;

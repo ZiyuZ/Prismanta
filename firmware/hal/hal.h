@@ -98,6 +98,8 @@ typedef struct {
     int (*photo_style_map)(uint8_t tag);
     void (*photo_style_get)(uint8_t *s, uint8_t *c);
     void (*photo_style_set)(uint8_t s, uint8_t c);
+    /* Recognize native log input, including a custom slot based on Log. */
+    bool (*photo_style_is_log)(uint8_t s, uint8_t c);
     unsigned (*video_apply)(pm_video_t options);
 } prismanta_hal_t;
 

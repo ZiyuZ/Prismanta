@@ -1,6 +1,7 @@
 #include "g100d_events.h"
 #include "g100d_font.h"
 #include "g100d_jpeg.h"
+#include "g100d_lut_swap.h"
 #include "prismanta_photo.h"
 #include "prismanta_library.h"
 #include "film_fixture.h"
@@ -779,9 +780,111 @@ static void test_boot_safety(void) {
     puts("Boot safety: defaults, temporary disable, FW.BAK rollback, PMFT CRC-32, UPD cleanup guard and sticky failure guard verified");
 }
 
+static uint8_t body_slot, body_base;
+static unsigned style_writes;
+
+static void read_style(uint8_t *slot, uint8_t *base) {
+    *slot = body_slot;
+    *base = body_base;
+}
+
+static void write_style(uint8_t slot, uint8_t base) {
+    ++style_writes;
+    body_slot = slot;
+    body_base = base;
+}
+
+static void test_log_switch(void) {
+    static uint8_t adjusted[PRISMANTA_NLUT_TBL_BYTES];
+    prismanta_hal_t hal = *g100d_target_hal();
+    hal.photo_style_get = read_style;
+    hal.photo_style_set = write_style;
+    prismanta_app_t app;
+    prismanta_app_init(&app, &hal);
+    assert(!prismanta_app_attach_lut_pack(&app, pack, sizeof(pack)));
+    uint8_t *log_rec = pack + PRISMANTA_NLUT_HEADER_LEN;
+    uint8_t *std_rec = log_rec + PRISMANTA_NLUT_REC_SIZE;
+    uint8_t saved[8];
+    memcpy(saved, log_rec + 20, 4);
+    memcpy(saved + 4, std_rec + 20, 4);
+    log_rec[20] = 0x8bu;
+    log_rec[21] = std_rec[21] = 'P';
+    log_rec[22] = std_rec[22] = 'S';
+    log_rec[23] = PRISMANTA_STYLE_VLOG;
+    std_rec[23] = PRISMANTA_STYLE_STD;
+    app.lut_strength = 100u;
+    app.lut_index = 1u;
+    body_slot = 7u;
+    body_base = 2u;
+    style_writes = 0u;
+    prismanta_app_update_photo_style(&app);
+    assert(body_slot == 14u && body_base == 14u && style_writes == 1u);
+    app.native_log = g100d_native_log(body_slot, body_base);
+    assert(prismanta_output_table(&app, adjusted, sizeof(adjusted)) == prismanta_active_table(&app));
+    prismanta_app_update_photo_style(&app);
+    assert(style_writes == 1u);
+
+    /* A rejected switch or manual adjustment must not cause a write loop.
+     * The non-Log input still uses the existing approximation. */
+    body_slot = body_base = 0u;
+    app.native_log = g100d_native_log(body_slot, body_base);
+    prismanta_app_update_photo_style(&app);
+    assert(style_writes == 1u);
+    assert(prismanta_output_table(&app, adjusted, sizeof(adjusted)) == adjusted);
+    app.lut_index = 0u;
+    prismanta_app_update_photo_style(&app);
+    assert(body_slot == 7u && body_base == 2u);
+
+    app.lut_index = 1u;
+    prismanta_app_update_photo_style(&app);
+    assert(body_slot == 14u && body_base == 14u);
+    app.lut_index = 2u;
+    prismanta_app_update_photo_style(&app);
+    assert(body_slot == 0u && body_base == 0u);
+    app.lut_strength = 0u;
+    prismanta_app_update_photo_style(&app);
+    assert(body_slot == 7u && body_base == 2u);
+
+    /* An original custom Log preset survives both direct use and a detour
+     * through another LUT that temporarily changes the camera style. */
+    body_slot = 8u;
+    body_base = 14u;
+    style_writes = 0u;
+    app.lut_strength = 100u;
+    app.lut_index = 1u;
+    prismanta_app_update_photo_style(&app);
+    assert(style_writes == 0u && body_slot == 8u);
+    app.lut_index = 2u;
+    prismanta_app_update_photo_style(&app);
+    app.lut_index = 1u;
+    prismanta_app_update_photo_style(&app);
+    assert(style_writes == 2u && body_slot == 8u && body_base == 14u);
+    prismanta_app_init(&app, &hal);
+    assert(style_writes == 2u);
+    memcpy(log_rec + 20, saved, 4);
+    memcpy(std_rec + 20, saved + 4, 4);
+}
+
+static void test_lut_swap_cache(void) {
+    /* The engine caught up before VSync (also the timeout path). A new
+     * staging pass must not skip the selected LUT on a stale cache hit. */
+    atomic_uint state = G100D_SWAP_ARMED;
+    uint32_t staged_id = 42u;
+    g100d_cancel_lut_swap(&state, &staged_id);
+    assert(atomic_load(&state) == G100D_SWAP_IDLE && staged_id == 0u);
+
+    /* VSync won the race and already published the matching buffer. */
+    staged_id = 42u;
+    g100d_cancel_lut_swap(&state, &staged_id);
+    assert(atomic_load(&state) == G100D_SWAP_IDLE && staged_id == 42u);
+    puts("LUT: cancelled swaps invalidate the cache, completed swaps retain it");
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     assert(load_test_films(argv[1]));
+    test_log_switch();
+    test_lut_swap_cache();
     prismanta_app_t app;
     prismanta_app_init(&app,g100d_target_hal());
     assert(!prismanta_app_attach_lut_pack(&app, pack, sizeof(pack)));

@@ -65,13 +65,7 @@ func TestSyncLifecycle(t *testing.T) {
 	}
 	a.page.Set(2)
 	tt := ui.NewTester(a.view, 940, 640)
-	click := func(label string) {
-		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatalf("%s: %v %q", label, err, tt.Texts())
-		}
-		tt.Advance(time.Second)
-	}
+	click := testClick(t, tt, time.Second)
 	wait := func(title string) {
 		t.Helper()
 		deadline := time.Now().Add(6 * time.Second)
@@ -102,7 +96,12 @@ func TestSyncLifecycle(t *testing.T) {
 	if a.pending() || len(a.selectedFilms()) != 1 || a.prefs.value().Key != "Fn2" {
 		t.Fatal("camera settings not reflected")
 	}
-	click("加入我的 LUT · ER-ISSA")
+	a.gallery.query.Set("Zell Am See")
+	tt.Advance(time.Second)
+	click("加入我的 LUT · Zell Am See")
+	if lut := a.luts[a.lutIndex.Peek()].entry(); !lut.VLog || !lut.Adapted() {
+		t.Fatal("missing automatic V-Log L input")
+	}
 	if !a.pending() {
 		t.Fatal("missing change")
 	}
@@ -120,7 +119,10 @@ func TestSyncLifecycle(t *testing.T) {
 		t.Fatal("unsynced draft lost")
 	}
 	b.detect = a.detect
+	tt.Close()
 	tt = ui.NewTester(b.view, 940, 640)
+	defer tt.Close()
+	click = testClick(t, tt, time.Second)
 	a = b
 	a.prefs.press.Set(1 - a.prefs.press.Peek())
 	a.askToClose()
@@ -145,6 +147,7 @@ func TestTemporaryClose(t *testing.T) {
 	}
 	a.prefs.press.Set(1)
 	tt := ui.NewTester(a.view, 940, 640)
+	defer tt.Close()
 	a.askToClose()
 	tt.Advance(time.Second)
 	if err := tt.Click("放弃更改"); err != nil || !a.closing {

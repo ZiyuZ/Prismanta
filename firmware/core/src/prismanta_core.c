@@ -15,6 +15,7 @@ typedef struct {
     uint8_t saved_s;      /* body style bytes captured before our switch */
     uint8_t saved_c;
     uint8_t conflict;     /* body bytes diverged while we were active */
+    bool kept_log;        /* body already supplied Log; never take over this selection */
     uint8_t warned_tag;   /* last unsupported tag notified, 0 = none */
     uint8_t notify_id;    /* PM_NOTIFY_*, 0 = no notification */
     uint8_t notify_tag;   /* tag the current notification refers to */
@@ -2334,27 +2335,27 @@ static uint8_t pm_active_style_tag(const prismanta_app_t *app) {
                : 0u;
 }
 
-static const char *pm_style_tag_name(uint8_t tag) {
+static const char *pm_style_tag_name(uint8_t tag, uint8_t lang) {
     switch (tag) {
-    case PRISMANTA_STYLE_STD: return "Standard";
-    case PRISMANTA_STYLE_NAT: return "Natural";
+    case PRISMANTA_STYLE_STD: return pm_tr(lang, "标准", "Standard");
+    case PRISMANTA_STYLE_NAT: return pm_tr(lang, "自然", "Natural");
     case PRISMANTA_STYLE_VLOG: return "V-Log L";
     case PRISMANTA_STYLE_CNEV2: return "Cinelike V2";
-    case PRISMANTA_STYLE_VIVD: return "Vivid";
+    case PRISMANTA_STYLE_VIVD: return pm_tr(lang, "鲜明", "Vivid");
     case PRISMANTA_STYLE_LMONOD: return "L.Monochrome D";
-    case PRISMANTA_STYLE_PORT: return "Portrait";
-    case PRISMANTA_STYLE_LAND: return "Landscape";
+    case PRISMANTA_STYLE_PORT: return pm_tr(lang, "人像", "Portrait");
+    case PRISMANTA_STYLE_LAND: return pm_tr(lang, "风景", "Landscape");
     case PRISMANTA_STYLE_LMONO: return "L.Monochrome";
     case PRISMANTA_STYLE_CNED2: return "Cinelike D2";
     case PRISMANTA_STYLE_LCLASN: return "L.Classic Neo";
     case PRISMANTA_STYLE_709L: return "Like709";
     case PRISMANTA_STYLE_FLAT: return "Flat";
     case PRISMANTA_STYLE_LEICAMONO: return "LEICA Monochrome";
-    case PRISMANTA_STYLE_MONO: return "Monochrome";
+    case PRISMANTA_STYLE_MONO: return pm_tr(lang, "单色", "Monochrome");
     case PRISMANTA_STYLE_CNED: return "Cinelike D";
     case PRISMANTA_STYLE_CNEV: return "Cinelike V";
-    case PRISMANTA_STYLE_CUST: return "Custom";
-    case PRISMANTA_STYLE_SCNY: return "Scenery";
+    case PRISMANTA_STYLE_CUST: return pm_tr(lang, "自定义", "Custom");
+    case PRISMANTA_STYLE_SCNY: return pm_tr(lang, "风景", "Scenery");
     default: return "Unknown";
     }
 }
@@ -2365,7 +2366,7 @@ static void pm_style_notify(prismanta_app_t *app, uint8_t id, uint8_t tag) {
     g_style.notify_ms = PM_STYLE_NOTIFY_MS;
     if (app->hal != NULL && app->hal->log_msg != NULL) {
         char msg[64];
-        const char *name = pm_style_tag_name(tag);
+        const char *name = pm_style_tag_name(tag, 1u);
         switch (id) {
         case PM_NOTIFY_SWITCHED:
             pm_str_copy(msg, sizeof(msg), "photo-style: body switched to ");
@@ -2401,6 +2402,10 @@ void prismanta_app_update_photo_style(prismanta_app_t *app) {
         g_style.owner = app;
     }
     const uint8_t tag = pm_active_style_tag(app);
+    if (g_style.kept_log) {
+        if (tag == PRISMANTA_STYLE_VLOG) return;
+        g_style.kept_log = false;
+    }
     uint8_t applied = tag;
     int mapped = tag != 0u ? app->hal->photo_style_map(tag) : -1;
     /* Prefer a native match. Keep the original tag for session tracking. */
@@ -2456,6 +2461,13 @@ void prismanta_app_update_photo_style(prismanta_app_t *app) {
     {
         uint8_t s = 0u, c = 0u;
         app->hal->photo_style_get(&s, &c);
+        /* Check the actual pair after restoring any previous LUT. A custom
+         * Log slot can carry user tuning that the fixed Log slot lacks. */
+        if (tag == PRISMANTA_STYLE_VLOG && app->hal->photo_style_is_log != NULL &&
+            app->hal->photo_style_is_log(s, c)) {
+            g_style.kept_log = true;
+            return;
+        }
         g_style.saved_s = s;
         g_style.saved_c = c;
         app->hal->photo_style_set((uint8_t)mapped, (uint8_t)mapped);
@@ -2505,21 +2517,20 @@ static void pm_draw_style_notify(const prismanta_app_t *app, pm_layer_t *fb) {
     }
     const uint8_t lang = app->lang_id;
     char text[64];
-    const char *name = pm_style_tag_name(g_style.notify_tag);
+    const char *name = pm_style_tag_name(g_style.notify_tag, lang);
     switch (g_style.notify_id) {
     case PM_NOTIFY_SWITCHED:
-        pm_str_copy(text, sizeof(text), pm_tr(lang, "机身风格已切换 ", "Body style: "));
-        pm_str_append(text, sizeof(text), name);
-        break;
     case PM_NOTIFY_APPROX:
-        pm_str_copy(text, sizeof(text), pm_tr(lang, "模拟风格: ", "Approx. style: "));
+        pm_str_copy(text, sizeof(text), pm_tr(lang, "格调已切换为 ", "Photo Style set to "));
         pm_str_append(text, sizeof(text), name);
+        if (g_style.notify_id == PM_NOTIFY_APPROX)
+            pm_str_append(text, sizeof(text), pm_tr(lang, " (近似)", " (approx.)"));
         break;
     case PM_NOTIFY_RESTORED:
-        pm_str_copy(text, sizeof(text), pm_tr(lang, "已恢复原风格", "Body style restored"));
+        pm_str_copy(text, sizeof(text), pm_tr(lang, "已恢复原格调", "Original Photo Style restored"));
         break;
     case PM_NOTIFY_CONFLICT:
-        pm_str_copy(text, sizeof(text), pm_tr(lang, "机身风格已调整", "Manual style change detected"));
+        pm_str_copy(text, sizeof(text), pm_tr(lang, "机身格调已调整", "Manual style change detected"));
         break;
     default:
         if (g_style.notify_tag == PRISMANTA_STYLE_CUST || g_style.notify_tag == PRISMANTA_STYLE_VLOG) {

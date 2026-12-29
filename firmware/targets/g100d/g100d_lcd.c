@@ -33,12 +33,15 @@ static bool valid_display(const g100d_lcd_t *lcd) {
 __attribute__((section(".osd"), aligned(64)))
 #endif
 static union {
-    uint16_t encoded[136u * 1024u / sizeof(uint16_t)];
+    /* present_rows flushes complete rows before the next worst-case row.
+     * Keep 8 KiB available for image growth below the fixed BSS boundary. */
+    uint16_t encoded[128u * 1024u / sizeof(uint16_t)];
     uint32_t label[PRISMANTA_INFO_WIDTH * PRISMANTA_INFO_HEIGHT];
 } panel_storage;
 #define runs panel_storage.encoded
 static uint32_t palette[64];
 _Static_assert(PRISMANTA_SIM_WIDTH < 1024u, "LCD run length");
+_Static_assert(sizeof(runs) / sizeof(runs[0]) >= 3u * PRISMANTA_SIM_WIDTH, "LCD row must fit");
 
 static void clear_palette(void) {
     for (unsigned i = 0; i < 64u; ++i) palette[i] = 0;

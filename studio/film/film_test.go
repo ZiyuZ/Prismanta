@@ -63,6 +63,9 @@ func TestDefaultMenu(t *testing.T) {
 		}
 		used[v.key()] = v.Name
 		groups[LUTCategory(group)]++
+		if v.Base == "VLOG" && (!v.Adapted() || v.DefaultStyle() != StyleVLog || r.base != 3 || r.group != 0x8b) {
+			t.Fatalf("incorrect V-Log L tag or input on %s", v.Name)
+		}
 		v.VLog = true
 		if log, c := v.CameraRecord(); c != group || log.group != 0x8b {
 			t.Fatalf("V-Log changed group for %s", v.Name)
@@ -75,6 +78,9 @@ func TestDefaultMenu(t *testing.T) {
 		if groups[group] == 0 {
 			t.Fatalf("LUT groups: %v", groups)
 		}
+	}
+	if !StyleCustom.Manual() || (LUT{Base: "CUST"}).Adapted() {
+		t.Fatal("custom photo style must remain manual")
 	}
 }
 
