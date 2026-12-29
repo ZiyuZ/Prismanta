@@ -19,6 +19,11 @@ type dialog struct {
 }
 
 var dangerText = s.LightDark(s.Hex("#b4232a"), s.Hex("#ff9994"))
+var dangerFrame = s.Of(
+	s.BorderWidth(1), s.BorderColor(s.LightDark(s.Hex("#ce4646"), s.Hex("#ff736d"))),
+	s.Shadow(s.BoxShadow{Blur: 18, Spread: 2, Color: s.RGBA(222, 52, 52, .21)},
+		s.BoxShadow{Blur: 5, Color: s.RGBA(240, 56, 48, .22)}),
+)
 
 // The last action is primary. Keep cancel first for safe keyboard focus.
 // Escape and outside clicks may dismiss a prompt, never an active write.
@@ -33,7 +38,7 @@ func (a *studio) dialogHost() {
 		if d.body != nil || len(d.actions) > 3 {
 			width = 600
 		}
-		panel.Style(s.Width(width), s.Padding(22), s.Gap(16))
+		panel.Style(s.Width(width), s.Padding(22), s.Gap(16), s.When(d.destructive, dangerFrame))
 		ui.Text(d.title).Style(title)
 		if d.busy {
 			ui.ProgressBar(-1).Style(s.Width(s.Fill))

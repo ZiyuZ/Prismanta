@@ -114,6 +114,171 @@ func TestReadmeScreenshots(t *testing.T) {
 	}
 }
 
+func TestOfflineWizard(t *testing.T) {
+	options, _, err := parseLaunch([]string{"--dry-run"})
+	if err != nil || !options.dryRun || !options.fresh || options.start != chooseAction {
+		t.Fatal(options, err)
+	}
+	a, err := newStudio("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.start(options)
+	tt := ui.NewTester(a.view, 1220, 760)
+	defer tt.Close()
+	tt.Frame()
+	tt.Advance(time.Second)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v; %q", label, err, tt.Texts())
+		}
+		tt.Advance(250 * time.Millisecond)
+	}
+	wait := func(want step) {
+		t.Helper()
+		for range 40 {
+			tt.Advance(250 * time.Millisecond)
+			if a.flow.Peek() == want && a.setup.task.Peek() == idle {
+				return
+			}
+		}
+		t.Fatal(want, tt.Texts())
+	}
+	saveView(t, tt, "dry-run")
+	// 1. Persistent install flow (including independent prepareResources step)
+	click("安装（持久化）")
+	wait(connect)
+	saveView(t, tt, "install")
+	click("下一步")
+	wait(review)
+	saveView(t, tt, "dry-run-persistent")
+	click("下一步，准备固件")
+	wait(shortcut)
+	click("已确认，进入工程模式")
+	wait(service)
+	click("已进入工程模式")
+	wait(cameraUpdate)
+	if dir := os.Getenv("PRISMANTA_SNAP_DIR"); dir != "" {
+		tt.Advance(5700 * time.Millisecond)
+		if !tt.HasText("1.5") || !tt.HasText("否") {
+			t.Fatal(tt.Texts())
+		}
+		if err := simulator.SavePNG(filepath.Join(dir, "body-confirm.png"), tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(8000 * time.Millisecond)
+		if err := simulator.SavePNG(filepath.Join(dir, "body-updating.png"), tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("返回")
+	wait(service)
+	click("已进入工程模式")
+	wait(cameraUpdate)
+	click("相机已重启，完成")
+	wait(complete)
+	if tt.HasText("重新激活") {
+		t.Fatal("persistent completion must not offer reactivation", tt.Texts())
+	}
+	if dir := os.Getenv("PRISMANTA_SNAP_DIR"); dir != "" {
+		tt.Advance(4800 * time.Millisecond)
+		if err := simulator.SavePNG(filepath.Join(dir, "dry-run-complete.png"), tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("完成")
+	wait(chooseAction)
+
+	// 2. RAM install flow
+	click("安装（RAM）")
+	wait(connect)
+	click("下一步")
+	wait(review)
+	click("写入固件和资源")
+	wait(shortcut)
+	click("已确认，开始激活")
+	wait(service)
+	click("已进入工程模式")
+	wait(complete)
+	click("完成")
+	wait(chooseAction)
+
+	// 3. Reactivate (RAM) flow
+	click("重新激活（RAM）")
+	wait(service)
+	click("已进入工程模式")
+	wait(complete)
+	click("完成")
+	wait(chooseAction)
+
+	// 4. Update & manage SD card flow
+	click("更新与管理存储卡")
+	wait(connect)
+	click("下一步")
+	wait(manageCard)
+	saveView(t, tt, "manage-card")
+	click("写入更新")
+	wait(complete)
+	click("完成")
+	wait(chooseAction)
+	click("更新与管理存储卡")
+	wait(connect)
+	click("下一步")
+	wait(manageCard)
+	click("移除固件…")
+	click("确认移除")
+	wait(complete)
+	click("完成")
+	wait(chooseAction)
+
+	// 5. Restore stock firmware (Uninstall) flow — accessible right from the hub!
+	click("恢复原厂系统（卸载）")
+	wait(restoreReview)
+	saveView(t, tt, "dry-run-restore")
+	click("下一步，连接存储卡")
+	wait(connect)
+	click("下一步")
+	wait(cameraUpdate)
+	click("相机已重启，下一步")
+	wait(cleanupCard)
+	saveView(t, tt, "dry-run-cleanup")
+	click("清理恢复文件")
+	wait(complete)
+	click("完成")
+	wait(chooseAction)
+
+	// 6. English dark-mode walkthrough at minimum window size
+	tt.Resize(940, 640)
+	click("切换主题")
+	click("EN")
+	click("Install (Persistent)")
+	wait(connect)
+	click("Next")
+	wait(review)
+	saveView(t, tt, "dry-run-persistent-en")
+	click("Next: Prepare firmware")
+	wait(shortcut)
+	click("Confirm and continue")
+	wait(service)
+	click("Service mode ready")
+	wait(cameraUpdate)
+	if dir := os.Getenv("PRISMANTA_SNAP_DIR"); dir != "" {
+		tt.Advance(5700 * time.Millisecond)
+		if err := simulator.SavePNG(filepath.Join(dir, "body-confirm-en.png"), tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(8000 * time.Millisecond)
+		if err := simulator.SavePNG(filepath.Join(dir, "body-updating-en.png"), tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("Camera restarted, finish")
+	wait(complete)
+	click("Done")
+	wait(chooseAction)
+}
+
 func TestStudio(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "Prismanta", "shelf.json")
 	a, err := newStudio(path)
@@ -150,17 +315,17 @@ func TestStudio(t *testing.T) {
 		}
 	}
 	click("安装向导")
-	if a.flow.Peek() != connect {
+	if a.flow.Peek() != chooseAction {
 		t.Fatal("installer button")
 	}
-	snap("install")
-	click("重新激活")
+	snap("wizard-hub")
+	click("重新激活（RAM）")
 	if a.flow.Peek() != service || !tt.HasText("进入工程模式") || tt.HasText("写入固件") {
 		t.Fatal("reactivation should go straight to service mode", tt.Texts())
 	}
 	snap("reactivate")
-	click("返回 Studio")
-	click("安装向导")
+	click("返回")
+	click("安装（RAM）")
 	version := firmwareVersion(t)
 	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version}, false)
 	tt.Frame()
@@ -171,15 +336,15 @@ func TestStudio(t *testing.T) {
 	if !ok || !secondOK || firstChoice.W != secondChoice.W {
 		t.Fatal("preset widths", firstChoice, secondChoice)
 	}
-	a.flow.Set(connect)
-	tt.Frame()
+	a.beginIntent(intentManageCard)
 	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version, Existing: true, Update: true,
 		CardState: camera.CardState{Installed: "0.1.9", Backup: "0.1.8", LastBoot: "ok_bak", BootVersion: "0.1.8", CanPause: true, CanRollback: true}}, false)
 	tt.Frame()
 	tt.Advance(time.Second)
 	snap("update")
-	click("存储卡管理")
-	snap("manage-card")
+	if !tt.HasText("可更新至") || tt.HasText("请勿断电") {
+		t.Fatal("SD update must not imply a camera firmware update", tt.Texts())
+	}
 	click("暂时停用…")
 	click("取消")
 	click("回退至备份…")
@@ -193,12 +358,35 @@ func TestStudio(t *testing.T) {
 	tt.Advance(time.Second)
 	snap("removed")
 	a.setup.archive = ""
+	a.setup.intent = intentInstallPersistent
+	a.setup.persistent = true
+	a.setup.resourcePhase.Set("downloading")
+	a.setup.transferred.Set(camera.Progress{Done: 43520, Total: 100655})
+	a.flow.Set(prepareResources)
+	tt.Frame()
+	snap("prepare-resources")
+	a.setup.intent = intentInstallRAM
+	a.setup.persistent = false
+	a.setup.resourcePhase.Set("")
 	a.flow.Set(shortcut)
 	tt.Frame()
-	snap("fn4")
+	if dir := os.Getenv("PRISMANTA_SNAP_DIR"); dir != "" {
+		tt.Advance(3200 * time.Millisecond)
+		if err := simulator.SavePNG(filepath.Join(dir, "fn4.png"), tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	a.flow.Set(service)
 	tt.Frame()
-	snap("service")
+	if dir := os.Getenv("PRISMANTA_SNAP_DIR"); dir != "" {
+		// Capture exact points on the animation without saveView's settling delay.
+		for _, name := range []string{"service", "service-on", "service-release"} {
+			tt.Advance(840 * time.Millisecond)
+			if err := simulator.SavePNG(filepath.Join(dir, name+".png"), tt.Image()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	p := a.setup.transferred
 	p.Set(camera.Progress{Done: 22, Total: 44})
 	a.setup.task.Set(activating)
@@ -218,12 +406,12 @@ func TestStudio(t *testing.T) {
 	a.flow.Set(welcome)
 	tt.Frame()
 	snap("welcome")
-	if err := tt.Hover("安装 Prismanta"); err != nil {
+	if err := tt.Hover("安装与管理"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
 	snap("welcome-hover")
-	click("安装 Prismanta")
+	click("安装与管理")
 	click("返回 Studio")
 	click("Fresh Bright")
 	if a.page.Peek() != 2 || a.lutIndex.Peek() != 1 {
@@ -330,6 +518,18 @@ func TestStudio(t *testing.T) {
 	tt.Resize(940, 640)
 	tt.Frame()
 	snap("install-en")
+	if os.Getenv("PRISMANTA_SNAP_DIR") != "" {
+		a.beginIntent(intentManageCard)
+		a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version, Existing: true, Update: true,
+			CardState: camera.CardState{Installed: "0.2.1", Backup: "0.2.0", LastBoot: "ok", BootVersion: "0.2.1", CanPause: true, CanRollback: true, StagedPackage: true}}, false)
+		snap("manage-card-en")
+		a.flow.Set(eject)
+		snap("eject-en")
+		a.flow.Set(complete)
+		snap("updated-en")
+		a.openInstaller()
+		tt.Frame()
+	}
 	click("中文")
 	snap("install-dark")
 	click("EN")

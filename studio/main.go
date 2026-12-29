@@ -82,6 +82,7 @@ func (f *slot) apply(e film.Entry) {
 
 type studio struct {
 	simulatorSupport
+	dryRun           bool
 	lastLUT          bool
 	paneWidth        *ui.Signal[float32]
 	paneHidden       *ui.Signal[bool]
@@ -249,14 +250,16 @@ func main() {
 			mygo.App.Quit()
 			return
 		}
-		a.detect = camera.Detect
 		a.settings = settings
 		a.downloads.Set(settings.Downloads)
 		exe, _ := os.Executable()
 		a.folder = filepath.Dir(exe)
-		a.device = camera.Backend(a.folder)
-		image, _ := release.Preferred(a.folder)
-		a.firmware.Set(release.Firmware(image))
+		if !options.dryRun {
+			a.detect = camera.Detect
+			a.device = camera.Backend(a.folder)
+			image, _ := release.Preferred(a.folder)
+			a.firmware.Set(release.Firmware(image))
+		}
 		if a.startSim(options) {
 			return
 		}
@@ -274,6 +277,9 @@ func main() {
 		a.window.OnMaximize(func() { a.maximized.Set(true) })
 		a.window.OnUnmaximize(func() { a.maximized.Set(false) })
 		a.window.OnClose(a.confirmClose)
+		if options.dryRun {
+			return
+		}
 		changed := func() { a.window.Update(a.checkConnection) }
 		if !camera.WatchVolumes(a.window.NativeHandle(), changed) {
 			a.window.OnFocus(changed)

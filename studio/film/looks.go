@@ -57,20 +57,11 @@ var featuredLooks = [...]string{
 
 const QuickCount = 6
 
-// One example per catalog input, plus two extra V-Log looks for comparison.
-var styleTestLooks = [...]string{
-	"lut_0120", "lut_0182", "lut_0168", "lut_0204", "lut_0176", "lut_0175", "lut_0174", // STD, VIVD, NAT, LMONO, LMONOD, LAND, PORT
-	"lut_0186", "lut_0043", "lut_0151", // CNED2, CNEV2, LEICAMONO
-	"lut_0096", "lut_0119", "lut_0165", // Vlog_709, Daydream, Winter-V
-	"lut_0117", "lut_0028", "lut_0006", // LCLASN, FLAT, 709L
-}
-
 type LUTPreset int
 
 const (
 	FeaturedLUTs LUTPreset = iota
 	AllLUTs
-	StyleTestLUTs
 )
 
 // The camera stores 19 ASCII characters. Keep variant suffixes legible
@@ -126,11 +117,9 @@ var catalogByCode = sync.OnceValues(func() (map[string]*CreatorLook, error) {
 	for i := range items {
 		byCode[items[i].Code] = &items[i]
 	}
-	for _, codes := range [][]string{featuredLooks[:], styleTestLooks[:]} {
-		for _, code := range codes {
-			if byCode[code] == nil {
-				return nil, fmt.Errorf("missing preset LUT %s", code)
-			}
+	for _, code := range featuredLooks {
+		if byCode[code] == nil {
+			return nil, fmt.Errorf("missing preset LUT %s", code)
 		}
 	}
 	return byCode, nil
@@ -159,9 +148,6 @@ func (l LUT) Matches(query string) bool {
 }
 
 func (p LUTPreset) looks() ([]string, int) {
-	if p == StyleTestLUTs {
-		return styleTestLooks[:], len(styleTestLooks)
-	}
 	return featuredLooks[:], QuickCount
 }
 

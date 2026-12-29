@@ -31,8 +31,10 @@ func (a *studio) view() {
 	if a.settings.Dark != nil {
 		ui.Current().SetTheme(studioTheme(*a.settings.Dark))
 	}
-	a.workspaceKeys()
-	a.watchSamples()
+	if !a.dryRun {
+		a.workspaceKeys()
+		a.watchSamples()
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface), s.FontSize(14)).Children(func() {
 		ui.DynamicOn(a.reload.Get, func(_ int) {
 			ui.DynamicOn(a.english.Get, func(en bool) {

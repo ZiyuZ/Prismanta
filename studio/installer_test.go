@@ -61,10 +61,10 @@ func (f *installFixture) Activate(expected camera.Progress, report func(camera.P
 	report(camera.Progress{Done: 44, Total: 44})
 	return camera.Activation{State: camera.Installed}, nil
 }
-func (f *installFixture) InspectBody() (camera.BodyState, error) {
+func (f *installFixture) InspectBody([]byte) (camera.BodyState, error) {
 	return camera.BodyState{Kind: camera.BodyStock, StockVersion: 0x0150, KeyState: "stock", HookState: "stock"}, nil
 }
-func (f *installFixture) StagePublicKey(report func(camera.Progress)) (camera.Activation, error) {
+func (f *installFixture) StagePublicKey(_ []byte, report func(camera.Progress)) (camera.Activation, error) {
 	if report != nil {
 		report(camera.Progress{Done: 32, Total: 32})
 	}
@@ -101,11 +101,11 @@ func TestReactivateWithoutStorage(t *testing.T) {
 	device := &installFixture{}
 	device.phase.Store(1)
 	a.device = device
-	a.start(launch{start: connect})
+	a.start(launch{start: chooseAction})
 	tt := ui.NewTester(a.view, 940, 640)
 	defer tt.Close()
-	waitForWizard(t, tt, func() bool { return a.setup.status.Peek() == "no-image" })
-	if err := tt.Click("重新激活"); err != nil {
+	tt.Frame()
+	if err := tt.Click("重新激活（RAM）"); err != nil {
 		t.Fatal(err, tt.Texts())
 	}
 	waitForWizard(t, tt, func() bool { return a.flow.Peek() == complete })
@@ -142,7 +142,9 @@ func testInstall(t *testing.T, interrupt bool) {
 		tt.Advance(time.Second)
 	}
 	wait(welcome)
-	click("安装 Prismanta")
+	click("安装与管理")
+	wait(chooseAction)
+	click("安装（RAM）")
 	wait(review)
 	if tt.HasText("我的配置") || a.setup.selection.Peek() != featuredPreset {
 		t.Fatal("fresh presets", tt.Texts())
@@ -181,7 +183,9 @@ func testInstall(t *testing.T, interrupt bool) {
 		t.Fatal(err)
 	}
 	click("安装向导")
-	wait(review)
+	wait(chooseAction)
+	click("更新与管理存储卡")
+	wait(manageCard)
 	click("重新写入固件")
 	wait(complete)
 	if a.setup.activated || device.phase.Load() != 7 {
@@ -190,19 +194,19 @@ func testInstall(t *testing.T, interrupt bool) {
 	click("完成")
 	wait(desktop)
 	click("安装向导")
-	wait(review)
+	wait(chooseAction)
 	device.phase.Store(1)
 	ejections := device.ejections
-	click("重新激活")
+	click("重新激活（RAM）")
 	wait(complete)
-	if !a.setup.activated || device.phase.Load() != 7 || device.ejections != ejections+1 {
-		t.Fatal("expected ejection and reactivation", tt.Texts())
+	if !a.setup.activated || device.phase.Load() != 7 || device.ejections != ejections {
+		t.Fatal("expected direct reactivation without storage", tt.Texts())
 	}
 	click("完成")
 	wait(desktop)
 	click("安装向导")
-	wait(review)
-	click("存储卡管理")
+	wait(chooseAction)
+	click("更新与管理存储卡")
 	wait(manageCard)
 	click("移除固件…")
 	click("取消")
@@ -218,8 +222,10 @@ func testInstall(t *testing.T, interrupt bool) {
 	click("完成")
 	wait(desktop)
 	click("安装向导")
+	wait(chooseAction)
+	click("安装（RAM）")
 	wait(review)
-	if !tt.HasText("精选") || tt.HasText("存储卡管理") || a.setup.plan.Update {
+	if !tt.HasText("精选") || a.setup.plan.Update {
 		t.Fatal("not a fresh installation", tt.Texts())
 	}
 }

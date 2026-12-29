@@ -33,7 +33,7 @@ clean-ui:
 # Launch Studio. --fresh is temporary, --reset clears settings after confirmation.
 studio *args:
     @$studioArgs = '{{replace(args, "'", "''")}}'.Split(' ', [StringSplitOptions]::RemoveEmptyEntries); \
-    if (!($studioArgs -cmatch '^(-h|--help|-V|--version)$')) { \
+    if (!($studioArgs -cmatch '^(-h|--help|-V|--version|--dry-run)$')) { \
         $root = (./studio/target.ps1); \
         if (!(Test-Path (Join-Path $root 'debug/prismanta_sim.dll'))) { just sim-build; if ($LASTEXITCODE) { exit $LASTEXITCODE } }; \
         if (!(Test-Path (Join-Path $root 'debug/G100DLDR.BIN')) -and (Get-Command arm-none-eabi-gcc -ErrorAction SilentlyContinue)) { just fw-g100d; if ($LASTEXITCODE) { exit $LASTEXITCODE } } \

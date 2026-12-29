@@ -11,6 +11,7 @@ import (
 
 type launch struct {
 	fresh, reset, sim bool
+	dryRun            bool
 	page              int
 	start             step
 	updated           bool
@@ -28,6 +29,7 @@ const help = `Prismanta Studio (MyGo)
                     Confirm clearing local settings and return to Welcome.
 ` + simulatorHelp + `  --welcome         欢迎页 / Welcome
   --install         安装向导 / Installer
+  --dry-run         离线体验安装向导，不连接设备 / Offline installer preview
   -V, --version     版本 / Version
   --films           胶片模拟 / Films
   --luts            LUT 库 / LUTs
@@ -50,6 +52,14 @@ func parseLaunch(args []string) (launch, string, error) {
 	if len(args) == 1 && args[0] == "--reset" {
 		l.reset = true
 		return l, "", nil
+	}
+	if slices.Contains(args, "--dry-run") {
+		for _, arg := range args {
+			if arg != "--dry-run" && arg != "--install" && arg != "--fresh" {
+				return l, "", fmt.Errorf("--dry-run cannot be combined with %s", arg)
+			}
+		}
+		return launch{dryRun: true, fresh: true, start: chooseAction}, "", nil
 	}
 	for len(args) > 0 {
 		arg := args[0]
@@ -99,7 +109,7 @@ func parseLaunch(args []string) (launch, string, error) {
 			l.start = welcome
 			continue
 		case "--install":
-			l.start = connect
+			l.start = chooseAction
 			continue
 		}
 		page := slices.Index([]string{"--films", "--luts", "--preferences"}, arg) + 1

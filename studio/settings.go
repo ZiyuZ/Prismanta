@@ -113,11 +113,12 @@ func (a *studio) toggleLanguage() {
 	a.storeSettings()
 }
 func (a *studio) start(l launch) {
+	a.dryRun = l.dryRun
 	st := l.start
 	if st == desktop && l.page == 0 && (!a.settings.Started || a.settings.ShowWelcome) {
 		st = welcome
 	}
-	if st == connect {
+	if st == chooseAction || st == connect {
 		a.setup = newInstallation()
 	}
 	a.flow.Set(st)

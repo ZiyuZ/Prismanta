@@ -3,6 +3,7 @@ package main
 import (
 	"strconv"
 
+	"github.com/ZiyuZ/Prismanta/studio/camera"
 	"github.com/ZiyuZ/Prismanta/studio/release"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -26,7 +27,7 @@ func (a *studio) welcomePage(l lang) {
 							ui.Icon(arrowIcon)
 						})
 					}
-					action(installIcon, t("安装 Prismanta", "Install Prismanta"), a.openInstaller, true)
+					action(installIcon, t("安装与管理", "Install & Manage"), a.openInstaller, true)
 					action(filmIcon, t("胶片模拟", "Film simulations"), func() { a.page.Set(1); a.enterStudio() }, false)
 					action(cubeIcon, t("LUT 库", "LUT library"), func() { a.page.Set(2); a.enterStudio() }, false)
 				})
@@ -49,163 +50,216 @@ func (a *studio) welcomePage(l lang) {
 	})
 }
 
-func (a *studio) installSteps(l lang, st step) {
-	t := l.t
-	w := a.setup
-	labels := []string{t("连接相机", "Connect"), t("写入固件", "Install"), t("功能键设置", "Fn button setup"), t("工程模式", "Service mode"), t("完成安装", "Finish")}
-	if w.reader {
-		labels[0] = t("选择存储卡", "Select card")
-	}
-	index := map[step]int{review: 1, manageCard: 1, eject: 1, shortcut: 2, service: 3, driver: 3, complete: 4}[st]
-	heading := t("安装 Prismanta 固件", "Install Prismanta firmware")
-	if w.reactivating {
-		heading = t("重新激活 Prismanta", "Reactivate Prismanta")
-		labels = []string{labels[3], t("激活完成", "Finish")}
-		index = option(st == complete)
-		if w.plan != nil && !w.reader {
-			labels = append([]string{t("安全弹出", "Eject")}, labels...)
-			index += option(st != eject)
-		}
-	} else if w.archive != "" {
-		heading = t("移除 Prismanta 固件", "Remove Prismanta firmware")
-		labels = []string{labels[0], t("移除固件", "Remove"), t("移除完成", "Finish")}
-		index = min(index, 2)
-	} else if st == manageCard || w.cardAction != idle || w.sameVersion() || st == review && release.Newer(w.plan.Installed, w.plan.Version) {
-		heading = t("管理 Prismanta 固件", "Manage Prismanta firmware")
-		labels = []string{labels[0], t("选择操作", "Choose action"), t("完成", "Finish")}
-		index = min(index, 2)
-	} else if w.plan != nil && w.plan.Update && !w.activated && (st == review || st == eject || st == complete) {
-		heading = t("更新 Prismanta 固件", "Update Prismanta firmware")
-		labels = []string{labels[0], t("更新固件", "Update"), labels[4]}
-		index = min(index, 2)
-	}
+func (a *studio) installSteps(l lang, page wizardPage) {
+	model := "LUMIX DC-G100D  ·  V1.5 / MC3231"
+	heading, labels, index := page.steps(l, a.setup.reader)
+	stepBar(heading, model, labels, index)
+}
+
+func stepBar(heading, model string, labels []string, index int) {
 	ui.Column().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
 		ui.Text(heading).Style(s.FontSize(26), s.FontWeight(s.Bold))
-		model := "LUMIX DC-G100D"
-		if st == review && w.firstInstall() {
-			model += "  ·  V1.5 / MC3231"
-		}
 		ui.Text(model).Style(s.FontSize(15), muted)
 	})
+	if len(labels) == 0 {
+		return
+	}
 	ui.Row().Style(s.Height(64)).Children(func() {
 		for i, label := range labels {
 			ui.Column().Style(grow, s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
 					line := func(show, done bool) {
 						ui.Box().Style(grow, s.Height(2), s.When(show, s.Background(s.Palette.Border), s.When(done, s.Background(s.Palette.Accent))))
 					}
 					line(i > 0, i <= index)
-					ui.Box().Style(s.Width(32), s.Height(32), s.Radius(16), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Surface),
+					ui.Box().Style(s.Width(30), s.Height(30), s.Radius(15), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Surface),
 						s.BorderWidth(1), s.BorderColor(s.Palette.Border), muted,
 						s.When(i == index, s.Background(s.Palette.Text), s.BorderColor(s.Palette.Text), s.TextColor(s.Palette.Background)),
 						s.When(i < index, s.TextColor(s.Palette.Accent), s.BorderColor(s.Palette.Accent))).Children(func() {
 						if i < index {
 							ui.Icon(glyph("M3 8L6.5 11.5L13 4.5"))
 						} else {
-							ui.Text(strconv.Itoa(i+1)).Style(s.FontSize(15), s.FontWeight(s.Bold))
+							ui.Text(strconv.Itoa(i+1)).Style(s.FontSize(14), s.FontWeight(s.Bold))
 						}
 					})
 					line(i < len(labels)-1, i < index)
 				})
-				ui.Text(label).Style(s.FontSize(15), muted, s.When(i == index, s.TextColor(s.Palette.Text), s.FontWeight(s.Bold)))
+				ui.Text(label).Style(s.FontSize(14), muted, s.When(i == index, s.TextColor(s.Palette.Text), s.FontWeight(s.Bold)))
 			})
 		}
 	})
 }
 
-func (a *studio) firmwareFileButton(l lang) {
-	command(folderIcon, l.t("选择固件文件", "Choose firmware"), a.pickFirmware)
+func (a *studio) firmwareFileButton(l lang) ui.Element {
+	return command(folderIcon, l.t("选择固件文件", "Choose firmware"), a.pickFirmware)
 }
 
-func (a *studio) installFooter(l lang, st step) {
-	w, t := a.setup, l.t
+func (a *studio) installFooter(l lang, page wizardPage) {
+	w, t, st := a.setup, l.t, page.step
+	height := s.Height(38)
+	button := s.Of(height, s.Padding(0, 18), s.FontSize(15))
+	textButton := func(icon *ui.SVG, label string, run func()) {
+		command(icon, label, run).Style(height)
+	}
+	primary := func(label string, run func()) {
+		ui.PrimaryButton(label).Style(button).OnClick(run)
+	}
+	exit := a.enterStudio
+	if a.dryRun {
+		exit = a.openInstaller
+	}
 	ui.Row().Style(row, s.Height(40), reveal).Children(func() {
-		if st == manageCard {
-			command(glyph("M10.5 3L5.5 8L10.5 13"), t("返回", "Back"), func() { a.flow.Set(review) })
-			divider()
-			command(trashIcon, t("移除固件…", "Remove firmware…"), a.confirmRemoval).Style(s.TextColor(dangerText))
-		} else if st != complete {
-			command(glyph("M10.5 3L5.5 8L10.5 13"), t("返回 Studio", "Back to Studio"), a.enterStudio)
-		}
-		if st == review && (w.plan.Installed != "" || w.plan.CanRollback || w.plan.Corrupted) {
-			ui.Show(func() bool { return w.configuration.Get() == 0 }, func() {
-				divider()
-				command(settingsIcon, t("存储卡管理", "Manage SD card"), func() { a.flow.Set(manageCard) })
-			})
-		}
-		ui.Box().Style(grow)
-		primary := func(label string, run func()) {
-			ui.PrimaryButton(label).Style(s.Height(38), s.Padding(0, 18), s.FontSize(15)).OnClick(run)
-		}
-		reactivate := t("重新激活", "Reactivate")
 		switch st {
+		case chooseAction:
+			if !a.dryRun {
+				textButton(backIcon, t("返回 Studio", "Back to Studio"), a.enterStudio)
+			}
 		case connect:
-			a.firmwareFileButton(l)
-			command(nil, t("通过读卡器更新", "Use card reader"), a.chooseReader)
-			ui.Button(reactivate).OnClick(a.reactivate)
-		case manageCard:
-			if w.plan.CanRollback {
-				ui.Button(t("回退至备份…", "Restore backup…")).OnClick(func() { a.confirmCardAction(rollingBack) })
+			if page.route == restoreStockRoute {
+				textButton(backIcon, t("返回", "Back"), func() { a.flow.Set(restoreReview) })
+			} else {
+				textButton(backIcon, t("返回", "Back"), a.openInstaller)
 			}
-			if w.plan.CanPause {
-				label := t("暂时停用…", "Disable…")
-				if w.plan.Disabled {
-					label = t("重新启用…", "Enable…")
-				}
-				primary(label, func() { a.confirmCardAction(toggling) })
-			}
+		case restoreReview:
+			textButton(backIcon, t("返回", "Back"), a.openInstaller)
 		case review:
+			textButton(backIcon, t("返回", "Back"), a.openInstaller)
+		case manageCard:
+			textButton(backIcon, t("返回", "Back"), a.openInstaller)
+		case prepareResources:
+			textButton(backIcon, t("返回", "Back"), a.cancelResourcePreparation)
+		case service:
+			if page.route == reactivateRoute {
+				textButton(backIcon, t("返回", "Back"), a.openInstaller)
+			} else if !a.dryRun {
+				textButton(backIcon, t("返回 Studio", "Back to Studio"), a.enterStudio)
+			} else {
+				textButton(backIcon, t("返回首页", "Back to start"), a.openInstaller)
+			}
+		case cameraUpdate:
+			textButton(backIcon, t("返回", "Back"), func() {
+				if w.restoring {
+					a.flow.Set(restoreReview)
+				} else {
+					a.startService()
+				}
+			})
+		default:
+			if st != complete && st != cleanupCard {
+				if a.dryRun {
+					textButton(backIcon, t("返回首页", "Back to start"), a.openInstaller)
+				} else {
+					textButton(backIcon, t("返回 Studio", "Back to Studio"), a.enterStudio)
+				}
+			}
+		}
+
+		ui.Box().Style(grow)
+
+		switch st {
+		case chooseAction:
+			// All actions are presented directly in the main panel.
+		case connect:
+			if a.dryRun {
+				primary(t("下一步", "Next"), a.previewConnectCard)
+				return
+			}
+			if page.route != restoreStockRoute {
+				a.firmwareFileButton(l).Style(height)
+			}
+			textButton(nil, t("使用读卡器", "Use card reader"), a.chooseReader)
+		case restoreReview:
+			primary(t("下一步，连接存储卡", "Next: Connect SD card"), func() {
+				w.status.Set("")
+				a.flow.Set(connect)
+			})
+		case prepareResources:
+			textButton(nil, t("打开官方下载页", "Open Panasonic page"), func() { openExternalURL(camera.OfficialPageURL) })
+			textButton(folderIcon, t("选择本地文件", "Choose local file"), a.pickOfficialFirmwareFile)
+			ui.Show(func() bool { return w.resourcePhase.Get() == "error" }, func() {
+				primary(t("重试下载", "Retry download"), a.startResourceDownload)
+			})
+		case cameraUpdate:
+			if w.restoring {
+				primary(t("相机已重启，下一步", "Camera restarted, next"), a.finishCameraUpdate)
+			} else {
+				primary(t("相机已重启，完成", "Camera restarted, finish"), a.finishCameraUpdate)
+			}
+		case cleanupCard:
+			textButton(nil, t("稍后清理", "Clean up later"), func() { a.flow.Set(complete) })
+			primary(t("清理恢复文件", "Remove restore files"), a.cleanupRestoreCard)
+		case manageCard:
 			d := w.plan
-			same, newerOnCard := w.sameVersion(), release.Newer(d.Installed, d.Version)
-			canReactivate := !w.reader && d.Installed != "" && d.Existing && !d.Disabled && !d.NeedsRecovery()
+			if d != nil && !page.canManage && !d.Existing {
+				primary(t("返回选择安装", "Back to install"), a.openInstaller)
+				return
+			}
+			if d != nil && !page.newer {
+				ui.DynamicOn(w.configuration.Get, func(choice int) {
+					if choice == 1 {
+						primary(t("写入固件并恢复默认配置", "Write firmware and restore defaults"), a.deploy)
+						return
+					}
+					label := t("写入固件", "Write firmware")
+					switch {
+					case page.route == repairRoute:
+						label = t("修复固件", "Repair firmware")
+					case page.same:
+						label = t("重新写入固件", "Rewrite firmware")
+					case d.Update:
+						label = t("写入更新", "Write update")
+					}
+					primary(label, a.deploy)
+				})
+				return
+			}
+			primary(t("完成", "Done"), exit)
+		case review:
+			if page.route == installPersistentRoute {
+				primary(t("下一步，准备固件", "Next: Prepare firmware"), a.startPersistentInstall)
+				return
+			}
 			ui.DynamicOn(w.configuration.Get, func(choice int) {
-				if choice == 1 {
+				if w.plan != nil && w.plan.Existing && choice == 1 {
 					primary(t("写入固件并恢复默认配置", "Write firmware and restore defaults"), a.deploy)
 					return
 				}
-				if same {
-					rewrite := t("重新写入固件", "Rewrite firmware")
-					if !canReactivate {
-						primary(rewrite, a.deploy)
-						return
-					}
-					command(nil, rewrite, a.deploy)
-					if d.Pending && d.Update {
-						command(nil, reactivate, a.reactivate)
-						primary(t("安全弹出", "Eject"), a.ejectCamera)
-					} else {
-						primary(reactivate, a.reactivate)
-					}
-					return
-				}
-				if newerOnCard {
-					if canReactivate {
-						primary(reactivate, a.reactivate)
-					}
-					return
-				}
-				if canReactivate {
-					command(nil, reactivate, a.reactivate)
-				}
-				if d.Existing {
-					primary(t("写入固件", "Write firmware"), a.deploy)
+				if w.plan != nil && w.plan.Existing {
+					primary(t("写入固件并继续", "Write firmware & continue"), a.deploy)
 				} else {
 					primary(t("写入固件和资源", "Write firmware and library"), a.deploy)
 				}
 			})
 		case eject:
-			command(nil, t("已手动弹出", "Ejected manually"), a.afterEject)
+			textButton(nil, t("已手动弹出", "Ejected manually"), a.afterEject)
 			primary(t("重试弹出", "Retry eject"), a.ejectCamera)
 		case shortcut:
-			primary(t("已确认，开始激活", "Confirm and activate"), a.startService)
+			if w.persistent {
+				primary(t("已确认，进入工程模式", "Confirm and continue"), a.startService)
+			} else {
+				primary(t("已确认，开始激活", "Confirm and activate"), a.startService)
+			}
+		case service:
+			if a.dryRun {
+				primary(t("已进入工程模式", "Service mode ready"), func() {
+					if w.persistent {
+						a.previewTask(preparingBody)
+					} else {
+						a.previewTask(activating)
+					}
+				})
+			}
 		case driver:
-			command(nil, t("重新检测", "Detect again"), a.startService)
+			textButton(nil, t("重新检测", "Detect again"), a.startService)
 			primary(t("安装驱动", "Install driver"), a.bindDriver)
 		case complete:
-			if w.archive == "" && !w.cardDisabled() {
-				command(nil, t("重启后未加载？重新激活", "Reactivate after restart"), a.reactivate)
+			if page.route == installRAMRoute && !page.disabled {
+				textButton(nil, t("重启后未加载？重新激活", "Reactivate after restart"), a.reactivate)
 			}
-			primary(t("完成", "Done"), a.enterStudio)
+			if a.dryRun {
+				textButton(nil, t("返回向导首页", "Back to wizard"), a.openInstaller)
+			}
+			primary(t("完成", "Done"), exit)
 		}
 	})
 }

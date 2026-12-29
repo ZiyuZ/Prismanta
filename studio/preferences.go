@@ -192,9 +192,6 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 							return fmt.Sprintf("%d / %d", selected, total)
 						}).Style(muted, grow)
 						empty := ui.NewMemo(func() bool { _, total := counts(); return total == 0 })
-						if presets && developmentBuild {
-							ui.Button(t("格调测试", "Style test")).OnClick(func() { a.selectLUTPreset(film.StyleTestLUTs) })
-						}
 						ui.Button(t("精选", "Featured")).Label(label + " · " + t("精选", "Featured")).Disabled(func() bool { return !presets && empty.Get() }).OnClick(func() { selectItems(false) })
 						ui.Button(t("全选", "Select all")).Label(label + " · " + t("全部", "All")).Disabled(empty.Get).OnClick(func() { selectItems(true) })
 					})
