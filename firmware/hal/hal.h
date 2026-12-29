@@ -33,6 +33,8 @@ typedef enum {
     PRISMANTA_KEY_FN3 = 18,
     PRISMANTA_KEY_FN4 = 19,
     PRISMANTA_KEY_HALF_PRESS = 20, /* exit only, never a menu trigger */
+    PRISMANTA_KEY_ADJUST_PREV = 21, /* fine adjustment without moving the cursor */
+    PRISMANTA_KEY_ADJUST_NEXT = 22,
 } prismanta_key_t;
 
 typedef enum {

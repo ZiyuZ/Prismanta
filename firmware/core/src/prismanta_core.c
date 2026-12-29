@@ -1422,8 +1422,13 @@ static void pm_draw_status(const prismanta_app_t *app, pm_layer_t *fb) {
     pm_fill_rect(fb, 0, STATUS_Y, 960, 2, 255,191,0,255);
     if (pm_in_prefs(app) && !app->peek_mode) {
         /* Studio reads this same NUL-terminated label from the loader. */
-        pm_heading(fb, 20, STATUS_Y+STATUS_H/2, "Prismanta v" PRISMANTA_FIRMWARE_VERSION "\0PRISM:LIB3\0PRISM:VIDEO1\0PRISM:BOOT1",
-                   0, 244,245,248,255);
+        const char *hint = "Prismanta v" PRISMANTA_FIRMWARE_VERSION "\0PRISM:LIB3\0PRISM:VIDEO1\0PRISM:BOOT1";
+        if (!app->pref_help && app->row_index <= PREF_UPDATE) {
+            hint = app->swap_dials ?
+                pm_tr(lang,"后轮换页   前轮选择   左右调整","Rear tab  Front item  L/R edit") :
+                pm_tr(lang,"前轮换页   后轮选择   左右调整","Front tab  Rear item  L/R edit");
+        }
+        pm_draw_text_center(fb,0,STATUS_Y,STATUS_HELP_X,STATUS_H,hint,0,244,245,248,255);
         pm_key_hint(fb, STATUS_HELP_X+STATUS_TUNE_W/2, STATUS_Y+STATUS_H/2, "DISP",
                     app->pref_help ? pm_tr(lang,"收起","Hide") : pm_tr(lang,"说明","Help"), app->pref_help);
     } else {
@@ -1896,8 +1901,7 @@ static void pm_draw_tab_tune(const prismanta_app_t *a, pm_layer_t *fb) {
 }
 
 /* Camera preferences */
-/* Front dial moves between rows, including across groups. A tap on a
- * group or Fn2/Fn3 jumps straight to its first row. */
+/* The group and item dials navigate without changing a preference. */
 static const uint8_t pm_pref_groups[] = {PREF_KEY, PREF_TRANSPARENCY, PREF_OPEN, PREF_SEPARATE, PREF_UPDATE, PREFS_ROWS};
 enum { PREF_GROUPS = 5 };
 static int pm_pref_group(int row) {
@@ -2004,25 +2008,24 @@ static const char *pm_pref_value(const prismanta_app_t *a, int row, int i) {
 }
 #define PREF_ITEMS_Y 356
 static const char *const pm_pref_help[PREFS_ROWS][2] = {
-    [PREF_KEY] = {"选择取景时打开 Prismanta 菜单的按键","Choose the key that opens Prismanta in live view"},
-    [PREF_PRESS] = {"选择短按或长按菜单快捷键","Choose a short or long press of the menu key"},
-    [PREF_SWAP] = {"互换前后拨轮的操作","Swap the front and rear dial functions"},
-    [PREF_SHUTTER] = {"半按退出时自动确认当前设置","Closing with a half-press also applies your changes"},
-    [PREF_TUNE] = {"还原模式下切换效果即清除本次微调","Reset discards edits when you switch effects"},
-    [PREF_TRANSPARENCY] = {"高透明度可显示更多取景画面","Higher transparency reveals more of the live view"},
-    [PREF_HIDE] = {"列表收起后转动拨轮即可再次显示","Turn a dial to show the hidden film or LUT list"},
-    [PREF_INFO] = {"短暂模式下确认效果后显示 2 s","Brief shows the look for 2 s after confirmation"},
-    [PREF_SIZE] = {"大字模式下每页显示 5 个效果","Large text shows five effects per page"},
-    [PREF_OPEN] = {"选择按下快捷键时打开的页面","Choose which page opens with the menu key"},
+    [PREF_KEY] = {"取景时打开菜单的按键","Key to open Prismanta in live view"},
+    [PREF_PRESS] = {"短按或长按打开菜单","Tap or hold to open the menu"},
+    [PREF_SWAP] = {"互换前后拨轮的操作","Swap front and rear dials"},
+    [PREF_SHUTTER] = {"半按退出时确认设置","A half-press applies changes on exit"},
+    [PREF_TUNE] = {"选择还原后切换效果即清除微调","Reset clears edits when you switch looks"},
+    [PREF_TRANSPARENCY] = {"高透明度可显示更多取景画面","High reveals more of the live view"},
+    [PREF_HIDE] = {"转动拨轮再次显示列表","Turn a dial to show the list again"},
+    [PREF_INFO] = {"短暂模式下确认后显示 2 s","Brief shows the look for 2 s"},
+    [PREF_SIZE] = {"大字每页显示 5 个效果","Large shows five looks per page"},
+    [PREF_OPEN] = {"按快捷键时打开的页面","Choose the opening page"},
     [PREF_RESTORE] = {"关闭后开机时使用原厂色彩","When off, start without a film or LUT"},
-    [PREF_BOOT] = {"设置开机时固件加载提示的显示时长","Set how long the startup message stays visible"},
+    [PREF_BOOT] = {"开机提示的显示时长","Startup message duration"},
     [PREF_SEPARATE] = {"独立时切换拍摄模式自动切换效果和微调","Separate looks follow the shooting mode"},
     [PREF_LIMIT] = {"延长单次录像时长并保留原厂温度保护","Extend recording time and keep thermal protection"},
     [PREF_GATE] = {"使用 MP4 录制 4:3 视频时请关闭 4K 照片","Use MP4 and turn off 4K Photo for 4:3 video"},
-    [PREF_SCAN] = {"微调快门频率可减少视频闪烁","Fine-tune shutter speed to reduce flicker in video"},
-    [PREF_HZ] = {"拨轮微调 0.1 Hz / 左右键调整 10 Hz","Dial 0.1 Hz / Left and right 10 Hz"},
-    [PREF_UPDATE] = {"自动模式下发现更新即重新加载固件","Auto reloads the firmware when an update is found"},
-    [PREF_RELOAD] = {"重新加载卡上的 Prismanta 固件","Load Prismanta again from the memory card"}
+    [PREF_SCAN] = {"微调快门频率可减少视频闪烁","Fine-tune shutter to reduce flicker"},
+    [PREF_UPDATE] = {"自动模式下发现更新即重载","Auto reloads when an update is found"},
+    [PREF_RELOAD] = {"重载卡上的 Prismanta 固件","Reload Prismanta from the card"}
 };
 static const char *const pm_pref_hint[PREFS_ROWS][2] = {
     [PREF_TUNE] = {"切换胶片或 LUT 时的微调设置","Adjustments when switching films or LUTs"},
@@ -2032,6 +2035,7 @@ static const char *const pm_pref_hint[PREFS_ROWS][2] = {
     [PREF_SEPARATE] = {"照片与视频的色彩设置","Photo and video color settings"},
     [PREF_GATE] = {"切换 4K 画幅后进入回放再返回取景","Enter and exit playback to apply 4K framing"},
     [PREF_SCAN] = {"仅在视频 M / S 模式生效","Video M / S mode only"},
+    [PREF_HZ] = {"SET + 后拨轮 0.1 Hz / 左右键 10 Hz","SET + rear dial 0.1 Hz / L/R 10 Hz"},
     [PREF_UPDATE] = {"打开菜单时检查卡上的固件更新","Check the card for updates when the menu opens"}
 };
 static int pm_pref_values_y(const prismanta_app_t *a, int row) {
@@ -2150,16 +2154,6 @@ static void pm_draw_menu_deck(const prismanta_app_t *app, pm_layer_t *fb) {
  * State manipulation helpers
  * ========================================================================= */
 
-static uint8_t pm_tab_max_row(const prismanta_app_t *app) {
-    switch (app->tab_index) {
-        case PRISMANTA_TAB_FILMS:  return 1u;
-        case PRISMANTA_TAB_LUTS:   return 1u;
-        case PRISMANTA_TAB_TUNE:   return (uint8_t)pm_tune_count(app);
-        case PRISMANTA_TAB_PREFS:  return PREFS_ROWS;
-        default:                   return 1u;
-    }
-}
-
 static void pm_step_lut(prismanta_app_t *app, int32_t dir) {
     const int32_t n = (int32_t)pm_visible(app) + 1;
     if (n > 1) pm_choose(app, (uint16_t)(((int32_t)pm_cursor(app) + (dir % n) + n) % n));
@@ -2179,24 +2173,37 @@ void prismanta_library_input_batch(prismanta_app_t *app, bool begin) {
     l->batching = begin ? 1u : 0u;
 }
 
-static void pm_adjust_current(prismanta_app_t *app, int32_t dir) {
-    switch (app->tab_index) {
-        case PRISMANTA_TAB_FILMS:
-        case PRISMANTA_TAB_LUTS:
-            pm_step_lut(app, dir);
-            break;
-        case PRISMANTA_TAB_TUNE:
-            pm_q_adjust(app,dir);
-            break;
-        case PRISMANTA_TAB_PREFS: {
-            const int row = (int)app->row_index-1;
-            if (row == PREF_HZ) { pm_frequency(app,dir); break; }
+static void pm_pref_key(prismanta_app_t *a, prismanta_key_t key, int dir) {
+    const int row = (int)a->row_index - 1;
+    const int group = pm_pref_group(row);
+    switch (key) {
+    case PRISMANTA_KEY_FRONT_PREV: case PRISMANTA_KEY_FRONT_NEXT:
+    case PRISMANTA_KEY_FN2: case PRISMANTA_KEY_FN3:
+        a->row_index = (uint8_t)(1 + pm_pref_groups[(group + dir + PREF_GROUPS) % PREF_GROUPS]);
+        break;
+    case PRISMANTA_KEY_UP: case PRISMANTA_KEY_DOWN: {
+        /* Keep the entire menu reachable with the directional pad alone. */
+        int next = (row + dir + PREFS_ROWS) % PREFS_ROWS;
+        if (next == PREF_HZ && !pm_scan_visible(a)) next += dir;
+        a->row_index = (uint8_t)(next + 1);
+        break;
+    }
+    case PRISMANTA_KEY_REAR_PREV: case PRISMANTA_KEY_REAR_NEXT:
+    case PRISMANTA_KEY_DIAL_PREV: case PRISMANTA_KEY_DIAL_NEXT: {
+        const int first = pm_pref_groups[group], count = pm_group_rows(a,group);
+        a->row_index = (uint8_t)(1 + first + (row - first + dir + count) % count);
+        break;
+    }
+    case PRISMANTA_KEY_LEFT: case PRISMANTA_KEY_RIGHT:
+    case PRISMANTA_KEY_ADJUST_PREV: case PRISMANTA_KEY_ADJUST_NEXT:
+        if (row == PREF_HZ) {
+            pm_frequency(a, key == PRISMANTA_KEY_LEFT || key == PRISMANTA_KEY_RIGHT ? dir*100 : dir);
+        } else {
             const int count = pm_pref_count(row);
-            pm_set_pref(app, row, (unsigned)((pm_pref_index(app,row)+dir+count)%count));
-            break;
+            pm_set_pref(a, row, (unsigned)((pm_pref_index(a,row) + dir + count) % count));
         }
-        default:
-            break;
+        break;
+    default: break;
     }
 }
 
@@ -2739,7 +2746,8 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
                       key == PRISMANTA_KEY_REAR_PREV || key == PRISMANTA_KEY_REAR_NEXT ||
                       key == PRISMANTA_KEY_DIAL_PREV || key == PRISMANTA_KEY_DIAL_NEXT;
     const int dir = key == PRISMANTA_KEY_FRONT_PREV || key == PRISMANTA_KEY_UP || key == PRISMANTA_KEY_LEFT ||
-                    key == PRISMANTA_KEY_REAR_PREV || key == PRISMANTA_KEY_DIAL_PREV ? -1 : 1;
+                    key == PRISMANTA_KEY_REAR_PREV || key == PRISMANTA_KEY_DIAL_PREV ||
+                    key == PRISMANTA_KEY_FN2 || key == PRISMANTA_KEY_ADJUST_PREV ? -1 : 1;
     if (a->peek_mode && key != PRISMANTA_KEY_SET && !(rear && pm_picker(a))) return;
     if (a->home) {
         if (front || rear) {
@@ -2757,23 +2765,19 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
         if (!a->menu_open) a->reload_requested = 1;
     } else if (key == PRISMANTA_KEY_SET) {
         prismanta_app_close_menu(a);
+    } else if (a->tab_index == PRISMANTA_TAB_PREFS) {
+        pm_pref_key(a, key, dir);
     } else if (front) {
         if (pm_picker(a)) pm_change_group(a, dir, 0);
         else {
-            const int rows = pm_tab_max_row(a);
-            do {
-                a->row_index = (uint8_t)(((int)a->row_index - 1 + rows + dir) % rows + 1);
-            } while (a->tab_index == PRISMANTA_TAB_PREFS && a->row_index == PREF_HZ+1 && !pm_scan_visible(a));
+            const int rows = pm_tune_count(a);
+            a->row_index = (uint8_t)(((int)a->row_index - 1 + rows + dir) % rows + 1);
         }
     } else if (rear) {
-        if (a->tab_index == PRISMANTA_TAB_PREFS && a->row_index == PREF_HZ+1 &&
-            (key == PRISMANTA_KEY_LEFT || key == PRISMANTA_KEY_RIGHT)) pm_frequency(a,dir*100);
-        else pm_adjust_current(a, dir);
+        if (pm_picker(a)) pm_step_lut(a, dir);
+        else pm_q_adjust(a, dir);
     } else if (key == PRISMANTA_KEY_FN1) {
         pm_tune(a);
-    } else if (a->tab_index == PRISMANTA_TAB_PREFS && (key == PRISMANTA_KEY_FN2 || key == PRISMANTA_KEY_FN3)) {
-        const int group = pm_pref_group((int)a->row_index-1);
-        a->row_index = (uint8_t)(1+pm_pref_groups[(group+(key == PRISMANTA_KEY_FN2 ? PREF_GROUPS-1 : 1))%PREF_GROUPS]);
     } else if (pm_picker(a) && (key == PRISMANTA_KEY_FN2 || key == PRISMANTA_KEY_FN3)) {
         pm_page(a, key == PRISMANTA_KEY_FN3);
     } else if (key == PRISMANTA_KEY_MANAGE && pm_lib(a) && a->tab_index == PRISMANTA_TAB_LUTS &&

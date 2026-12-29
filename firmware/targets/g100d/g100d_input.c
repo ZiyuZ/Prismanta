@@ -43,10 +43,13 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
         input->pending_set = 1u;
         input->since_ms = now;
     }
-    /* A shared dial still reaches both levels. Releasing SET after a turn
-     * must not commit an item or open the management menu. */
+    /* SET + rear adjusts the selected setting. Elsewhere it acts like the
+     * front dial. Releasing SET after a turn must never commit. */
     if ((held & G100D_KEY_CENTER) && (edges & (G100D_KEY_DIAL_L | G100D_KEY_DIAL_R))) {
         input->pending_set = 0u;
+        if (!app->home && app->tab_index == PRISMANTA_TAB_PREFS)
+            return send(input, app, (edges & G100D_KEY_DIAL_L) ?
+                        PRISMANTA_KEY_ADJUST_PREV : PRISMANTA_KEY_ADJUST_NEXT);
         return send(input, app, (edges & G100D_KEY_DIAL_L) ?
                     PRISMANTA_KEY_FRONT_PREV : PRISMANTA_KEY_FRONT_NEXT);
     }
