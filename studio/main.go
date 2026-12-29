@@ -98,6 +98,7 @@ type studio struct {
 	settings         settings
 	firmware         *ui.Signal[string]
 	checking         *ui.Signal[bool]
+	checker          release.Checker
 	closing          bool
 	writing          bool
 	window           *mygo.Window

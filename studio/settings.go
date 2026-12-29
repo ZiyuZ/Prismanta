@@ -7,6 +7,7 @@ import (
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
 	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
+	"github.com/ZiyuZ/Prismanta/studio/release"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -16,6 +17,7 @@ type settings struct {
 	ShowWelcome      bool
 	Dark             *bool
 	ManualUpdates    bool
+	UpdateSource     release.Options
 	Downloads        map[string]int `json:",omitempty"`
 }
 
@@ -76,6 +78,9 @@ func loadSettings(path string, en bool) settings {
 	if path != "" {
 		if b, err := os.ReadFile(path + ".ui"); err == nil {
 			_ = json.Unmarshal(b, &s)
+			if s.UpdateSource.Route < release.Auto || s.UpdateSource.Route > release.Custom {
+				s.UpdateSource = release.Options{Route: release.Direct}
+			}
 		}
 	}
 	return s

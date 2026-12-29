@@ -11,6 +11,7 @@ import (
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
 	"github.com/ZiyuZ/Prismanta/studio/film"
+	"github.com/ZiyuZ/Prismanta/studio/release"
 	"github.com/ZiyuZ/Prismanta/studio/simulator"
 	"github.com/egoist/mygo/ui"
 )
@@ -440,6 +441,22 @@ func TestStudio(t *testing.T) {
 	}
 	click("偏好")
 	snap("preferences")
+	click("下载线路")
+	click("自定义")
+	snap("download-custom")
+	click("镜像优先")
+	click("保存线路")
+	if a.settings.UpdateSource.Route != release.Mirror {
+		t.Fatal("mirror selection lost")
+	}
+	click("下载线路")
+	click("自动")
+	snap("download-auto")
+	click("保存线路")
+	if a.settings.UpdateSource.Route != release.Auto {
+		t.Fatal("auto selection lost")
+	}
+	films, quick := a.selectedFilms(), a.quickIDs()
 	click("胶片模拟 · 全部")
 	click("快捷 LUT · 全部")
 	if len(a.selectedFilms()) != len(a.slots) || len(a.quickIDs()) != len(a.luts) {
@@ -447,7 +464,7 @@ func TestStudio(t *testing.T) {
 	}
 	click("胶片模拟 · 精选")
 	click("快捷 LUT · 精选")
-	if len(a.selectedFilms()) != 46 || len(a.quickIDs()) != 6 {
+	if !slices.Equal(a.selectedFilms(), films) || !slices.Equal(a.quickIDs(), quick) {
 		t.Fatal("restore featured sets")
 	}
 	click("Fn2")
@@ -480,7 +497,7 @@ func TestStudio(t *testing.T) {
 	snap("sync")
 	click("取消")
 	click("切换胶片选择 · Classic Neg")
-	if len(a.selectedFilms()) != 45 {
+	if len(a.selectedFilms()) != len(films)-1 {
 		t.Fatal("remove film")
 	}
 	click("已选")

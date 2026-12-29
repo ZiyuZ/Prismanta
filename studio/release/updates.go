@@ -3,7 +3,7 @@ package release
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/sha256"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -64,37 +64,71 @@ func (u *Updates) consider(item Listing, fw string) {
 		}
 	}
 }
-func get(url string, limit int64, timeout time.Duration) ([]byte, error) {
-	client := &http.Client{Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) > 4 || req.URL.Scheme != "https" {
+func releaseClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) > 4 || req.URL.Scheme != "https" || req.URL.User != nil {
+			return invalid
+		}
+		if via[0].URL.Host == "api.github.com" && req.URL.Host != "api.github.com" {
 			return invalid
 		}
 		return nil
 	}}
+}
+
+// Revalidate cached pages with GitHub on each check. Never consult a mirror
+// for release metadata or reuse a stale listing on a failed check.
+type Checker struct {
+	pages [10]struct {
+		etag string
+		list []Listing
+	}
+}
+
+func (c *Checker) page(client *http.Client, page int) ([]Listing, error) {
+	url := fmt.Sprintf("https://api.github.com/repos/%s/releases?per_page=100&page=%d", repo, page+1)
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", "Prismanta-Studio/"+Studio)
+	cache := &c.pages[page]
+	if cache.etag != "" {
+		req.Header.Set("If-None-Match", cache.etag)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified && cache.etag != "" {
+		return cache.list, nil
+	}
 	if resp.StatusCode != 200 {
 		return nil, errors.New(resp.Status)
 	}
-	return fileio.ReadLimit(resp.Body, limit, invalid)
+	b, err := fileio.ReadLimit(resp.Body, 10<<20, invalid)
+	if err != nil {
+		return nil, err
+	}
+	var list []Listing
+	if err = json.Unmarshal(b, &list); err != nil {
+		return nil, err
+	}
+	cache.etag, cache.list = resp.Header.Get("ETag"), list
+	return list, nil
 }
+
 func Check(fw string) (Updates, error) {
+	return new(Checker).Check(fw)
+}
+
+func (c *Checker) Check(fw string) (Updates, error) {
 	var u Updates
-	for page := 1; page <= 10; page++ {
-		b, err := get(fmt.Sprintf("https://api.github.com/repos/%s/releases?per_page=100&page=%d", repo, page), 10<<20, 15*time.Second)
+	client := releaseClient(15 * time.Second)
+	for page := range c.pages {
+		list, err := c.page(client, page)
 		if err != nil {
-			return Updates{}, err
-		}
-		var list []Listing
-		if err = json.Unmarshal(b, &list); err != nil {
 			return Updates{}, err
 		}
 		for _, item := range list {
@@ -107,18 +141,24 @@ func Check(fw string) (Updates, error) {
 	return Updates{}, invalid
 }
 func (u Update) download() (map[string][]byte, error) {
-	b, err := get("https://github.com/"+repo+"/releases/download/"+u.tag+"/"+u.asset.Name, u.asset.Size, 180*time.Second)
+	// Release builds always use GitHub directly, independently of Studio settings.
+	b, err := u.fetch(context.Background(), releaseClient(180*time.Second), "", Options{Route: Direct}, nil)
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(b)) != u.asset.Size || !strings.EqualFold(u.asset.Digest, fmt.Sprintf("sha256:%x", sha256.Sum256(b))) {
-		return nil, invalid
-	}
 	return u.unpack(b)
 }
-func (u Update) Install(exe string) error {
-	data, err := u.download()
+
+func (u Update) Install(ctx context.Context, exe string, opts Options, report func(Progress)) error {
+	b, err := u.fetch(ctx, releaseClient(15*time.Minute), downloadDir(), opts, report)
 	if err != nil {
+		return err
+	}
+	data, err := u.unpack(b)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	dir := filepath.Dir(exe)

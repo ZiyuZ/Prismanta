@@ -40,7 +40,7 @@ func (a *studio) dialogHost() {
 		}
 		panel.Style(s.Width(width), s.Padding(22), s.Gap(16), s.When(d.destructive, dangerFrame))
 		ui.Text(d.title).Style(title)
-		if d.busy {
+		if d.busy && d.body == nil {
 			ui.ProgressBar(-1).Style(s.Width(s.Fill))
 		}
 		if d.detail != "" {

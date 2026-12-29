@@ -217,6 +217,7 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 				}, false)
 			})
 			group(syncIcon, "Studio "+release.Studio, func() {
+				a.downloadPreference(l)
 				ui.Row().Style(row).Children(func() {
 					a.invertedSetting(t("启动时检查更新", "Check for updates on startup"), &a.settings.ManualUpdates)
 					ui.Box().Style(grow)
