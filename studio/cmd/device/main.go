@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
@@ -72,7 +73,13 @@ func run(args []string) error {
 		if len(args) != 1 {
 			os.Exit(2)
 		}
-		st, err := device.InspectBody()
+		var pub []byte
+		if cfg, cfgErr := os.UserConfigDir(); cfgErr == nil {
+			if pkgs, pkgErr := camera.LoadLocalPackages(filepath.Join(cfg, "Prismanta")); pkgErr == nil {
+				pub = pkgs.PublicKeyLE
+			}
+		}
+		st, err := device.InspectBody(pub)
 		if err != nil {
 			return err
 		}
@@ -83,7 +90,15 @@ func run(args []string) error {
 		if len(args) != 1 {
 			os.Exit(2)
 		}
-		res, err := device.StagePublicKey(func(p camera.Progress) {
+		cfg, err := os.UserConfigDir()
+		if err != nil {
+			return err
+		}
+		pkgs, err := camera.LoadLocalPackages(filepath.Join(cfg, "Prismanta"))
+		if err != nil {
+			return fmt.Errorf("local persistence packages not prepared: %w", err)
+		}
+		res, err := device.StagePublicKey(pkgs.PublicKeyLE, func(p camera.Progress) {
 			fmt.Printf("  staged %d/%d halfwords\n", p.Done, p.Total)
 		})
 		if err != nil {

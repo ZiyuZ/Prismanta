@@ -2,6 +2,9 @@ package camera
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -30,6 +33,15 @@ func newBodyFixture() *bodyFixture {
 		f.loader[i] = 0xff
 	}
 	return f
+}
+
+func testPublicKey(t *testing.T) []byte {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ecPubKeyLE(priv.D)
 }
 
 func (f *bodyFixture) packetSize() int    { return 512 }
@@ -84,10 +96,11 @@ func (f *bodyFixture) receive(dst []byte, _ int) (int, error) {
 
 func TestInspectBodyStates(t *testing.T) {
 	noop := func(time.Duration) {}
+	pub := testPublicKey(t)
 
 	// Stock
 	f := newBodyFixture()
-	st, err := runInspectBody(f, noop)
+	st, err := runInspectBody(f, noop, pub)
 	if err != nil || st.Kind != BodyStock || !st.NeedsKeyStaging() || st.CanFactoryRestore() {
 		t.Fatal("stock:", st, err)
 	}
@@ -95,63 +108,68 @@ func TestInspectBodyStates(t *testing.T) {
 	// RAM trial
 	le.PutUint16(f.mount[0:], installation[stageWords])
 	le.PutUint16(f.mount[2:], installation[stageWords+1])
-	st, err = runInspectBody(f, noop)
+	st, err = runInspectBody(f, noop, pub)
 	if err != nil || st.Kind != BodyRAMTrial || !st.NeedsKeyStaging() || st.CanFactoryRestore() {
 		t.Fatal("ram_trial:", st, err)
 	}
 
 	// Key only
-	copy(f.key[:], prismantaPublicKey)
+	copy(f.key[:], pub)
 	le.PutUint32(f.mount[:], 0xf9edf7ff)
-	st, err = runInspectBody(f, noop)
+	st, err = runInspectBody(f, noop, pub)
 	if err != nil || st.Kind != BodyKeyOnly || st.NeedsKeyStaging() || !st.CanFactoryRestore() {
 		t.Fatal("key_only:", st, err)
 	}
 
-	// Persistent Loader v1
+	// Persistent Loader v1 (both with matching local key and with nil key)
 	le.PutUint32(f.mount[:], persistentHookWord)
 	le.PutUint32(f.loader[0:], loaderMagic)
 	le.PutUint16(f.loader[4:], 1)
 	le.PutUint16(f.loader[6:], 0x0007)
 	le.PutUint32(f.loader[12:], 15)
 	le.PutUint32(f.loader[16:], 1)
-	st, err = runInspectBody(f, noop)
+	st, err = runInspectBody(f, noop, pub)
 	if err != nil || st.Kind != BodyPersistent || st.LoaderVersion != 1 || st.LoaderFlags != 0x0007 ||
 		st.LoaderCalls != 15 || st.LoaderStatus != 1 || !st.CanFactoryRestore() || st.NeedsKeyStaging() {
 		t.Fatal("persistent:", st, err)
 	}
+	stNil, err := runInspectBody(f, noop, nil)
+	if err != nil || stNil.Kind != BodyPersistent {
+		t.Fatal("persistent without local key:", stNil, err)
+	}
 
 	// Foreign key
 	f.key[0] ^= 0xff
-	st, err = runInspectBody(f, noop)
+	st, err = runInspectBody(f, noop, pub)
 	if err != nil || st.Kind != BodyForeign || st.CanFactoryRestore() {
 		t.Fatal("foreign:", st, err)
 	}
 
 	// Wrong stock version anchor
 	f.anchors[1] = 0x0151
-	if _, err := runInspectBody(f, noop); !errors.Is(err, ErrActivation) {
+	if _, err := runInspectBody(f, noop, pub); !errors.Is(err, ErrActivation) {
 		t.Fatal("expected anchor error, got:", err)
 	}
 }
 
 func TestStagePublicKey(t *testing.T) {
 	noop := func(time.Duration) {}
+	pub := testPublicKey(t)
 
 	// Full 32-halfword staging from stock
 	f := newBodyFixture()
 	var last Progress
-	res, err := runStagePublicKey(f, noop, func(p Progress) { last = p })
+	res, err := runStagePublicKey(f, noop, pub, func(p Progress) { last = p })
 	if err != nil || res.State != Installed || f.writes != 32 || last != (Progress{32, 32}) {
 		t.Fatal("full stage:", res, f.writes, last, err)
 	}
-	if !bytes.Equal(f.key[:], prismantaPublicKey) {
+	if !bytes.Equal(f.key[:], pub) {
 		t.Fatal("key mismatch after staging")
 	}
 
 	// Idempotent when already staged
 	f.writes = 0
-	res, err = runStagePublicKey(f, noop, nil)
+	res, err = runStagePublicKey(f, noop, pub, nil)
 	if err != nil || res.State != Installed || f.writes != 0 {
 		t.Fatal("already staged:", res, f.writes, err)
 	}
@@ -159,13 +177,13 @@ func TestStagePublicKey(t *testing.T) {
 	// Interrupted mid-way and resumed cleanly
 	f = newBodyFixture()
 	f.failAt = 17
-	res, err = runStagePublicKey(f, noop, nil)
+	res, err = runStagePublicKey(f, noop, pub, nil)
 	if err == nil || res.State != Interrupted {
 		t.Fatal("expected interruption:", res, err)
 	}
 	f.failAt = 0
 	f.writes = 0
-	res, err = runStagePublicKey(f, noop, nil)
+	res, err = runStagePublicKey(f, noop, pub, nil)
 	if err != nil || res.State != Installed || f.writes != 16 {
 		t.Fatal("resume failed:", res, f.writes, err)
 	}
@@ -173,7 +191,7 @@ func TestStagePublicKey(t *testing.T) {
 	// Foreign key refused without writes
 	f = newBodyFixture()
 	f.key[0] ^= 0x55
-	if _, err := runStagePublicKey(f, noop, nil); !errors.Is(err, ErrActivation) || f.writes != 0 {
+	if _, err := runStagePublicKey(f, noop, pub, nil); !errors.Is(err, ErrActivation) || f.writes != 0 {
 		t.Fatal("foreign key must be refused:", f.writes, err)
 	}
 }
@@ -181,21 +199,12 @@ func TestStagePublicKey(t *testing.T) {
 func TestStagePackageAndFactoryRestore(t *testing.T) {
 	payload := bytes.Repeat([]byte("MC3231-TEST-PKG!"), 128)
 	sum := sha256.Sum256(payload)
-	spec := PackageSpec{Kind: PackageLoader, Version: 0x0151, Size: int64(len(payload)), SHA256: hex.EncodeToString(sum[:])}
+	loaderSpec := PackageSpec{Kind: PackageLoader, Version: 0x0151, Size: int64(len(payload)), SHA256: hex.EncodeToString(sum[:])}
+	restoreSpec := PackageSpec{Kind: PackageRestore, Version: 0x0152, Size: int64(len(payload)), SHA256: hex.EncodeToString(sum[:])}
 
-	base := t.TempDir()
-	pkgDir := filepath.Join(base, "persistence", "loader")
-	if err := os.MkdirAll(pkgDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	pkgPath := filepath.Join(pkgDir, updatePackageName)
+	pkgPath := filepath.Join(t.TempDir(), updatePackageName)
 	if err := os.WriteFile(pkgPath, payload, 0600); err != nil {
 		t.Fatal(err)
-	}
-
-	found, err := FindPackage(base, spec)
-	if err != nil || found != pkgPath {
-		t.Fatal("FindPackage:", found, err)
 	}
 
 	cardRoot := t.TempDir()
@@ -203,7 +212,7 @@ func TestStagePackageAndFactoryRestore(t *testing.T) {
 	detect := func() (Volume, error) { return vol, nil }
 
 	// Missing DCIM refused
-	if err := StagePackage(detect, vol, pkgPath, spec, nil); !errors.Is(err, ErrTarget) {
+	if err := StagePackage(detect, vol, pkgPath, loaderSpec, nil); !errors.Is(err, ErrTarget) {
 		t.Fatal("expected ErrTarget without DCIM:", err)
 	}
 	if err := os.Mkdir(filepath.Join(cardRoot, "DCIM"), 0700); err != nil {
@@ -215,20 +224,20 @@ func TestStagePackageAndFactoryRestore(t *testing.T) {
 	if err := os.WriteFile(legacy, []byte("old"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := StagePackage(detect, vol, pkgPath, spec, nil); !errors.Is(err, ErrInvalid) {
+	if err := StagePackage(detect, vol, pkgPath, loaderSpec, nil); !errors.Is(err, ErrInvalid) {
 		t.Fatal("expected ErrInvalid with legacy .upd:", err)
 	}
 	_ = os.Remove(legacy)
 
 	// Stage succeeds with progress and clean verification
 	var got Progress
-	if err := StagePackage(detect, vol, pkgPath, spec, func(p Progress) { got = p }); err != nil {
+	if err := StagePackage(detect, vol, pkgPath, loaderSpec, func(p Progress) { got = p }); err != nil {
 		t.Fatal("StagePackage:", err)
 	}
 	if got.Total == 0 || got.Done != got.Total {
 		t.Fatal("bad progress:", got)
 	}
-	if err := VerifyPackage(filepath.Join(cardRoot, updatePackageName), spec); err != nil {
+	if err := VerifyPackage(filepath.Join(cardRoot, updatePackageName), loaderSpec); err != nil {
 		t.Fatal("staged file verify:", err)
 	}
 
@@ -240,34 +249,30 @@ func TestStagePackageAndFactoryRestore(t *testing.T) {
 		t.Fatal("package still exists:", err)
 	}
 
-	// Test StageFactoryRestore archives PRISM and removes FW.BIN
-	oldRestore := RestorePackage
-	RestorePackage = PackageSpec{Kind: PackageRestore, Version: 0x0152, Size: int64(len(payload)), SHA256: hex.EncodeToString(sum[:])}
-	t.Cleanup(func() { RestorePackage = oldRestore })
-
+	// StageFactoryRestore archives PRISM and removes FW.BIN
 	if err := os.MkdirAll(filepath.Join(cardRoot, "PRISM"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(cardRoot, "PRISM", "FW.BIN"), []byte("fw"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cardRoot, "PRISM", "custom.LUT"), []byte("lut"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(cardRoot, "PRISM", "INDEX.PMI"), []byte("idx"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	archive, err := StageFactoryRestore(detect, vol, pkgPath, nil)
+	archive, err := StageFactoryRestore(detect, vol, pkgPath, restoreSpec, nil)
 	if err != nil || archive == "" {
 		t.Fatal("StageFactoryRestore:", archive, err)
 	}
 	if _, err := os.Stat(filepath.Join(cardRoot, "PRISM")); !os.IsNotExist(err) {
-		t.Fatal("PRISM not archived:", err)
+		t.Fatal("PRISM should be archived")
 	}
 	if _, err := os.Stat(filepath.Join(cardRoot, archive, "FW.BIN")); !os.IsNotExist(err) {
-		t.Fatal("FW.BIN not removed from archive:", err)
+		t.Fatal("archived FW.BIN should be removed")
 	}
-	if _, err := os.Stat(filepath.Join(cardRoot, archive, "custom.LUT")); err != nil {
-		t.Fatal("custom.LUT lost:", err)
+	if _, err := os.Stat(filepath.Join(cardRoot, archive, "INDEX.PMI")); err != nil {
+		t.Fatal("archived INDEX.PMI missing:", err)
 	}
-	if err := VerifyPackage(filepath.Join(cardRoot, updatePackageName), RestorePackage); err != nil {
-		t.Fatal("staged restore verify:", err)
+	if err := VerifyPackage(filepath.Join(cardRoot, updatePackageName), restoreSpec); err != nil {
+		t.Fatal("staged restore package verify:", err)
 	}
 }

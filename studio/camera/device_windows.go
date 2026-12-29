@@ -49,8 +49,8 @@ type Device interface {
 	DetectService() (ServiceState, error)
 	InstallDriver() (DriverResult, error)
 	Activate(Progress, func(Progress)) (Activation, error)
-	InspectBody() (BodyState, error)
-	StagePublicKey(func(Progress)) (Activation, error)
+	InspectBody([]byte) (BodyState, error)
+	StagePublicKey([]byte, func(Progress)) (Activation, error)
 	Eject(string) error
 }
 
@@ -93,18 +93,18 @@ func (d *USB) Status() (Activation, error) {
 	return d.session(Progress{}, true, nil)
 }
 
-func (d *USB) InspectBody() (result BodyState, err error) {
+func (d *USB) InspectBody(pubKeyLE []byte) (result BodyState, err error) {
 	err = d.withUSB(func(device *wire) error {
-		result, err = runInspectBody(device, time.Sleep)
+		result, err = runInspectBody(device, time.Sleep, pubKeyLE)
 		return err
 	})
 	d.log("inspect-body", result, err)
 	return result, err
 }
 
-func (d *USB) StagePublicKey(report func(Progress)) (result Activation, err error) {
+func (d *USB) StagePublicKey(pubKeyLE []byte, report func(Progress)) (result Activation, err error) {
 	err = d.withUSB(func(device *wire) error {
-		result, err = runStagePublicKey(device, time.Sleep, report)
+		result, err = runStagePublicKey(device, time.Sleep, pubKeyLE, report)
 		return err
 	})
 	d.log("stage-key", result, err)

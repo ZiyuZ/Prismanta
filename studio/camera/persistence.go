@@ -39,30 +39,9 @@ type PackageSpec struct {
 	SHA256  string
 }
 
-var (
-	LoaderPackage = PackageSpec{
-		Kind:    PackageLoader,
-		Version: 0x0151,
-		Size:    105410048,
-		SHA256:  "9091536709d7672955ca925482dba7c122f518932f9910d4a205ac351e1f234a",
-	}
-	RestorePackage = PackageSpec{
-		Kind:    PackageRestore,
-		Version: 0x0152,
-		Size:    105410048,
-		SHA256:  "e2903cd2d4da096f3a25f99b08f0dadf6849ae0b5dffa6553bbbce9c5a0f5201",
-	}
-)
-
-var (
-	panasonicPublicKey = mustDecodeHex(
-		"5adc5581e104951f2ab558ee6781be92328021c160742b6c06cf3e71fdfafbe9" +
-			"fa0319cedb15aba6116f8d817f0e9666f50a4a81fadddfce727f7fc58d6014cc",
-	)
-	prismantaPublicKey = mustDecodeHex(
-		"d84285942d0937ce8ca6be013d1409640c86dde109727f42112e3316206b2e2e" +
-			"3e6692253ea46aba30aa1c45d8d067ed09c046fc5679be6554a34d716645cc0f",
-	)
+var panasonicPublicKey = mustDecodeHex(
+	"5adc5581e104951f2ab558ee6781be92328021c160742b6c06cf3e71fdfafbe9" +
+		"fa0319cedb15aba6116f8d817f0e9666f50a4a81fadddfce727f7fc58d6014cc",
 )
 
 func mustDecodeHex(s string) []byte {
@@ -107,7 +86,7 @@ func (b BodyState) NeedsKeyStaging() bool {
 	return b.StockVersion == 0x0150 && (b.KeyState == "stock" || b.KeyState == "partial")
 }
 
-func classifyKey(cur []byte) (todo []int, state string, err error) {
+func classifyKey(cur, targetKey []byte) (todo []int, state string, err error) {
 	if len(cur) < 64 {
 		return nil, "foreign", ErrActivation
 	}
@@ -118,13 +97,16 @@ func classifyKey(cur []byte) (todo []int, state string, err error) {
 		}
 		return todo, "stock", nil
 	}
-	if bytes.Equal(cur[:64], prismantaPublicKey) {
+	if len(targetKey) != 64 {
+		return nil, "custom", nil
+	}
+	if bytes.Equal(cur[:64], targetKey) {
 		return nil, "prismanta", nil
 	}
 	for i := range keyWords {
 		got := le.Uint16(cur[i*2:])
 		stock := le.Uint16(panasonicPublicKey[i*2:])
-		want := le.Uint16(prismantaPublicKey[i*2:])
+		want := le.Uint16(targetKey[i*2:])
 		if got != stock && got != want {
 			return nil, "foreign", ErrActivation
 		}
@@ -135,19 +117,19 @@ func classifyKey(cur []byte) (todo []int, state string, err error) {
 	return todo, "partial", nil
 }
 
-func (s *session) writeKeySlot(i int) error {
-	if i < 0 || i >= keyWords {
+func (s *session) writeKeySlot(i int, targetKey []byte) error {
+	if i < 0 || i >= keyWords || len(targetKey) != 64 {
 		return ErrActivation
 	}
 	frame := make([]byte, 16)
 	frame[0], frame[3] = 8, 0x9c
 	le.PutUint32(frame[4:], uint32(keyBase+2*i))
-	le.PutUint16(frame[8:], le.Uint16(prismantaPublicKey[2*i:]))
+	le.PutUint16(frame[8:], le.Uint16(targetKey[2*i:]))
 	_, err := s.exchange(frame)
 	return err
 }
 
-func runInspectBody(device transport, pause func(time.Duration)) (BodyState, error) {
+func runInspectBody(device transport, pause func(time.Duration), targetKey []byte) (BodyState, error) {
 	s := session{transport: device, stageDelay: stageDelay, pause: pause}
 	for _, anchor := range []uint32{0x04b181e2, 0x04b60000} {
 		if err := s.checkAnchor(anchor); err != nil {
@@ -171,7 +153,7 @@ func runInspectBody(device transport, pause func(time.Duration)) (BodyState, err
 	}
 
 	st := BodyState{StockVersion: 0x0150}
-	_, st.KeyState, _ = classifyKey(keyBlk)
+	_, st.KeyState, _ = classifyKey(keyBlk, targetKey)
 
 	hookWord := le.Uint32(mountBlk[:4])
 	ramHookWord := uint32(installation[stageWords]) | uint32(installation[stageWords+1])<<16
@@ -194,7 +176,7 @@ func runInspectBody(device transport, pause func(time.Duration)) (BodyState, err
 	}
 
 	switch {
-	case st.KeyState == "prismanta" && st.HookState == "persistent" && st.LoaderVersion > 0:
+	case (st.KeyState == "prismanta" || st.KeyState == "custom") && st.HookState == "persistent" && st.LoaderVersion > 0:
 		st.Kind = BodyPersistent
 	case st.KeyState == "prismanta" && st.HookState == "stock":
 		st.Kind = BodyKeyOnly
@@ -208,7 +190,10 @@ func runInspectBody(device transport, pause func(time.Duration)) (BodyState, err
 	return st, nil
 }
 
-func runStagePublicKey(device transport, pause func(time.Duration), report func(Progress)) (Activation, error) {
+func runStagePublicKey(device transport, pause func(time.Duration), targetKey []byte, report func(Progress)) (Activation, error) {
+	if len(targetKey) != 64 {
+		return Activation{}, ErrActivation
+	}
 	s := session{transport: device, stageDelay: stageDelay, pause: pause}
 	for _, anchor := range []uint32{0x04b181e2, 0x04b60000} {
 		if err := s.checkAnchor(anchor); err != nil {
@@ -220,7 +205,7 @@ func runStagePublicKey(device transport, pause func(time.Duration), report func(
 	if err != nil {
 		return Activation{}, err
 	}
-	todo, _, err := classifyKey(keyBlk)
+	todo, _, err := classifyKey(keyBlk, targetKey)
 	if err != nil {
 		return Activation{}, err
 	}
@@ -230,7 +215,7 @@ func runStagePublicKey(device transport, pause func(time.Duration), report func(
 	done := keyWords - len(todo)
 	pause(writeDelay)
 	for j, idx := range todo {
-		if err = s.writeKeySlot(idx); err != nil {
+		if err = s.writeKeySlot(idx, targetKey); err != nil {
 			return Activation{State: Interrupted}, fmt.Errorf("key word %d/%d: %w", idx+1, keyWords, err)
 		}
 		if report != nil {
@@ -242,7 +227,7 @@ func runStagePublicKey(device transport, pause func(time.Duration), report func(
 	if err != nil {
 		return Activation{State: Interrupted}, err
 	}
-	left, _, err := classifyKey(keyBlk)
+	left, _, err := classifyKey(keyBlk, targetKey)
 	if err != nil {
 		return Activation{}, err
 	}
@@ -286,22 +271,6 @@ func VerifyPackage(path string, spec PackageSpec) error {
 		return ErrInvalid
 	}
 	return nil
-}
-
-// FindPackage locates and verifies a signed persistence package under
-// <baseDir>/persistence/<kind>/G100DV15.bin.
-func FindPackage(baseDir string, spec PackageSpec) (string, error) {
-	if baseDir == "" || spec.Kind == "" {
-		return "", os.ErrNotExist
-	}
-	path := filepath.Join(baseDir, "persistence", string(spec.Kind), updatePackageName)
-	if err := VerifyPackage(path, spec); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", os.ErrNotExist
-		}
-		return "", err
-	}
-	return path, nil
 }
 
 func checkCameraCardRoot(rootPath string) error {
@@ -412,7 +381,7 @@ func StagePackage(detect Detector, target Volume, pkgPath string, spec PackageSp
 // StageFactoryRestore archives any existing PRISM directory (removing FW.BIN so
 // factory restore never depends on Prismanta firmware running) and stages the
 // verified restore package (0x0152) at <target>/G100DV15.bin.
-func StageFactoryRestore(detect Detector, target Volume, pkgPath string, report func(Progress)) (string, error) {
+func StageFactoryRestore(detect Detector, target Volume, pkgPath string, spec PackageSpec, report func(Progress)) (string, error) {
 	if target.ReadOnly {
 		return "", ErrReadOnly
 	}
@@ -422,7 +391,7 @@ func StageFactoryRestore(detect Detector, target Volume, pkgPath string, report 
 	if err := checkCameraCardRoot(target.Root); err != nil {
 		return "", err
 	}
-	if err := VerifyPackage(pkgPath, RestorePackage); err != nil {
+	if err := VerifyPackage(pkgPath, spec); err != nil {
 		return "", err
 	}
 	root, err := os.OpenRoot(target.Root)
@@ -449,7 +418,7 @@ func StageFactoryRestore(detect Detector, target Volume, pkgPath string, report 
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}
-	if err := StagePackage(detect, target, pkgPath, RestorePackage, report); err != nil {
+	if err := StagePackage(detect, target, pkgPath, spec, report); err != nil {
 		return archive, err
 	}
 	return archive, nil
