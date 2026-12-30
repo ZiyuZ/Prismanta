@@ -1591,9 +1591,12 @@ static void ui_task(uint32_t argument) {
                 const pm_frame_t f = still >> 16 ? g_library.frame : (pm_frame_t){0};
                 if (f.ratio || guides[0].front || guides[1].front)
                     g100d_lcd_guides(&view, guides, f, now);
+            } else if (!shooting) {
+                guides[0].front = guides[1].front = NULL;
+                guides[0].complete = guides[1].complete = false;
             }
         }
-        const uint32_t delay = g_app.menu_open || (shooting && (still >> 16)) ? 16u : 25u;
+        const uint32_t delay = g_app.menu_open ? 16u : (shooting && (still >> 16) ? 5u : 25u);
         (void)ui_delay(delay);
         now += delay;
     }

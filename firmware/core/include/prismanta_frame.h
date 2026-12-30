@@ -19,8 +19,9 @@ static inline pm_frame_t pm_frame_unpack(unsigned v) {
     if (f.ratio >= PM_RATIO_COUNT) return (pm_frame_t){0};
     return f;
 }
-/* Two translucent masks followed by the four sides of the viewfinder line. */
-enum { PM_GUIDE_RECTS = 6, PM_SHADE_ALPHA = 88, PM_LINE_ALPHA = 176 };
+/* Four 2 px strips containing the thin outline and its corner marks. */
+enum { PM_GUIDE_TOP, PM_GUIDE_BOTTOM, PM_GUIDE_LEFT, PM_GUIDE_RIGHT, PM_GUIDE_RECTS,
+       PM_GUIDE_ARM = 24, PM_LINE_ALPHA = 120, PM_CORNER_ALPHA = 238 };
 bool pm_frame_guides(pm_frame_t f, pm_window_t rects[PM_GUIDE_RECTS]);
 void pm_frame_apply(uint8_t *y, int8_t *uv, unsigned w, unsigned h,
                     unsigned yp, unsigned cp, unsigned sub, pm_frame_t f, unsigned date);

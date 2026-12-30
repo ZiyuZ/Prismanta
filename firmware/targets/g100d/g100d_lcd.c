@@ -202,43 +202,66 @@ bool g100d_lcd_menu(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t 
 
 /* Stock swaps remain enabled. Use distinctive neutral RGBA words so a
  * change of aspect clears only our own marks, never a stock icon. */
-#define GUIDE_BLACK (0x02010300u | PM_SHADE_ALPHA)
-#define GUIDE_WHITE (0xfefdfc00u | PM_LINE_ALPHA)
+#define GUIDE_WHITE  (0xfefdfc00u | PM_LINE_ALPHA)
+#define GUIDE_CORNER (0xffbf0200u | PM_CORNER_ALPHA)
+
 static bool guide_rects(const g100d_lcd_t *lcd, const pm_window_t *rects, bool clear) {
-    /* Draw the outline before the larger shaded areas, even if a stock
-     * buffer swap interrupts the rest of the pass. */
-    for (unsigned n=0; n<PM_GUIDE_RECTS; ++n) {
-        const unsigned i = (n+2u)%PM_GUIDE_RECTS;
+    /* Paint crisp 1 px subtle white edges with 2 px amber L-brackets at the
+     * four corners. Distinctive RGBA words let clear remove only our own marks. */
+    for (unsigned i=0u; i<PM_GUIDE_RECTS; ++i) {
         const pm_window_t r = rects[i];
-        const uint32_t ink = i<2u ? GUIDE_BLACK : GUIDE_WHITE;
-        for (unsigned y=r.y; y<r.y+r.h; ++y) {
-            if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
-            uint32_t *p = lcd->front+y*G100D_LCD_STRIDE+r.x;
-            if (lcd->prepare) lcd->prepare(p,r.w*4u);
-            if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
-            bool dirty = false;
+        if (!r.w || !r.h) continue;
+        const bool horiz = i < PM_GUIDE_LEFT;
+        const unsigned arm = horiz ? PM_GUIDE_ARM : PM_GUIDE_ARM - 2u;
+        const unsigned line_row = i == PM_GUIDE_TOP ? 0u : r.h - 1u;
+        const unsigned line_col = i == PM_GUIDE_LEFT ? 0u : r.w - 1u;
+        const uint32_t offset = r.y*G100D_LCD_STRIDE + r.x;
+        const uint32_t bytes = ((r.h-1u)*G100D_LCD_STRIDE + r.w)*4u;
+        uint32_t *base = lcd->front + offset;
+        if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
+        if (lcd->prepare) lcd->prepare(base,bytes);
+        if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
+        bool dirty = false;
+        for (unsigned y=0; y<r.h; ++y) {
+            if ((y & 15u) == 0u && lcd->current && !lcd->current(lcd->front,lcd->back)) {
+                if (dirty && lcd->publish) lcd->publish(base,bytes);
+                return false;
+            }
+            uint32_t *p = base + y*G100D_LCD_STRIDE;
             for (unsigned x=0; x<r.w; ++x) {
-                if (clear ? p[x]==ink : !(p[x]&255u)) {
+                const bool corner = horiz ? (x < arm || x >= r.w - arm)
+                                          : (y < arm || y >= r.h - arm);
+                if (!corner && (horiz ? (y != line_row) : (x != line_col))) continue;
+                const uint32_t ink = corner ? GUIDE_CORNER : GUIDE_WHITE;
+                if (clear ? (p[x] == GUIDE_WHITE || p[x] == GUIDE_CORNER)
+                          : !(p[x] & 255u)) {
                     p[x] = clear ? 0u : ink;
                     dirty = true;
                 }
             }
-            if (dirty && lcd->publish) lcd->publish(p,r.w*4u);
         }
+        if (dirty && lcd->publish) lcd->publish(base,bytes);
     }
-    return true;
+    return !lcd->current || lcd->current(lcd->front,lcd->back);
 }
 
-/* A half-press can wipe the current surface without changing its address.
- * Probe each span between periodic refreshes instead of invalidating the
- * entire overlay on every buffer swap. Opaque stock pixels take priority. */
+/* A half-press or partial HUD redraw can wipe part of the current surface
+ * without changing its address. Probe three spread-out points per outline edge. */
 static bool guides_present(const g100d_lcd_t *lcd, const pm_window_t *rects) {
-    for (unsigned i=0; i<PM_GUIDE_RECTS; ++i) {
+    for (unsigned i=0u; i<PM_GUIDE_RECTS; ++i) {
         const pm_window_t r = rects[i];
+        if (!r.w || !r.h) continue;
         if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
-        const uint32_t *p = lcd->front+(r.y+r.h/2u)*G100D_LCD_STRIDE+r.x+r.w/2u;
-        if (lcd->prepare) lcd->prepare(p,4u);
-        if (!(*p&255u)) return false;
+        const bool horiz = i < PM_GUIDE_LEFT;
+        const unsigned line_row = i == PM_GUIDE_TOP ? 0u : r.h - 1u;
+        const unsigned line_col = i == PM_GUIDE_LEFT ? 0u : r.w - 1u;
+        for (unsigned k=1u; k<=3u; ++k) {
+            const unsigned px = r.x + (horiz ? (r.w*k)/4u : line_col);
+            const unsigned py = r.y + (horiz ? line_row : (r.h*k)/4u);
+            const uint32_t *p = lcd->front + py*G100D_LCD_STRIDE + px;
+            if (lcd->prepare) lcd->prepare(p,4u);
+            if (!(*p&255u)) return false;
+        }
     }
     return true;
 }
@@ -251,13 +274,17 @@ void g100d_lcd_guides(const g100d_lcd_t *lcd, g100d_guide_t slots[2], pm_frame_t
     if (s->front == lcd->front && (s->frame.body != f.body || s->frame.ratio != f.ratio)) {
         if (pm_frame_guides(s->frame,rects) && !guide_rects(lcd,rects,true)) return;
         s->front = NULL;
+        s->complete = false;
     }
     if (!pm_frame_guides(f,rects)) {
         s->front = NULL;
+        s->complete = false;
         return;
     }
-    if (s->front == lcd->front && s->complete && now-s->checked_ms < 500u &&
+    if (s->front == lcd->front && s->complete && now-s->checked_ms < 100u &&
         guides_present(lcd,rects)) return;
+    /* Invalidate the off-screen slot on swap so switching back repaints immediately. */
+    slots[1u-i].complete = false;
     s->front = lcd->front;
     s->frame = f;
     s->checked_ms = now;
@@ -296,7 +323,7 @@ void g100d_lcd_info(const g100d_lcd_t *lcd, g100d_info_t *info, const prismanta_
     for (unsigned y=0; clear && y<h; ++y) {
         for (unsigned x=0; x<info->width; ++x) {
             const uint32_t p = base[y*G100D_LCD_STRIDE+x];
-            if ((p & 255u) && p != GUIDE_BLACK && p != GUIDE_WHITE &&
+            if ((p & 255u) && p != GUIDE_WHITE && p != GUIDE_CORNER &&
                 !(ours && p == mask[y*w+x])) { clear = false; break; }
         }
     }
@@ -310,7 +337,7 @@ void g100d_lcd_info(const g100d_lcd_t *lcd, g100d_info_t *info, const prismanta_
             const uint32_t ink = mask[y*w+x];
             if (!ink) continue;
             uint32_t *p = base + y*G100D_LCD_STRIDE+x;
-            if (clear && (!(*p & 255u) || *p == GUIDE_BLACK || *p == GUIDE_WHITE)) { *p = ink; changed = true; }
+            if (clear && (!(*p & 255u) || *p == GUIDE_WHITE || *p == GUIDE_CORNER)) { *p = ink; changed = true; }
             else if (!clear && *p == ink) { *p = 0; changed = true; }
         }
     }

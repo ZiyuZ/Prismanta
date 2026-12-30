@@ -25,17 +25,11 @@ bool pm_frame_guides(pm_frame_t f, pm_window_t rects[PM_GUIDE_RECTS]) {
     const pm_window_t v = pm_frame_view(f.body);
     const pm_window_t r = pm_frame_window(v.w,v.h,f);
     const unsigned x = v.x+r.x, y = v.y+r.y, t = 2u;
-    if (r.x) {
-        rects[0] = (pm_window_t){v.x,v.y,r.x,v.h};
-        rects[1] = (pm_window_t){x+r.w,v.y,r.x,v.h};
-    } else if (r.y) {
-        rects[0] = (pm_window_t){v.x,v.y,v.w,r.y};
-        rects[1] = (pm_window_t){v.x,y+r.h,v.w,r.y};
-    } else return false;
-    rects[2] = (pm_window_t){x,y,r.w,t};
-    rects[3] = (pm_window_t){x,y+r.h-t,r.w,t};
-    rects[4] = (pm_window_t){x,y+t,t,r.h-2u*t};
-    rects[5] = (pm_window_t){x+r.w-t,y+t,t,r.h-2u*t};
+    if (!r.x && !r.y) return false;
+    rects[PM_GUIDE_TOP] = (pm_window_t){x,y,r.w,t};
+    rects[PM_GUIDE_BOTTOM] = (pm_window_t){x,y+r.h-t,r.w,t};
+    rects[PM_GUIDE_LEFT] = (pm_window_t){x,y+t,t,r.h-2u*t};
+    rects[PM_GUIDE_RIGHT] = (pm_window_t){x+r.w-t,y+t,t,r.h-2u*t};
     return true;
 }
 
@@ -81,8 +75,13 @@ static void pm_draw_frame(const prismanta_app_t *a, pm_layer_t *fb) {
     if (!pm_frame_guides(pm_current_frame(a),rects)) return;
     for (unsigned i=0; i<PM_GUIDE_RECTS; ++i) {
         const pm_window_t r = rects[i];
-        const uint8_t c = i < 2u ? 0u : 255u;
-        pm_fill_rect(fb,(int)r.x,(int)r.y,(int)r.w,(int)r.h,c,c,c,
-                     i < 2u ? PM_SHADE_ALPHA : PM_LINE_ALPHA);
+        const bool horiz = i < PM_GUIDE_LEFT;
+        const int x = (int)r.x, y = (int)r.y, w = (int)r.w, h = (int)r.h;
+        const int ax = horiz ? PM_GUIDE_ARM : 0, ay = horiz ? 0 : PM_GUIDE_ARM-2;
+        pm_fill_rect(fb,x+ax+(i==PM_GUIDE_RIGHT),y+ay+(i==PM_GUIDE_BOTTOM),
+                     horiz ? w-2*ax : 1,horiz ? 1 : h-2*ay,254,253,252,PM_LINE_ALPHA);
+        const int cw = horiz ? ax : w, ch = horiz ? h : ay;
+        pm_fill_rect(fb,x,y,cw,ch,255,191,2,PM_CORNER_ALPHA);
+        pm_fill_rect(fb,x+w-cw,y+h-ch,cw,ch,255,191,2,PM_CORNER_ALPHA);
     }
 }
