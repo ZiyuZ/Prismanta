@@ -1442,7 +1442,7 @@ static void pm_draw_status(const prismanta_app_t *app, pm_layer_t *fb) {
     }
     const char *action = NULL, *key = "SET";
     if (!app->peek_mode) {
-        if (app->home) action = pm_tr(lang,"进入","Open");
+        if (app->home || app->focus != PM_FOCUS_VALUE) action = pm_tr(lang,"进入","Open");
         else if (app->tab_index <= PRISMANTA_TAB_LUTS) {
             if (app->lut_index && !pm_other_category_active(app)) {
                 key = "Fn1";
@@ -2795,6 +2795,8 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
         a->pref_help = !a->pref_help;
         return;
     }
+    if (key == PRISMANTA_KEY_SET && !a->home && !a->peek_mode && a->focus != PM_FOCUS_VALUE)
+        key = PRISMANTA_KEY_DOWN;
     const bool vertical = key == PRISMANTA_KEY_UP || key == PRISMANTA_KEY_DOWN;
     const bool horizontal = key == PRISMANTA_KEY_LEFT || key == PRISMANTA_KEY_RIGHT;
     const int dir = key == PRISMANTA_KEY_UP || key == PRISMANTA_KEY_LEFT ||
@@ -2820,15 +2822,11 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
         }
         return;
     }
-    if (key == PRISMANTA_KEY_SET && pm_in_prefs(a) && a->row_index == PREFS_ROWS) {
-        if (a->focus != PM_FOCUS_VALUE) {
-            a->focus = PM_FOCUS_VALUE;
-            return;
-        }
+    if (key == PRISMANTA_KEY_SET) {
+        const bool reload = pm_in_prefs(a) && a->row_index == PREFS_ROWS &&
+                            a->focus == PM_FOCUS_VALUE && !a->peek_mode;
         prismanta_app_close_menu(a);
-        if (!a->menu_open) a->reload_requested = 1;
-    } else if (key == PRISMANTA_KEY_SET) {
-        prismanta_app_close_menu(a);
+        if (reload && !a->menu_open) a->reload_requested = 1;
     } else if (a->tab_index == PRISMANTA_TAB_PREFS) {
         pm_pref_key(a, key, dir);
     } else if (horizontal && a->focus == PM_FOCUS_TOP && !a->peek_mode) {
@@ -2922,8 +2920,8 @@ static void pm_touch_impl(prismanta_app_t *app, int32_t x, int32_t y, prismanta_
         if (x >= STATUS_BACK_X && x < 960) pm_key_impl(app, PRISMANTA_KEY_BACK);
         else if (x >= STATUS_PEEK_X) pm_key_impl(app, pm_view_key(app));
         else if (!app->peek_mode && x >= STATUS_TUNE_X && x < STATUS_TUNE_X+STATUS_TUNE_W) {
-            if (pm_picker(app)) pm_tune(app);
-            else if (app->home || app->tab_index != PRISMANTA_TAB_PREFS || app->row_index != PREFS_ROWS)
+            if (pm_picker(app) && app->focus == PM_FOCUS_VALUE) pm_tune(app);
+            else if (app->focus != PM_FOCUS_VALUE || !pm_in_prefs(app) || app->row_index != PREFS_ROWS)
                 pm_key_impl(app, PRISMANTA_KEY_SET);
         } else if (!app->peek_mode && pm_in_prefs(app) && x >= STATUS_HELP_X && x < STATUS_TUNE_X)
             pm_key_impl(app, PRISMANTA_KEY_DISP);
