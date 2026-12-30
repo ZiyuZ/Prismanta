@@ -3,7 +3,9 @@ package release
 import (
 	"bytes"
 	_ "embed"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -84,7 +86,20 @@ func Firmware(data []byte) string {
 	return string(name)
 }
 func BundledFirmware(dir string) ([]byte, error) {
-	return ReadFirmware(filepath.Join(dir, File))
+	b, v, err := readImage(filepath.Join(dir, File))
+	if err != nil {
+		return nil, err
+	}
+	// A development build can be replaced while Studio is open. A version
+	// string alone can be present before the PMFT footer has been copied.
+	if FirmwareBase(v) != v {
+		n := len(b) - 16
+		if n < 8 || string(b[n:n+4]) != "PMFT" || int(binary.LittleEndian.Uint32(b[n+4:])) != n ||
+			binary.LittleEndian.Uint32(b[n+8:]) != crc32.ChecksumIEEE(b[:n]) {
+			return nil, ErrImage
+		}
+	}
+	return b, nil
 }
 func ReadFirmware(path string) ([]byte, error) {
 	b, _, err := readImage(path)

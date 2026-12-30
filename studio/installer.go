@@ -151,7 +151,7 @@ func openExternalURL(url string) {
 	_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 }
 
-// Each connection attempt resolves the chosen image once, even while polling.
+// A local build can change while waiting for a connection.
 func (a *studio) prepareInstallation() func(camera.Detector) (*camera.Deployment, error) {
 	image, folder, restoring := a.setup.image.Peek(), a.folder, a.setup.intent == intentRestoreStock
 	return func(detect camera.Detector) (*camera.Deployment, error) {
@@ -304,48 +304,61 @@ func (a *studio) chooseReader() {
 	if a.setup.intent != intentManageCard || a.flow.Peek() != connect || a.dryRun {
 		return
 	}
-	a.chooseSource(mygo.OpenDialogOptions{Directory: true, Title: lang(a.english.Peek()).t(
+	a.chooseSource(&mygo.OpenDialogOptions{Directory: true, Title: lang(a.english.Peek()).t(
 		"选择已安装 Prismanta 的存储卡根目录", "Select the root of a card with Prismanta installed")})
 }
 func (a *studio) pickFirmware() {
-	a.chooseSource(mygo.OpenDialogOptions{Title: release.File, Filters: []mygo.FileFilter{{Name: "Prismanta", Extensions: []string{"bin"}}}})
+	a.chooseSource(&mygo.OpenDialogOptions{Title: release.File, Filters: []mygo.FileFilter{{Name: "Prismanta", Extensions: []string{"bin"}}}})
 }
 
-func (a *studio) chooseSource(opts mygo.OpenDialogOptions) {
+// A nil dialog selects the current bundled build without opening a picker.
+func (a *studio) chooseSource(opts *mygo.OpenDialogOptions) {
 	w, c := a.setup, ui.Current()
 	current, prepare := a.installationStep(), a.prepareInstallation()
 	previous, reader := w.plan, w.reader
-	opts.Parent = a.window
+	directory := opts != nil && opts.Directory
+	folder := a.folder
+	if opts != nil {
+		opts.Parent = a.window
+	}
 	go func() {
-		paths, err := mygo.Dialog.Open(opts)
+		var err error
+		var paths []string
+		if opts != nil {
+			paths, err = mygo.Dialog.Open(*opts)
+		}
 		var plan *camera.Deployment
 		var image []byte
-		if err == nil && len(paths) > 0 {
-			if opts.Directory {
+		if opts == nil {
+			image, err = release.BundledFirmware(folder)
+		} else if err == nil && len(paths) > 0 {
+			if directory {
 				plan, err = prepare(camera.Reader(paths[0]))
 			} else {
 				image, err = release.ReadFirmware(paths[0])
-				if err == nil && previous != nil {
-					plan, err = previous.WithImage(image)
-				}
 			}
 		}
+		if err == nil && previous != nil && image != nil {
+			plan, err = previous.WithImage(image)
+		}
 		c.Post(func() {
-			if !current() {
+			if !current() || a.writing || w.task.Peek() != idle {
 				return
 			}
 			switch {
 			case err != nil:
 				a.installError(err)
-				if opts.Directory {
+				if directory {
 					w.status.Set("error")
 					return
 				}
 			case plan != nil:
-				if image != nil {
+				if opts == nil {
+					w.image.Set(nil)
+				} else if image != nil {
 					w.image.Set(image)
 				}
-				a.showReview(plan, opts.Directory || reader)
+				a.showReview(plan, directory || reader)
 				if image != nil {
 					// The review step didn't change, but the version and available
 					// actions must reflect the replacement image.

@@ -46,7 +46,9 @@ func (a *studio) checkConnection() {
 			if a.closing || id != a.probeID || a.flow.Peek() != desktop {
 				return
 			}
-			if localVer != "" && localVer != a.firmware.Peek() {
+			if developmentBuild {
+				localVer = a.firmware.Peek()
+			} else if localVer != "" && localVer != a.firmware.Peek() {
 				a.firmware.Set(localVer)
 			}
 			prev := a.connection.Peek()

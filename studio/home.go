@@ -2,6 +2,9 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
 	"github.com/ZiyuZ/Prismanta/studio/release"
@@ -10,6 +13,45 @@ import (
 )
 
 var arrowIcon = glyph("M6 3.5L10.5 8L6 12.5")
+
+// Local builds replace the file beside Studio without a volume change.
+// Only stat the local file while idle. Never poll the camera here.
+func (a *studio) watchFirmware() {
+	c, folder := ui.Current(), a.folder
+	stop := make(chan struct{})
+	ui.OnCleanup(func() { close(stop) })
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		var last time.Time
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				info, err := os.Stat(filepath.Join(folder, release.File))
+				if err != nil || info.ModTime().Equal(last) {
+					continue
+				}
+				image, err := release.BundledFirmware(folder)
+				if err != nil {
+					continue // A copy may still be in progress.
+				}
+				last = info.ModTime()
+				version := release.Firmware(image)
+				c.Post(func() {
+					if !a.closing && version != a.firmware.Peek() {
+						a.firmware.Set(version)
+						if a.flow.Peek() == connect && a.setup != nil && a.setup.image.Peek() == nil && !a.dryRun && !a.writing {
+							a.setup.status.Set("")
+							a.monitor(connect)
+						}
+					}
+				})
+			}
+		}
+	}()
+}
 
 func (a *studio) home(l lang, enter s.Attr) {
 	a.workspace(l, enter, func() { a.devicePane(l) }, func() {
@@ -69,11 +111,21 @@ func (a *studio) devicePane(l lang) {
 			if c.Installed != "" {
 				firmware(t("卡上固件", "Card firmware"), c.Installed)
 			}
-			if fw := a.firmware.Peek(); c.Drive != "" && c.Installed != "" && fw != "" && release.Newer(fw, c.Installed) {
-				ui.PrimaryButton(t("更新固件至 v", "Update to v")+fw).Style(s.Width(s.Fill), s.Height(34)).OnClick(func() {
-					a.beginIntent(intentManageCard)
-				})
+		})
+		ui.Dynamic(func() {
+			c, fw := a.connection.Get(), a.firmware.Get()
+			if c.Drive == "" || c.Installed == "" || fw == "" || fw == c.Installed {
+				return
 			}
+			label := t("更新固件至 v", "Update to v") + fw
+			if developmentBuild && release.FirmwareBase(fw) != fw && release.FirmwareBase(fw) == release.FirmwareBase(c.Installed) {
+				label = t("写入开发版固件", "Install dev build")
+			} else if !release.Newer(fw, c.Installed) {
+				return
+			}
+			ui.PrimaryButton(label).Style(s.Width(s.Fill), s.Height(34)).OnClick(func() {
+				a.beginIntent(intentManageCard)
+			})
 		})
 		rule()
 		ui.Dynamic(func() {

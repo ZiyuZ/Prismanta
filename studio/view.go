@@ -27,6 +27,9 @@ func (l lang) t(zh, en string) string {
 }
 
 func (a *studio) view() {
+	if developmentBuild && a.folder != "" {
+		a.watchFirmware()
+	}
 	ui.Current().SetThemes(studioTheme(false), studioTheme(true))
 	if a.settings.Dark != nil {
 		ui.Current().SetTheme(studioTheme(*a.settings.Dark))

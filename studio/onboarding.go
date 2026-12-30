@@ -91,6 +91,19 @@ func stepBar(heading, model string, labels []string, index int) {
 }
 
 func (a *studio) firmwareFileButton(l lang) ui.Element {
+	if developmentBuild && a.setup.plan != nil {
+		w := a.setup
+		ui.DynamicOn(a.firmware.Get, func(v string) {
+			if v != "" && v != w.plan.Version && release.FirmwareBase(v) != v {
+				command(nil, l.t("使用最新编译版", "Use latest build"), func() {
+					if a.writing || w != a.setup || w.task.Peek() != idle {
+						return
+					}
+					a.chooseSource(nil)
+				})
+			}
+		})
+	}
 	return command(folderIcon, l.t("选择固件文件", "Choose firmware"), a.pickFirmware)
 }
 
