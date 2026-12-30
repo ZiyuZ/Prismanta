@@ -180,7 +180,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			intentInstallRAM)
 		a.actionChoice(installIcon,
 			t("安装（持久化）", "Install (Persistent)"),
-			t("在机身安装加载器。使用这张存储卡时，开机自动加载。", "Installs a loader. Prismanta starts automatically with this card."),
+			t("断电后仍能加载", "Loads automatically even after power loss"),
 			intentInstallPersistent)
 		a.actionChoice(settingsIcon,
 			t("更新与管理存储卡", "Update & manage SD card"),
