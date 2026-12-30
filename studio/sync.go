@@ -167,6 +167,11 @@ func (a *studio) inspect(scan *dialog, local film.Shelf, exit, waiting bool) {
 	}()
 }
 
+func (l lang) libraryLimitMessage() string {
+	return fmt.Sprintf(l.t("相机资源库最多容纳 %d 项，胶片的每个扫描版本和每款 LUT 各占一项。请先减少勾选并同步，再添加新内容。如果卡上已有的资源超出上限，请用上一版 Studio 精简后再更新。",
+		"The camera library holds up to %d entries, one per film scan or LUT. Remove items and sync before adding more. If the card already exceeds the limit, reduce the library with the previous Studio version first."), film.MaxLibraryItems)
+}
+
 func (a *studio) syncError(err error, exit bool) {
 	t := lang(a.english.Peek()).t
 	detail := t("请检查相机连接和存储卡后重试。", "Check the camera connection and SD card, then retry.")
@@ -185,6 +190,8 @@ func (a *studio) syncError(err error, exit bool) {
 	case errors.Is(err, camera.ErrInstall):
 		detail = t("请先安装支持当前资源库的 Prismanta 固件。", "Install compatible Prismanta firmware first.")
 		next = action{t("安装向导", "Install"), a.openInstaller}
+	case errors.Is(err, camera.ErrLibraryFull):
+		detail = lang(a.english.Peek()).libraryLimitMessage()
 	case errors.Is(err, camera.ErrInvalid):
 		detail = t("相机资源库格式无效或不兼容。请检查存储卡。", "Invalid or incompatible camera library. Check the SD card.")
 	}

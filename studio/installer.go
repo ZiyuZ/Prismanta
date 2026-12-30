@@ -295,6 +295,8 @@ func (a *studio) installError(err error) {
 		msg = t("未找到兼容固件。请先在 Studio 中检查更新。", "No compatible firmware. Check for updates in Studio.")
 	case errors.Is(err, camera.ErrChanged), errors.Is(err, camera.ErrTarget), errors.Is(err, camera.ErrMissing):
 		msg = t("设备或机身设置已变化，请重新连接。", "The camera or its settings changed. Reconnect and retry.")
+	case errors.Is(err, camera.ErrLibraryFull):
+		msg = lang(a.english.Peek()).libraryLimitMessage()
 	case errors.Is(err, camera.ErrInstall), errors.Is(err, camera.ErrInvalid):
 		msg = t("无法识别存储卡上的固件、更新包或资源库，未覆盖现有配置。", "Unrecognized firmware, update package or library. Existing settings were preserved.")
 	}

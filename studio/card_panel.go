@@ -32,7 +32,7 @@ func (a *studio) cardPanel(l lang, page wizardPage) {
 		} else if d.Installed == "" {
 			program = t("缺失", "Missing")
 		}
-		field(t("当前固件", "Current firmware"), program)
+		field(t("卡上固件", "Card firmware"), program)
 		backup := t("暂无备份", "None")
 		if d.Backup != "" {
 			backup = "v" + d.Backup

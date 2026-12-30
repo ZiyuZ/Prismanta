@@ -25,14 +25,15 @@ const (
 )
 
 var (
-	ErrInvalid  = errors.New("invalid camera library")
-	ErrChanged  = errors.New("camera settings changed")
-	ErrTarget   = errors.New("camera volume changed")
-	ErrInstall  = errors.New("compatible Prismanta firmware required")
-	ErrMissing  = errors.New("camera not connected")
-	ErrMultiple = errors.New("multiple camera volumes")
-	ErrReadOnly = errors.New("read-only volume")
-	le          = binary.LittleEndian
+	ErrInvalid     = errors.New("invalid camera library")
+	ErrLibraryFull = errors.New("camera library capacity exceeded")
+	ErrChanged     = errors.New("camera settings changed")
+	ErrTarget      = errors.New("camera volume changed")
+	ErrInstall     = errors.New("compatible Prismanta firmware required")
+	ErrMissing     = errors.New("camera not connected")
+	ErrMultiple    = errors.New("multiple camera volumes")
+	ErrReadOnly    = errors.New("read-only volume")
+	le             = binary.LittleEndian
 )
 
 func checksum(data []byte) uint32 { h := fnv.New32a(); h.Write(data); return h.Sum32() }
@@ -246,7 +247,10 @@ type catalog struct {
 func (c *catalog) add(r film.Record, category, family, defaults byte) (uint32, error) {
 	data := r.Pack()
 	id := resourceID(data, family != 0)
-	if id == 0 || c.resources[id] != nil || len(c.resources) >= limit {
+	if len(c.resources) >= limit {
+		return 0, ErrLibraryFull
+	}
+	if id == 0 || c.resources[id] != nil {
 		return 0, ErrInvalid
 	}
 	c.resources[id] = data

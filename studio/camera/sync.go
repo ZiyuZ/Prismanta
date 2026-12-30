@@ -82,6 +82,9 @@ func (p *Plan) CameraLUTCount() int {
 }
 
 func read(dir *os.Root, name string, max int) ([]byte, error) {
+	if name == "INDEX.PMI" || name == "PRISM/INDEX.PMI" {
+		return fileio.ReadAt(dir, name, max, ErrLibraryFull)
+	}
 	return fileio.ReadAt(dir, name, max, ErrInvalid)
 }
 
@@ -234,7 +237,7 @@ func transitionIndex(before []byte, next catalog) ([]byte, error) {
 		}
 	}
 	if len(idx) > maxIndexSize {
-		return nil, ErrInvalid
+		return nil, ErrLibraryFull
 	}
 	finishIndex(idx)
 	return idx, nil
