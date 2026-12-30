@@ -171,14 +171,14 @@ func (a *studio) installContent(l lang, page wizardPage) {
 	hint := func(label string) { ui.Text(label).Style(muted, s.FontSize(15)) }
 	switch st {
 	case chooseAction:
-		a.actionChoice(installIcon,
-			t("安装（持久化）", "Install (Persistent)"),
-			t("推荐 · 换电池后自动加载，无需重新激活", "Recommended · Auto-loads after battery changes"),
-			true, false, func() { a.beginIntent(intentInstallPersistent) })
 		a.actionChoice(filmIcon,
 			t("安装（RAM）", "Install (RAM)"),
-			t("不改动机身系统，断电后需重新激活", "No body changes; reactivate after power loss"),
-			false, false, func() { a.beginIntent(intentInstallRAM) })
+			t("首次推荐 · 不改写机身系统，取出电池后需重新激活", "Try first · No system changes. Reactivate after battery removal."),
+			true, false, func() { a.beginIntent(intentInstallRAM) })
+		a.actionChoice(installIcon,
+			t("安装（持久化）", "Install (Persistent)"),
+			t("在机身安装加载器，换电池后自动加载", "Installs a loader on the camera. Loads after battery changes."),
+			false, false, func() { a.beginIntent(intentInstallPersistent) })
 		a.actionChoice(settingsIcon,
 			t("更新与管理存储卡", "Update & manage SD card"),
 			t("更新固件、停用/启用、回退备份或移除卡文件", "Update firmware, disable, roll back or remove"),
@@ -315,7 +315,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 
 	case manageCard:
 		heading(t("存储卡尚未安装 Prismanta", "Prismanta not installed"))
-		hint(t("请将存储卡装回相机，通过 USB 连接电脑，返回选择「安装（持久化）」或「安装（RAM）」。", "Insert the card in the camera, connect via USB and go back to choose Install (Persistent) or Install (RAM)."))
+		hint(t("请将存储卡装回相机，通过 USB 连接电脑，返回选择「安装（RAM）」或「安装（持久化）」。", "Insert the card in the camera, connect via USB and go back to choose Install (RAM) or Install (Persistent)."))
 
 	case eject:
 		heading(t("请安全弹出相机", "Safely eject your camera"))
@@ -406,7 +406,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 				})
 			}
 			ui.Text(l.shortcut(p) + t(" 打开菜单。", " to open the menu."))
-			hint(t("可在机身设置或 Studio 偏好中更改快捷键。", "Change the shortcut on the camera or in Studio preferences."))
+			hint(t("如需换电池后自动加载，可在安装向导中选择「安装（持久化）」。", "To load Prismanta automatically after a battery change, choose Install (Persistent) in the wizard."))
 		} else if w.cardAction != idle || w.configuration.Peek() == 1 || page.disabled || page.route == repairRoute || w.plan != nil && w.plan.NeedsRecovery() {
 			switch {
 			case w.cardAction == rollingBack:

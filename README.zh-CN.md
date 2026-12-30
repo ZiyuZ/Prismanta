@@ -10,7 +10,7 @@
 适用于 Panasonic LUMIX G100D 的第三方固件，支持胶片模拟和自定义 LUT。
 
 <p>
-  <img src="docs/assets/badges/version.svg" alt="版本 0.4.0" />
+  <img src="docs/assets/badges/version.svg" alt="版本 0.4.1" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="固件 · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
@@ -33,20 +33,20 @@
 
 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** Windows x64 ZIP，内含 G100D 适用的 Prismanta 固件。完整解压到可写目录，运行 `prismanta-studio.exe`。在欢迎页选择「安装与管理」，或从 Studio 标题栏打开「安装向导」。
 
-- **安装（持久化）** 会在机身安装加载器。装有 Prismanta 的存储卡在机内时，换电池后仍会自动加载。
-- **安装（RAM）** 仅临时激活，不改写机身系统。取出电池等完全断电操作会清除激活，卡上的固件和设置会保留。
+- **首次使用，推荐「安装（RAM）」。** 可以先体验胶片模拟和 LUT，不改写机身系统。取出电池后需要重新激活，卡上的固件和设置会保留。
+- **安装（持久化）** 会在机身安装加载器。装有 Prismanta 的存储卡在机内时，换电池后仍会自动加载。体验 RAM 模式后，也可以随时回到向导选择持久化安装。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wizard-zh-dark.png" />
-    <img src="docs/assets/wizard-zh-light.png" alt="安装与管理向导，提供持久化安装、RAM 安装、存储卡管理、重新激活和恢复原厂" width="800" />
+    <img src="docs/assets/wizard-zh-light.png" alt="安装与管理向导，提供 RAM 安装、持久化安装、存储卡管理、重新激活和恢复原厂" width="800" />
   </picture>
 </p>
 
 两种安装都需要 **USB 数据线**。读卡器只用于管理已安装 Prismanta 的存储卡。
 
 1. 将存储卡装入相机，选择安装方式。开机并连接电脑，在相机上选择 **PC (Storage)**，按 **MENU/SET** 确认。在 Studio 选择配置或要安装的资源。
-2. 持久化安装选择「下一步，准备固件」。首次需要时，Studio 从松下官网下载原厂 V1.5 包，在本机校验并准备文件。下载中断可重试续传，也可选择本地原厂 `G100DV15.zip` 或 `G100DV15.bin`。RAM 安装直接选择「写入固件和资源」。等 Studio 安全弹出存储卡，保持 USB 连接。
+2. RAM 安装直接选择「写入固件和资源」。持久化安装选择「下一步，准备固件」。首次需要时，Studio 从松下官网下载原厂 V1.5 包，在本机校验并准备文件。下载中断可重试续传，也可选择本地原厂 `G100DV15.zip` 或 `G100DV15.bin`。等 Studio 安全弹出存储卡，保持 USB 连接。
 3. 在拍摄界面按下 **Fn4**。若屏幕左下角显示 **AEL**，表示设置正确。若未显示 AEL，请长按 Fn4 约 2 秒，选择 **AF/AE LOCK**。若长按后未显示设置菜单，请进入「自定义」→「操作」→「Fn按钮设置」→「用拍摄模式设置」，将 Fn4 设为 **AF/AE LOCK**。
 4. 在 Studio 确认 Fn4 设置后，关机并保留电池。按住 **Fn4 + WB + DISP** 开机，随后松开按键。工程模式下仍可能显示拍摄画面。Studio 会自动检测相机。若出现「安装驱动」，请先阅读[驱动说明](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.zh-CN.md)。
 
@@ -57,8 +57,8 @@
 
 ### 根据向导提示完成安装
 
-- **持久化**　进入「在相机上完成机身安装」后，**保持开机**，拔下 USB 线，按回放键 ▶。出现「版本升级」后，按左键选「是」，按 **MENU/SET** 确认，等待相机自动重启。首次正常加载后，Prismanta 会自动清理卡根目录的安装包。如果向导提示已安装加载器，按提示正常重启即可。
 - **RAM**　等 Studio 提示「激活完成」，拔下 USB 线，关机再正常开机。完全断电后，保留原卡，选择「重新激活（RAM）」，连接 USB 并按上述组合键进入工程模式，无需重写存储卡。
+- **持久化**　进入「在相机上完成机身安装」后，**保持开机**，拔下 USB 线，按回放键 ▶。出现「版本升级」后，按左键选「是」，按 **MENU/SET** 确认，等待相机自动重启。首次正常加载后，Prismanta 会自动清理卡根目录的安装包。如果向导提示已安装加载器，按提示正常重启即可。
 
 进入拍摄界面后，默认短按 **Fn4** 打开 Prismanta 菜单。若工程模式通信中断，请按向导提示重新进入工程模式。
 

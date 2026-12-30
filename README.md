@@ -10,7 +10,7 @@
 Third-party firmware for the Panasonic LUMIX G100D with film simulations and custom LUT support.
 
 <p>
-  <img src="docs/assets/badges/version.svg" alt="Version 0.4.0" />
+  <img src="docs/assets/badges/version.svg" alt="Version 0.4.1" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="Firmware · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
@@ -33,20 +33,20 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
 
 Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes Prismanta firmware for the G100D. Extract it to a writable folder, run `prismanta-studio.exe` and select **Install & Manage** on the welcome screen or **Install** in the title bar.
 
-- **Install (Persistent)** installs a loader on the camera. With the Prismanta card inserted, it loads automatically even after a battery change.
-- **Install (RAM)** activates Prismanta temporarily without rewriting the camera system. Removing the battery clears activation but leaves the firmware and settings on the card.
+- **For your first installation, we recommend Install (RAM).** Try film simulations and LUTs without rewriting the camera system. Removing the battery clears activation but leaves the firmware and settings on the card.
+- **Install (Persistent)** installs a loader on the camera. With the Prismanta card inserted, Prismanta loads automatically after battery changes. You can try RAM first and install the loader later.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/wizard-en-dark.png" />
-    <img src="docs/assets/wizard-en-light.png" alt="Wizard with persistent installation, RAM installation, card management, reactivation and stock recovery" width="800" />
+    <img src="docs/assets/wizard-en-light.png" alt="Wizard with RAM installation, persistent installation, card management, reactivation and stock recovery" width="800" />
   </picture>
 </p>
 
 Both methods require a **USB data cable**. A card reader can manage a card that already has Prismanta installed.
 
 1. Insert the SD card in the camera and choose an installation method. Turn on the camera, connect it via USB, select **PC (Storage)** and press **MENU/SET**. Choose your settings or library in Studio.
-2. For persistent installation, select **Next: Prepare firmware**. When needed, Studio downloads stock V1.5 from Panasonic, verifies it and prepares the files locally. Retry to resume an interrupted download, or select an original `G100DV15.zip` or `G100DV15.bin` file. For RAM installation, select **Write firmware and library**. Wait for safe ejection and leave USB connected.
+2. For RAM installation, select **Write firmware and library**. For persistent installation, select **Next: Prepare firmware**. When needed, Studio downloads stock V1.5 from Panasonic, verifies it and prepares the files locally. Retry to resume an interrupted download, or select an original `G100DV15.zip` or `G100DV15.bin` file. Wait for safe ejection and leave USB connected.
 3. In shooting mode, press **Fn4**. If **AEL** appears at the bottom left of the screen, continue to the next step. Otherwise, hold Fn4 for about two seconds and select **AF/AE LOCK**. If the settings don’t open, go to **Custom → Operation → Fn Button Set → Setting in REC mode** and assign Fn4 there.
 4. Confirm the Fn4 setting in Studio. Switch off the camera, leaving the battery in place. Hold **Fn4 + WB + DISP** while switching on, then release the buttons. The shooting screen may still appear. Studio detects service mode automatically. If **Install driver** appears, read the [driver instructions](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.md).
 
@@ -57,8 +57,8 @@ Both methods require a **USB data cable**. A card reader can manage a card that 
 
 ### Finish on the camera
 
-- **Persistent** — When the wizard asks you to complete installation on the camera, **keep the camera on**, disconnect USB and press Playback ▶. At the firmware update prompt, press Left to select **Yes**, then **MENU/SET**. Wait for the camera to restart automatically. Prismanta removes the installer from the card on its first successful startup. If Studio detects an existing loader, follow its restart prompt instead.
 - **RAM** — After **Activation complete**, unplug USB and restart normally. If power is lost, leave the Prismanta card inserted, choose **Reactivate (RAM)**, connect USB and enter service mode using the same buttons. This preserves the card contents.
+- **Persistent** — When the wizard asks you to complete installation on the camera, **keep the camera on**, disconnect USB and press Playback ▶. At the firmware update prompt, press Left to select **Yes**, then **MENU/SET**. Wait for the camera to restart automatically. Prismanta removes the installer from the card on its first successful startup. If Studio detects an existing loader, follow its restart prompt instead.
 
 In shooting mode, briefly press **Fn4** to open the menu with the default shortcut. If service mode communication is interrupted, follow the wizard to re-enter service mode.
 
