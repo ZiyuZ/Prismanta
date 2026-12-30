@@ -39,7 +39,8 @@ typedef enum {
     PRISMANTA_TAB_LUTS   = 1,
     PRISMANTA_TAB_TUNE   = 2,
     PRISMANTA_TAB_PREFS  = 3,
-    PRISMANTA_TAB_COUNT  = 4,
+    PRISMANTA_TAB_PICTURE = 4,
+    PRISMANTA_TAB_COUNT  = 5,
 } prismanta_tab_t;
 
 /* The picker and tuning skip the middle row. Focus is never persisted. */

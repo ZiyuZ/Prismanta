@@ -77,6 +77,7 @@ type layout struct {
 	videoActive, videoLast uint32
 	prefs                  film.Preferences
 	accent                 byte
+	stamp                  uint16 // Camera-only date imprint. Preserve on sync.
 	films                  int
 	rows                   []row
 }
@@ -84,7 +85,7 @@ type layout struct {
 func (l layout) encode() []byte {
 	p := l.prefs
 	header, stride := layoutHeader, layoutRowSize
-	if p.VideoSettings() {
+	if p.VideoSettings() || l.stamp != 0 {
 		header, stride = videoHeader, videoRowSize
 	}
 	b := make([]byte, header, header+stride*len(l.rows))
@@ -99,6 +100,8 @@ func (l layout) encode() []byte {
 	b[23] = byte(p.HideAfter | p.EffectInfo<<2 | p.OpenPage<<4 | p.BootNotice<<6)
 	if header == videoHeader {
 		b[19] |= 128
+		b[20] |= byte(l.stamp>>8) << 6
+		b[25] = byte(l.stamp)
 		b[24] = flag(p.SeparateVideo) | flag(p.ExtendedRecording)<<1 | flag(p.OpenGate)<<2 | flag(p.SynchroScan)<<3
 		le.PutUint16(b[26:], uint16(p.ShutterHz10))
 	}
@@ -141,7 +144,7 @@ func decodeLayout(b []byte, file int) (layout, error) {
 	if l.revision == 0 || int(l.revision%2) != file || l.films < 1 || le.Uint32(b[8:]) != checksum(b[12:])^l.revision {
 		return l, ErrInvalid
 	}
-	l.accent = b[20]
+	l.accent = b[20] & 3
 	l.prefs = film.Preferences{
 		RestoreLast: b[19]&1 != 0, HalfExit: b[19]&2 != 0, Transparency: int(b[19] >> 2 & 3),
 		LargeText: b[19]&32 != 0, TemporaryTune: b[19]&64 != 0,
@@ -150,6 +153,7 @@ func decodeLayout(b []byte, file int) (layout, error) {
 		ShutterHz10: film.DefaultHz10,
 	}
 	if header == videoHeader {
+		l.stamp = uint16(b[25]) | uint16(b[20]>>6)<<8
 		if b[24] > 15 || int(le.Uint16(b[28:])) > count || int(le.Uint16(b[30:])) > count {
 			return layout{}, ErrInvalid
 		}

@@ -73,6 +73,10 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 - Only one film simulation or LUT can be active at a time. Choose **No Film Simulation** or **No LUT** to turn it off.
 - **Settings** starts on the middle row on your first visit. Press up to choose a tab or down to edit a value. Press **MENU/SET** to enter the next row. On the value row, press **MENU/SET** to apply and exit or **Back** to cancel. Press **DISP** to show or hide help for the selected item. Open the **Firmware** tab to see the version.
 
+### Date stamp
+
+Open **Picture → Color** and choose **Classic orange**, **Soft red** or **Warm yellow** to print the camera date on JPEG photos. The stamp is off by default. Choose a font, date format, size and corner. Press **Fn1** to preview the position without the controls and **MENU/SET** to apply. The stamp rotates with the photo in portrait orientation.
+
 ## Manage the camera in Studio
 
 Connect the camera via USB and select **PC (Storage)**. If camera settings have changed since the last sync, the sync icon in the title bar lights up. Click it to review the differences. Select **Use camera settings** to bring changes into Studio or **Write to camera** to apply Studio’s films, Quick LUTs and preferences to the camera.

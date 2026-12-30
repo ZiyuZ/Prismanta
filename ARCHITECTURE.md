@@ -20,14 +20,18 @@ On Windows x64, `studio/build.ps1` sets `CGO_ENABLED=1` and `CC=zig cc -target x
 
 ## 2. Target Hardware Constraints: LUMIX G100D (V1.5)
 
-Measured from the LUMIX G100D V1.5 RAM layout baseline:
+Measured with ARM GCC on the G100D V1.5 development build with the date imprint. Recheck the ELF symbols after firmware or toolchain changes.
 
-| Region | Address Range | Limit | Baseline Usage (v0.908) | Remaining Headroom |
+| Region | Address Range | Limit | Usage | Remaining Headroom |
 | :--- | :--- | ---: | ---: | ---: |
-| `FARPOOL` (`.far` + large `.bss`) | `0x05340000..0x0537FFFF` | 256 KiB | 259,712 B | **2,432 B (`0x980`)** |
-| `LDR` (`.text` + `.rodata` + `.data`) | `0x05380000..0x053E50BF` | 448 KiB window | 413,216 B | ~44.5 KiB (below `0x053F0000`) |
-| `LDR` (`.bss` + `g_state`) | `0x053E50C0..0x053EFFFF` | Hard cap `0x053F0000` | 44,480 B | **384 B (`0x180`)** |
+| `FARPOOL` data below the UI stack | `0x05340000..0x0537AFFF` | 241,664 B | 220,864 B | **20,800 B** |
+| `LDR` image, alignment and OSD workspace | `0x05380000..0x053E50BF` | 413,888 B | 384,832 B | **29,056 B** |
+| `LDR` (`.bss` + `g_state`) | `0x053E50C0..0x053EFFFF` | 44,864 B | 42,624 B | **2,240 B** |
 | `ui_task` RTOS Stack | ThreadX task stack | 12 KiB | — | Monitor via `-fstack-usage` |
+
+The 204,864-byte OSD workspace doubles as the reload staging area. The replacement file including its PMFT footer must be smaller than this area. The resident color strips live in `.bss` and the glyph rasterizer in `.far`. Neither overlaps the staging buffer. The stack and reload stub remain at fixed addresses.
+
+Date imprint settings use byte 25 and the top two bits of byte 20 in the extended PMS2 header. Studio preserves them when rebuilding the library. The JPEG selector freezes the camera date and settings in the same 32-bit job as grain and optical effects. Direct and DMA-backed still planes share the same renderer.
 
 ### Non-Negotiable Camera Safety Invariants
 - **Original-byte verification**: Every runtime RAM hook must verify expected original instructions before patching; refuse and roll back on mismatch.

@@ -144,16 +144,16 @@ static void pm_draw_groups(const prismanta_app_t *a, pm_layer_t *fb) {
     if (a->focus == PM_FOCUS_TOP) pm_q_pointer(fb, CONTENT_X+focus*w+w/2);
 }
 
-#define HOME_W (CONTENT_W / 3)
+#define HOME_W (CONTENT_W / 4)
 #define HOME_H TAB_BAR_H
 #define HOME_Y TAB_BAR_Y
 static uint8_t pm_home_tab(int i) {
-    return i == 2 ? PRISMANTA_TAB_PREFS : (uint8_t)i;
+    return i == 2 ? PRISMANTA_TAB_PICTURE : (uint8_t)i;
 }
 static void pm_draw_home(const prismanta_app_t *a, pm_layer_t *fb) {
-    const char *labels[] = {pm_tr(a->lang_id, "胶片模拟", "Film Simulation"), "LUT",
-                            pm_tr(a->lang_id, "设置", "Settings")};
-    for (int i = 0; i < 3; ++i) {
+    const char *labels[] = {pm_tr(a->lang_id, "胶片模拟", "Film"), "LUT",
+                            pm_tr(a->lang_id, "画面", "Picture"), pm_tr(a->lang_id, "设置", "Settings")};
+    for (int i = 0; i < 4; ++i) {
         const bool active = a->tab_index == pm_home_tab(i);
         const int x = CONTENT_X + i*HOME_W;
         const int cx = x+(HOME_W-pm_heading_width(fb,labels[i],0)-50)/2+18;

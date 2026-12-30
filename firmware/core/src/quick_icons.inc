@@ -25,6 +25,11 @@ static void pm_home_symbol(pm_layer_t *fb, int item, int x, int y, uint8_t c) {
             if (i==2 || i==4 || i==6) pm_stroke_rect(fb,left,top,9,9,3,c,c,c,255);
             else pm_fill_rect(fb,left,top,9,9,c,c,c,255);
         }
+    } else if (item == 2) {
+        pm_stroke_rect(fb,x,y+3,36,30,3,c,c,c,255);
+        pm_fill_rounded_rect(fb,x+22,y+9,7,7,3,c,c,c,255);
+        for (int i=0; i<10; ++i)
+            pm_fill_rect(fb,x+14-i,y+17+i,2*i+1,1,c,c,c,255);
     } else {
         for (int i=0; i<3; ++i) {
             const int knob = i==1 ? 21 : 5;

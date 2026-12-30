@@ -11,6 +11,7 @@
 #include "g100d_jpeg.h"
 #include "g100d_lut_swap.h"
 #include "prismanta_photo.h"
+#include "prismanta_stamp.h"
 #include "g100d_reload.h"
 #include "prismanta_core.h"
 #include "prismanta_library.h"
@@ -194,7 +195,8 @@ static uint8_t g_cfg_buf[512]
 /* The menu borrows this data for its lifetime. Keep it off the task stack. */
 static prismanta_library_t g_library
     __attribute__((section(".far"), aligned(64)));
-static pm_swatch_table_t g_swatches __attribute__((section(".osd"), aligned(64)));
+/* Keep the resident color strips out of the reload staging area. */
+static pm_swatch_table_t g_swatches;
 static pm_workspace_t workspace __attribute__((section(".osd"), aligned(64)));
 
 /* =========================================================================
@@ -422,7 +424,7 @@ static const g100d_hook_desc_t g_display_hook = {
  * both the font engine and the CameraInformation flush (0x04C37C62 -> 0x04D75A30).
  * Private messages request a font batch or mark Dirty Flag 0 without touching
  * stock menus, shutter/AF/AE, or EEPROM shadow. */
-static g100d_font_t g_font;
+static g100d_font_t g_font __attribute__((section(".far"), aligned(64)));
 static atomic_uint font_pending;
 static atomic_uint style_pending;
 static const uint32_t font_tag = 0x50524D46u, font_id = 0x000E70FDu;
@@ -590,8 +592,22 @@ static void still_scratch_free(void *obj, uint8_t *cpu, uint32_t len) {
 }
 #include "g100d_video.inc"
 
+/* Freeze the stock RTC calendar with this exposure. The low six bits
+ * already carry grain, diffusion and halation. */
+static bool camera_date(uint8_t date[3]) {
+    const volatile uint8_t *rtc = (const volatile uint8_t *)0x06A537E7u;
+    for (unsigned i = 0; i < 3u; ++i) date[i] = rtc[i];
+    for (unsigned i = 0; i < 3u; ++i) if (rtc[i] != date[i]) return false;
+    return true;
+}
+
 int prismanta_jpeg_select(uint32_t *effects, uint32_t *out) {
-    const unsigned level = atomic_load(&g_jpeg_level);
+    unsigned level = atomic_load(&g_jpeg_level);
+    if (level >> 6) {
+        uint8_t date[3];
+        const unsigned stamp = camera_date(date) ? pm_stamp_request(pm_stamp_unpack(level >> 6), date) : 0u;
+        level = (level & 63u) | (stamp << 6);
+    }
     const unsigned grain = level & 3u;
     if (!level) {
         atomic_store(&photo_pending, 0u);
@@ -603,6 +619,15 @@ int prismanta_jpeg_select(uint32_t *effects, uint32_t *out) {
         }
     }
     return fw_jpeg_select(effects, out);
+}
+
+static void still_process(uint8_t *y, int8_t *uv, const uint32_t *q, unsigned level,
+                          uint8_t *scratch, uint32_t len) {
+    if (scratch)
+        (void)pm_photo_process(y, uv, q[8], q[9], q[10], q[11], q[0],
+                               (level >> 2) & 3u, (level >> 4) & 3u, scratch, len);
+    if (level >> 6)
+        (void)pm_stamp_apply(y, uv, q[8], q[9], q[10], q[11], q[0], level >> 6);
 }
 
 static int still_submit(uint32_t *q, void (*complete)(void)) {
@@ -628,6 +653,7 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
         uint8_t *sc_cpu = NULL;
         uint32_t sc_len = 0u;
         void *sc_obj = need ? still_scratch_alloc((uint32_t)need, &sc_cpu, &sc_len, NULL) : NULL;
+        const bool process = (sc_obj && sc_cpu) || (level >> 6);
         if (direct) {
             if (!(level & 3u) && (q[5] != q[12] || q[6] != q[13])) {
                 rc = fw_still_copy(q);
@@ -637,13 +663,12 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
                     goto finish;
                 }
             }
-            if (sc_obj && sc_cpu) {
+            if (process) {
                 uint8_t *y = (uint8_t *)(uintptr_t)p.y;
                 int8_t *uv = (int8_t *)(uintptr_t)p.uv;
                 fw_still_flush(y, p.y_len);
                 fw_still_flush(uv, p.uv_len);
-                (void)pm_photo_process(y, uv, q[8], q[9], q[10], q[11], q[0],
-                                       diff, hal, sc_cpu, sc_len);
+                still_process(y, uv, q, level, sc_cpu, sc_len);
                 fw_still_flush(y, p.y_len);
                 fw_still_flush(uv, p.uv_len);
             }
@@ -653,7 +678,7 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
             uint8_t *b_cpu = NULL;
             uint32_t b_len = 0u, b_raw = 0u;
             const uint32_t b_need = p.y_len + p.uv_len;
-            void *b_obj = (sc_obj && sc_cpu)
+            void *b_obj = process
                           ? still_scratch_alloc(b_need, &b_cpu, &b_len, &b_raw)
                           : NULL;
             if (b_obj && b_cpu && b_raw) {
@@ -669,8 +694,7 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
                     uint8_t *y = b_cpu;
                     int8_t *uv = (int8_t *)(b_cpu + p.y_len);
                     fw_still_flush(b_cpu, b_need);
-                    (void)pm_photo_process(y, uv, q[8], q[9], q[10], q[11], q[0],
-                                           diff, hal, sc_cpu, sc_len);
+                    still_process(y, uv, q, level, sc_cpu, sc_len);
                     fw_still_flush(b_cpu, b_need);
                     /* DMA edited YUV back to the camera destination buffer. */
                     for (unsigned i = 0u; i < 7u; ++i) bq[i] = q[7u + i];
@@ -1113,9 +1137,6 @@ static bool stage_update_image(uint32_t *out_len, const g100d_update_marker_t *m
     if (cap > G100D_LDR_SIZE) cap = G100D_LDR_SIZE;
     if (cap < 16u) return false;
 
-    /* Staging borrows the OSD pool, including the resident color strips.
-     * On rejection, use cached LUTs until the library is mounted again. */
-    g_library.swatches = NULL;
     const int n = sd_read_file(G100D_UPDATE_STAGE_PATH, __osd_start, cap);
     if (n < 8 || (uint32_t)n >= cap) return false;
     if (!g100d_verify_image(__osd_start, (size_t)n)) return false;
@@ -1136,7 +1157,6 @@ static bool stage_backup_image(uint32_t *out_len) {
     if (cap > G100D_LDR_SIZE) cap = G100D_LDR_SIZE;
     if (cap < 16u) return false;
 
-    g_library.swatches = NULL;
     const int n = sd_read_file(G100D_BACKUP_STAGE_PATH, __osd_start, cap);
     if (n < 8 || (uint32_t)n >= cap) return false;
     if (!g100d_verify_image(__osd_start, (size_t)n)) return false;
@@ -1300,6 +1320,7 @@ static bool boot_initialize(void) {
     static prismanta_hal_t camera;
     camera = *g100d_target_hal();
     camera.photo_style_set = style_set;
+    camera.date = camera_date;
     camera.video_apply = video_apply;
     prismanta_app_init(&g_app, &camera);
     /* The desktop simulator starts open. On camera the stock view owns input until triggered. */
@@ -1490,7 +1511,11 @@ static void ui_task(uint32_t argument) {
         }
         stage_active_lut_if_changed();
         /* Grain can change without altering a single color-table node. */
-        atomic_store(&g_jpeg_level, g100d_still_level(&g_app));
+        unsigned still = g100d_still_level(&g_app);
+        if (!g_app.menu_open && !g_app.grain_unavailable && !g_app.texture_unavailable &&
+            g_app.library && g_library.stamp.color)
+            still |= pm_stamp_pack(g_library.stamp) << 6;
+        atomic_store(&g_jpeg_level, still);
         /* Only the running UI task can announce a successful load. Wait for
          * the stock display to settle. Never take key capture for the notice. */
         if (g_app.menu_open || changed) pending = false;

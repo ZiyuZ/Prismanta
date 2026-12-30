@@ -330,6 +330,9 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_works
     l->video = (pm_video_t){.frequency = extended ? pm_read_le16(p+26) : 500u,
                             .flags = extended ? p[24] : 0u};
     l->editing = l->video;
+    l->stamp = pm_stamp_unpack(extended ? p[25] | ((unsigned)(p[20] >> 6) << 8) : 0u);
+    l->editing_stamp = l->stamp;
+    l->picture_row = l->picture_focus = 0u;
     l->movie = false;
     l->notice_ms = 0;
     l->films = (uint16_t)(total - pm_read_le16(p + 12));
@@ -441,11 +444,13 @@ int prismanta_library_save(prismanta_app_t *a) {
     uint8_t *out = l->work->scratch;
     lib_copy(out, p, 24u);
     lib_put(out + 14, 0u, 4u);
-    const bool extended = l->video.flags || l->video.frequency != 500u;
+    const unsigned stamp = pm_stamp_pack(l->stamp);
+    const bool extended = stamp || l->video.flags || l->video.frequency != 500u;
     const bool separate = (l->video.flags & PM_VIDEO_SEPARATE) != 0u;
     const unsigned header = extended ? 32u : 24u, stride = extended ? 18u : 12u;
     if (extended) {
         lib_put(out+24,l->video.flags,2u);
+        out[25] = (uint8_t)stamp;
         lib_put(out+26,l->video.frequency,2u);
         lib_put(out+28,0u,4u);
     }
@@ -473,7 +478,7 @@ int prismanta_library_save(prismanta_app_t *a) {
     lib_put(out + 12, count - l->films, 2u);
     out[18] = a->trigger_mode;
     out[19] = (uint8_t)(lib_controls(a) | (extended ? 128u : 0u));
-    out[20] = a->accent_mode;
+    out[20] = (uint8_t)(a->accent_mode | ((stamp >> 8) << 6));
     out[21] = a->lang_id;
     out[22] = a->update_mode;
     out[23] = lib_display(a);
