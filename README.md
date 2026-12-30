@@ -42,7 +42,7 @@ Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github
 - **New to Prismanta? Choose Try Prismanta (RAM).** Try film simulations and LUTs without rewriting the camera system. RAM activation ends when you remove the battery or the camera enters deep sleep after an extended period of inactivity. Your firmware and settings stay on the card.
 - **Install (Persistent)** installs a loader on the camera. With the Prismanta card inserted, Prismanta loads automatically after battery changes. You can try RAM first and install the loader later.
 
-Both methods require a **USB data cable**. A card reader can manage a card that already has Prismanta installed.
+Both methods require a **USB data cable**. A card reader can manage an existing installation or [prepare a Panasonic firmware update](https://github.com/ZiyuZ/Prismanta/blob/main/docs/guide.md#stock).
 
 <p align="center">
   <picture>

@@ -12,7 +12,10 @@ const (
 	intentManageCard
 	intentReactivate
 	intentRestoreStock
+	intentOfficial
 )
+
+func (i wizardIntent) allowsReader() bool { return i == intentManageCard || i == intentOfficial }
 
 // No device access or transitions here. One snapshot supplies the step bar,
 // content and buttons for the current page across both live and dry-run modes.
@@ -28,6 +31,7 @@ const (
 	repairRoute
 	removeRoute
 	restoreStockRoute
+	officialRoute
 )
 
 type wizardPage struct {
@@ -51,6 +55,8 @@ func (w *installation) page(st step) wizardPage {
 		return p
 	}
 	switch {
+	case w.intent == intentOfficial:
+		p.route = officialRoute
 	case w.intent == intentRestoreStock || w.restoring:
 		p.route = restoreStockRoute
 	case w.intent == intentReactivate || w.reactivating:
@@ -79,7 +85,7 @@ func (w *installation) page(st step) wizardPage {
 func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 	t := l.t
 	source, finish := t("连接相机", "Connect"), t("完成", "Finish")
-	if p.intent == intentManageCard {
+	if p.intent.allowsReader() {
 		source = t("连接存储卡", "Connect")
 	}
 	if reader {
@@ -88,6 +94,22 @@ func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 	switch p.route {
 	case hubRoute:
 		return t("安装与管理", "Install & Manage"), nil, 0
+	case officialRoute:
+		idx := 0
+		switch p.step {
+		case prepareResources:
+			idx = 1
+		case connect, officialReview, eject:
+			idx = 2
+		case cameraUpdate:
+			idx = 3
+		case cleanupCard:
+			idx = 4
+		case complete:
+			idx = 5
+		}
+		return t("升级原厂固件", "Update Panasonic firmware"),
+			[]string{t("查看版本", "Version"), t("准备固件", "Firmware"), t("写入存储卡", "SD card"), t("机身升级", "Update"), t("清理文件", "Clean up"), finish}, idx
 	case restoreStockRoute:
 		idx := 0
 		switch p.step {

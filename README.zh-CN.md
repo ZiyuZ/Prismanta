@@ -42,7 +42,7 @@ Prismanta 是适用于 Panasonic LUMIX G100D 的第三方固件。用相机选�
 - **第一次用 Prismanta，建议先选「试用（RAM）」。** 可以先体验胶片模拟和 LUT，不改写机身系统。取出电池或相机进入深度休眠后，需要重新激活。长时间不开机时，即使电池还在，相机也可能进入深度休眠。卡上的固件和设置会保留。
 - **安装（持久化）** 会在机身安装加载器。断电后仍能加载。开机时请插入装有 Prismanta 的存储卡。也可以先试用，之后再回来安装。
 
-两种安装都需要 **USB 数据线**。读卡器只用于管理已安装 Prismanta 的存储卡。
+两种安装都需要 **USB 数据线**。读卡器可以管理已安装的存储卡，也可以[准备松下原厂升级包](https://github.com/ZiyuZ/Prismanta/blob/main/docs/guide.zh-CN.md#stock)。
 
 <p align="center">
   <picture>

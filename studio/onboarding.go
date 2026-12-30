@@ -53,13 +53,12 @@ func (a *studio) welcomePage(l lang) {
 func (a *studio) installSteps(l lang, page wizardPage) {
 	model := "LUMIX DC-G100D  ·  V1.5 / MC3231"
 	heading, labels, index := page.steps(l, a.setup.reader)
-	stepBar(heading, model, labels, index)
-}
-
-func stepBar(heading, model string, labels []string, index int) {
 	ui.Column().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
 		ui.Text(heading).Style(s.FontSize(26), s.FontWeight(s.Bold))
 		ui.Text(model).Style(s.FontSize(15), muted)
+		if page.step == chooseAction {
+			command(nil, l.t("如何查看或升级原厂固件？", "Check or update Panasonic firmware"), func() { a.beginIntent(intentOfficial) }).Style(s.TextColor(s.Palette.Accent))
+		}
 	})
 	if len(labels) == 0 {
 		return
@@ -130,10 +129,14 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 		case connect:
 			if page.route == restoreStockRoute {
 				textButton(backIcon, t("返回", "Back"), func() { a.flow.Set(restoreReview) })
+			} else if page.route == officialRoute {
+				textButton(backIcon, t("返回", "Back"), func() { a.beginIntent(intentOfficial) })
 			} else {
 				textButton(backIcon, t("返回", "Back"), a.openInstaller)
 			}
-		case restoreReview:
+		case officialReview:
+			textButton(backIcon, t("返回", "Back"), func() { w.reader = false; w.plan = nil; w.status.Set(""); a.flow.Set(connect) })
+		case restoreReview, officialVersion:
 			textButton(backIcon, t("返回", "Back"), a.openInstaller)
 		case review:
 			textButton(backIcon, t("返回", "Back"), a.openInstaller)
@@ -150,6 +153,9 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 				textButton(backIcon, t("返回首页", "Back to start"), a.openInstaller)
 			}
 		case cameraUpdate:
+			if page.route == officialRoute {
+				break
+			}
 			textButton(backIcon, t("返回", "Back"), func() {
 				if w.restoring {
 					a.flow.Set(restoreReview)
@@ -174,18 +180,22 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 			// All actions are presented directly in the main panel.
 		case connect:
 			if a.dryRun {
-				if w.intent == intentManageCard {
+				if w.intent.allowsReader() {
 					textButton(nil, t("使用读卡器", "Use card reader"), func() { a.previewConnectCard(true) })
 				}
 				primary(t("下一步", "Next"), func() { a.previewConnectCard(false) })
 				return
 			}
-			if page.route != restoreStockRoute {
+			if page.route != restoreStockRoute && page.route != officialRoute {
 				a.firmwareFileButton(l).Style(height)
 			}
-			if w.intent == intentManageCard {
+			if w.intent.allowsReader() {
 				textButton(nil, t("使用读卡器", "Use card reader"), a.chooseReader)
 			}
+		case officialVersion:
+			primary(t("低于 V1.5，下载升级包", "Below V1.5 — Download update"), a.prepareOfficial)
+		case officialReview:
+			primary(t("写入原厂升级包", "Write Panasonic update to card"), a.stageOfficial)
 		case restoreReview:
 			primary(t("下一步，连接相机", "Next: Connect camera"), func() {
 				w.status.Set("")
@@ -212,13 +222,19 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 				primary(t("重试下载", "Retry download"), a.startResourceDownload)
 			})
 		case cameraUpdate:
-			if w.restoring {
+			if page.route == officialRoute {
+				primary(t("已重启并确认机身为 V1.5", "Restarted and verified V1.5"), a.finishCameraUpdate)
+			} else if w.restoring {
 				primary(t("相机已重启，下一步", "Camera restarted, next"), a.finishCameraUpdate)
 			} else {
 				primary(t("相机已重启，完成", "Camera restarted, finish"), a.finishCameraUpdate)
 			}
 		case cleanupCard:
 			textButton(nil, t("稍后清理", "Clean up later"), func() { a.flow.Set(complete) })
+			if page.route == officialRoute {
+				primary(t("清理升级文件", "Remove update file"), a.cleanOfficial)
+				return
+			}
 			primary(t("清理恢复文件", "Remove restore files"), a.cleanupRestoreCard)
 		case manageCard:
 			if !page.canManage {
@@ -268,6 +284,10 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 			textButton(nil, t("重新检测", "Detect again"), a.startService)
 			primary(t("安装驱动", "Install driver"), a.bindDriver)
 		case complete:
+			if page.route == officialRoute {
+				primary(t("返回安装与管理", "Back to Install & Manage"), a.openInstaller)
+				return
+			}
 			if page.route == installRAMRoute && !page.disabled {
 				textButton(nil, t("重启后未加载？重新激活", "Reactivate after restart"), a.reactivate)
 			}

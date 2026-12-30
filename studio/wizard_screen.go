@@ -263,13 +263,13 @@ func screenDialog(width float32, content func()) {
 }
 
 // Full 6-step animation for the stock PLAYBACK firmware update sequence:
-// 1. Unplug USB cable (reversed side-port animation)
+// 1. Unplug USB or insert the card from the reader.
 // 2. Shooting screen -> press Playback (▶)
 // 3. Firmware Update prompt appears ("No" highlighted)
 // 4. Press Left (←) to highlight "Yes"
 // 5. Press MENU/SET to confirm
 // 6. Stock updating progress bar -> wait for automatic restart
-func cameraUpdateDiagram(l lang, restoring bool) {
+func cameraUpdateDiagram(l lang, restart, reader bool) {
 	t := l.t
 	diagram := ui.MustParseSVG(embedded("studio/assets/g100d-fn4.svg"))
 	arrows := ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 16" width="18" height="10"><path fill="#ffde00" d="M0 0L9 8L0 16Z M10 0L19 8L10 16Z M20 0L29 8L20 16Z"/></svg>`))
@@ -298,7 +298,9 @@ func cameraUpdateDiagram(l lang, restoring bool) {
 	white, dark := s.Hex("#ffffff"), s.Hex("#181818")
 	const lcdW, lcdH = float32(174), float32(102)
 	step1 := t("1. 拔线", "1. Unplug")
-	if restoring {
+	if reader {
+		step1 = t("1. 装卡", "1. Insert SD")
+	} else if restart {
 		step1 = t("1. 拔线重启", "1. Unplug")
 	}
 	animatedStageFrame(
@@ -338,8 +340,13 @@ func cameraUpdateDiagram(l lang, restoring bool) {
 		func() {
 			ui.Dynamic(func() {
 				if stageBody.Get() < 0.5 {
+					if reader {
+						ui.Image(diagram).Style(s.Position(s.Absolute), s.Left(bodyOffsetX), s.Top(0), s.Width(bodyCanvasW), s.Height(bodyCanvasH))
+						ui.Text(t("关机装卡，再开机", "Insert card with power off, then turn on")).Style(s.Position(s.Absolute), s.Top(12), s.Left(70), s.Padding(5, 12), s.Background(lcdYellow), s.TextColor(dark))
+						return
+					}
 					usbCableStage(l, unplugAnim.Get, true)
-					if restoring {
+					if restart {
 						ui.Box().Style(s.Position(s.Absolute), s.Left(102), s.Top(12), s.Width(200), s.Height(24),
 							s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.Background(lcdYellow)).Children(func() {
 							ui.Text(t("拔下 USB 后关机再开机", "Unplug USB, then restart")).Style(s.TextColor(dark), s.FontSize(11), s.FontWeight(s.Bold))
@@ -819,7 +826,18 @@ func (a *studio) wizardDiagram(l lang, page wizardPage) {
 	d := w.plan
 	switch {
 	case page.step == cameraUpdate:
-		cameraUpdateDiagram(l, w.restoring)
+		cameraUpdateDiagram(l, w.restoring || page.route == officialRoute, w.reader)
+	case page.step == officialVersion:
+		cameraScreen(t("设置", "Setup"), func() {
+			screenDialog(312, func() {
+				ui.Column().Style(s.Padding(14, 18), s.Gap(10)).Children(func() {
+					ui.Text(t("版本显示", "Version Disp.")).Style(s.FontSize(19))
+					ui.Text(t("机身固件   Ver. 1.3（示例）", "Body   Ver. 1.3 (example)")).Style(s.TextColor(lcdYellow))
+				})
+			})
+		})
+	case page.route == officialRoute && page.step != connect && (page.step != cleanupCard || w.reader):
+		ui.Image(a.camera).Style(s.Width(404), s.Height(292))
 	case page.step == complete && (page.route == installPersistentRoute || w.activated):
 		prismantaOpenDiagram(l)
 	case page.step == connect || page.step == cleanupCard:

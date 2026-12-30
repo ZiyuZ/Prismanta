@@ -22,13 +22,13 @@ const (
 	updatePackageName  = "G100DV15.bin"
 )
 
-// PackageKind identifies one of the two signed MC3231 UPD packages used for
-// single-step persistent installation (0x0151) and full factory restore (0x0152).
+// PackageKind distinguishes the original Panasonic update from locally prepared packages.
 type PackageKind string
 
 const (
-	PackageLoader  PackageKind = "loader"
-	PackageRestore PackageKind = "restore"
+	PackageLoader   PackageKind = "loader"
+	PackageRestore  PackageKind = "restore"
+	packageOfficial PackageKind = "official"
 )
 
 // PackageSpec pins the exact size and SHA-256 of a verified MC3231 UPD package.
@@ -311,12 +311,16 @@ func StagePackage(detect Detector, target Volume, pkgPath string, spec PackageSp
 	}
 	defer src.Close()
 
+	return stageFromReader(detect, target, src, spec, report, os.Rename)
+}
+
+func stageFromReader(detect Detector, target Volume, src io.Reader, spec PackageSpec, report func(Progress), publish func(string, string) error) error {
 	dstPath := filepath.Join(target.Root, updatePackageName)
-	tmpPath := dstPath + ".tmp"
-	tmp, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	tmp, err := os.CreateTemp(target.Root, updatePackageName+".*.tmp")
 	if err != nil {
 		return err
 	}
+	tmpPath := tmp.Name()
 	cleanup := true
 	defer func() {
 		if cleanup {
@@ -371,7 +375,7 @@ func StagePackage(detect Detector, target Volume, pkgPath string, spec PackageSp
 	if err := detect.check(target); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, dstPath); err != nil {
+	if err := publish(tmpPath, dstPath); err != nil {
 		return err
 	}
 	cleanup = false
@@ -436,11 +440,18 @@ func (d *Deployment) CleanStaged() error {
 // A drive letter may change after a reboot. Bind cleanup to the original
 // volume and restore package, then recheck the device after the long read.
 func CleanRestorePackage(detect Detector, original Volume, spec PackageSpec) error {
+	if spec.Kind != PackageRestore {
+		return ErrTarget
+	}
+	return cleanVerifiedPackage(detect, original, spec)
+}
+
+func cleanVerifiedPackage(detect Detector, original Volume, spec PackageSpec) error {
 	v, err := detect()
 	if err != nil {
 		return err
 	}
-	if v.Root == "" || v.Root != original.Root || v.Serial != original.Serial || spec.Kind != PackageRestore {
+	if v.Root == "" || v.Root != original.Root || v.Serial != original.Serial {
 		return ErrTarget
 	}
 	path := filepath.Join(v.Root, updatePackageName)

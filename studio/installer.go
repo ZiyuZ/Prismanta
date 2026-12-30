@@ -26,6 +26,8 @@ const (
 	review
 	manageCard
 	restoreReview
+	officialVersion
+	officialReview
 	prepareResources
 	eject
 	shortcut
@@ -43,6 +45,7 @@ const (
 	deploying
 	stagingLoader
 	stagingRestore
+	stagingOfficial
 	cleaning
 	removing
 	toggling
@@ -68,6 +71,7 @@ type installation struct {
 	bodyAlreadyPersistent          bool
 	body                           camera.BodyState
 	localPkgs                      *camera.LocalPackages
+	official                       *camera.OfficialFirmware
 	resourcePhase, resourceErr     *ui.Signal[string]
 	resourceCancel                 context.CancelFunc
 	resourceAfter                  func(*camera.LocalPackages)
@@ -120,6 +124,8 @@ func (a *studio) beginIntent(intent wizardIntent) {
 	w.intent = intent
 	a.setup = w
 	switch intent {
+	case intentOfficial:
+		a.flow.Set(officialVersion)
 	case intentInstallPersistent:
 		w.persistent = true
 		a.flow.Set(connect)
@@ -153,9 +159,9 @@ func openExternalURL(url string) {
 
 // A local build can change while waiting for a connection.
 func (a *studio) prepareInstallation() func(camera.Detector) (*camera.Deployment, error) {
-	image, folder, restoring := a.setup.image.Peek(), a.folder, a.setup.intent == intentRestoreStock
+	image, folder, intent := a.setup.image.Peek(), a.folder, a.setup.intent
 	return func(detect camera.Detector) (*camera.Deployment, error) {
-		if restoring {
+		if intent == intentRestoreStock || intent == intentOfficial {
 			vol, err := detect()
 			if err != nil {
 				return nil, err
@@ -281,6 +287,10 @@ func (a *studio) installError(err error) {
 		msg = t("驱动证书清理失败，请按照 WinUSB 文档检查 Windows 证书存储。", "Driver certificate cleanup failed. Check Windows certificate stores as described in the WinUSB guide.")
 	case errors.Is(err, camera.ErrActivation):
 		msg = t("机身版本或状态不匹配。请确认原厂固件为 V1.5，断开 USB 并重新装入电池后重试。", "Unexpected firmware or camera state. Check for stock V1.5, disconnect USB, remove and reinsert the battery, then retry.")
+		a.ask(t("安装暂停", "Installation paused"), msg, a.cancel(), action{t("查看原厂版本", "Check firmware version"), func() { a.beginIntent(intentOfficial) }})
+		return
+	case errors.Is(err, camera.ErrUpdatePresent):
+		msg = t("卡根目录已有固件文件。请先移走其他升级包，或换一张已用相机格式化的卡。", "A firmware file is already on the card. Move it off the card or use another camera-formatted card.")
 	case a.flow.Peek() == service && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, camera.ErrTimeout)):
 		msg = t("相机响应不完整。请保持 USB 连接，关机后按住 Fn4 + WB + DISP 开机。Studio 将重新检查进度。", "The camera response was incomplete. Keep USB connected and turn off the camera. Hold Fn4 + WB + DISP while switching on. Studio will check progress again.")
 	case a.flow.Peek() == service:
@@ -303,11 +313,11 @@ func (a *studio) installError(err error) {
 	a.notice(t("安装暂停", "Installation paused"), msg)
 }
 func (a *studio) chooseReader() {
-	if a.setup.intent != intentManageCard || a.flow.Peek() != connect || a.dryRun {
+	if !a.setup.intent.allowsReader() || a.flow.Peek() != connect || a.dryRun {
 		return
 	}
 	a.chooseSource(&mygo.OpenDialogOptions{Directory: true, Title: lang(a.english.Peek()).t(
-		"选择已安装 Prismanta 的存储卡根目录", "Select the root of a card with Prismanta installed")})
+		"选择存储卡根目录", "Select the SD card root")})
 }
 func (a *studio) pickFirmware() {
 	a.chooseSource(&mygo.OpenDialogOptions{Title: release.File, Filters: []mygo.FileFilter{{Name: "Prismanta", Extensions: []string{"bin"}}}})
@@ -436,8 +446,7 @@ func (a *studio) startResourceDownload() {
 	w.resourceErr.Set("")
 	w.resourcePhase.Set("downloading")
 	w.transferred.Set(camera.Progress{})
-	baseDir := a.persistenceBaseDir()
-	tmpZip := filepath.Join(baseDir, "persistence", "G100DV15.zip")
+	tmpZip := filepath.Join(a.persistenceBaseDir(), "persistence", "G100DV15.zip")
 
 	go func() {
 		defer cancel()
@@ -463,33 +472,7 @@ func (a *studio) startResourceDownload() {
 		}
 		c.Post(func() {
 			if a.setup == w && w.generation == token && a.flow.Peek() == prepareResources {
-				w.resourcePhase.Set("building")
-				w.transferred.Set(camera.Progress{Total: 100})
-			}
-		})
-		pkgs, buildErr := camera.BuildLocalPackagesFromFile(baseDir, tmpZip, func(p camera.Progress) {
-			c.Post(func() {
-				if a.setup == w && w.generation == token && a.flow.Peek() == prepareResources {
-					w.transferred.Set(p)
-				}
-			})
-		})
-		_ = os.Remove(tmpZip)
-		c.Post(func() {
-			if a.setup != w || w.generation != token || a.flow.Peek() != prepareResources {
-				return
-			}
-			if buildErr != nil {
-				w.resourcePhase.Set("error")
-				w.resourceErr.Set(buildErr.Error())
-				return
-			}
-			w.localPkgs = pkgs
-			w.resourcePhase.Set("")
-			if w.resourceAfter != nil {
-				after := w.resourceAfter
-				w.resourceAfter = nil
-				after(pkgs)
+				a.prepareResourceFile(tmpZip, true)
 			}
 		})
 	}()
@@ -498,7 +481,7 @@ func (a *studio) startResourceDownload() {
 func (a *studio) pickOfficialFirmwareFile() {
 	w, c := a.setup, ui.Current()
 	t := lang(a.english.Peek()).t
-	baseDir := a.persistenceBaseDir()
+	token := w.generation
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:  a.window,
@@ -508,48 +491,120 @@ func (a *studio) pickOfficialFirmwareFile() {
 		if err != nil || len(paths) == 0 {
 			return
 		}
-		picked := paths[0]
 		c.Post(func() {
-			if a.setup != w || a.flow.Peek() != prepareResources {
-				return
+			if a.setup == w && w.generation == token && a.flow.Peek() == prepareResources {
+				a.prepareResourceFile(paths[0], false)
 			}
-			if w.resourceCancel != nil {
-				w.resourceCancel()
-				w.resourceCancel = nil
-			}
-			w.generation++
-			token := w.generation
-			w.resourceErr.Set("")
-			w.resourcePhase.Set("building")
-			w.transferred.Set(camera.Progress{Total: 100})
-			go func() {
-				pkgs, buildErr := camera.BuildLocalPackagesFromFile(baseDir, picked, func(p camera.Progress) {
-					c.Post(func() {
-						if a.setup == w && w.generation == token && a.flow.Peek() == prepareResources {
-							w.transferred.Set(p)
-						}
-					})
-				})
-				c.Post(func() {
-					if a.setup != w || w.generation != token || a.flow.Peek() != prepareResources {
-						return
-					}
-					if buildErr != nil {
-						w.resourcePhase.Set("error")
-						w.resourceErr.Set(t("所选文件不是有效的松下 G100D V1.5 原厂固件。", "The selected file is not a valid Panasonic G100D V1.5 firmware package."))
-						return
-					}
-					w.localPkgs = pkgs
-					w.resourcePhase.Set("")
-					if w.resourceAfter != nil {
-						after := w.resourceAfter
-						w.resourceAfter = nil
-						after(pkgs)
-					}
-				})
-			}()
 		})
 	}()
+}
+
+func (a *studio) prepareResourceFile(path string, downloaded bool) {
+	w, c := a.setup, ui.Current()
+	if w.resourceCancel != nil {
+		w.resourceCancel()
+		w.resourceCancel = nil
+	}
+	current := a.installationStep()
+	w.resourceErr.Set("")
+	w.resourcePhase.Set("building")
+	w.transferred.Set(camera.Progress{Total: 100})
+	baseDir := a.persistenceBaseDir()
+	go func() {
+		var pkgs *camera.LocalPackages
+		var official *camera.OfficialFirmware
+		var err error
+		if w.intent == intentOfficial {
+			official, err = camera.ReadOfficialFirmware(path)
+		} else {
+			pkgs, err = camera.BuildLocalPackagesFromFile(baseDir, path, func(p camera.Progress) {
+				c.Post(func() {
+					if current() {
+						w.transferred.Set(p)
+					}
+				})
+			})
+		}
+		if downloaded {
+			_ = os.Remove(path)
+		}
+		c.Post(func() {
+			if !current() {
+				return
+			}
+			if err != nil {
+				msg := err.Error()
+				if errors.Is(err, camera.ErrInvalid) {
+					msg = lang(a.english.Peek()).t("请使用松下原版 G100DV15.zip 或 G100DV15.bin。", "Use Panasonic’s original G100DV15.zip or G100DV15.bin.")
+				}
+				w.resourceErr.Set(msg)
+				w.resourcePhase.Set("error")
+				return
+			}
+			w.official, w.localPkgs = official, pkgs
+			w.resourcePhase.Set("")
+			if after := w.resourceAfter; after != nil {
+				w.resourceAfter = nil
+				after(pkgs)
+			}
+		})
+	}()
+}
+
+func (a *studio) prepareOfficial() {
+	w := a.setup
+	w.resourceBack = officialVersion
+	w.resourceAfter = func(*camera.LocalPackages) { w.status.Set(""); a.flow.Set(connect) }
+	if a.dryRun {
+		a.previewPrepareResources()
+		return
+	}
+	a.flow.Set(prepareResources)
+	a.startResourceDownload()
+}
+
+func (a *studio) officialDetector() camera.Detector {
+	if a.setup.reader {
+		return camera.Reader(a.setup.plan.Target.Drive)
+	}
+	return a.detect
+}
+
+func (a *studio) stageOfficial() {
+	w := a.setup
+	detect := a.officialDetector()
+	a.installTask(stagingOfficial, func(report func(camera.Progress)) func() {
+		err := w.official.Stage(detect, w.plan.Target, report)
+		return func() {
+			if err != nil {
+				a.installError(err)
+				return
+			}
+			w.official = nil
+			if w.reader {
+				a.flow.Set(cameraUpdate)
+			} else {
+				a.ejectCamera()
+			}
+		}
+	})
+}
+
+func (a *studio) cleanOfficial() {
+	w := a.setup
+	detect := a.officialDetector()
+	a.installTask(cleaning, func(_ func(camera.Progress)) func() {
+		err := camera.CleanOfficialPackage(detect, w.plan.Target)
+		return func() {
+			if err != nil {
+				t := lang(a.english.Peek()).t
+				a.notice(t("未清理升级文件", "Update file left untouched"), t("请按原方式连接同一张卡。只会删除已校验的松下原厂升级文件。", "Reconnect the same card using the original connection. Only the verified Panasonic update file can be removed."))
+				return
+			}
+			w.cleaned = true
+			a.flow.Set(complete)
+		}
+	})
 }
 
 func (a *studio) busy(label, detail string, work func() func()) {
@@ -609,11 +664,15 @@ const (
 
 func (a *studio) showReview(plan *camera.Deployment, reader bool) {
 	w := a.setup
-	if reader && w.intent != intentManageCard {
+	if reader && !w.intent.allowsReader() {
 		a.installError(camera.ErrTarget)
 		return
 	}
 	w.plan, w.reader = plan, reader
+	if w.intent == intentOfficial {
+		a.flow.Set(officialReview)
+		return
+	}
 	w.cleaned = false
 	w.configuration.Set(0)
 	featured, all := true, true
@@ -765,7 +824,7 @@ func (a *studio) startFactoryRestore() {
 }
 
 func (a *studio) finishCameraUpdate() {
-	if a.setup.restoring {
+	if a.setup.restoring || a.setup.intent == intentOfficial {
 		a.flow.Set(cleanupCard)
 	} else {
 		a.flow.Set(complete)
@@ -908,7 +967,7 @@ func (a *studio) ejectCamera() {
 func (a *studio) afterEject() {
 	w := a.setup
 	switch {
-	case w.restoring:
+	case w.restoring || w.intent == intentOfficial:
 		a.flow.Set(cameraUpdate)
 	case w.reactivating:
 		a.startService()

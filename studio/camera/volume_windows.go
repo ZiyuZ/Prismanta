@@ -91,6 +91,19 @@ func volumeInfo(drive, root string, guid *uint16) (Volume, error) {
 	return v, err
 }
 
+// Do not replace an update another process staged during the copy.
+func moveOfficial(src, dst string) error {
+	from, err := windows.UTF16PtrFromString(src)
+	if err != nil {
+		return err
+	}
+	to, err := windows.UTF16PtrFromString(dst)
+	if err != nil {
+		return err
+	}
+	return windows.MoveFile(from, to)
+}
+
 func Reader(path string) Detector {
 	return func() (Volume, error) {
 		drive := strings.ToUpper(strings.TrimPrefix(path, `\\?\`))

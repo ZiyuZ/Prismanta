@@ -5,6 +5,16 @@
 > [!WARNING]
 > Prismanta supports only the Panasonic LUMIX **DC-G100D** running stock firmware **V1.5 / MC3231**. Third-party firmware can cause camera malfunctions or data loss. Back up your card and fully charge the battery first. Keep USB connected during card writes and service mode communication. **Never switch off the camera or remove the battery or card during a camera firmware update or recovery.**
 
+<a id="stock"></a>
+
+## Check or update Panasonic firmware
+
+On the DC-G100D, open **MENU/SET → Setup (wrench) → Version Disp.** and check the body version. If it is V1.5, proceed to Prismanta setup. Do not downgrade a newer version.
+
+For older versions, open **Install & Manage → Check or update Panasonic firmware**. Download the [Panasonic update](https://av.jpn.support.panasonic.com/support/global/cs/dsc/download/fts/dl/g100d.html) or select the original `G100DV15.zip` or `G100DV15.bin`. Connect a card formatted in this camera via USB or a card reader. Check the drive before writing. This only copies the Panasonic update.
+
+Safely eject and disconnect USB. Insert the card with the camera off. Turn it on, press Playback and confirm the update to V1.5. Wait for the update and restart, check the body version, then follow the wizard to remove the update file. Return to **Install & Manage** to try or install Prismanta.
+
 <a id="install"></a>
 
 ## Connect the camera, enter service mode and finish setup
@@ -14,7 +24,7 @@ Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github
 - **New to Prismanta? Choose Try Prismanta (RAM).** Try film simulations and LUTs without rewriting the camera system. RAM activation ends when you remove the battery or the camera enters deep sleep after an extended period of inactivity. Your firmware and settings stay on the card.
 - **Install (Persistent)** installs a loader on the camera. With the Prismanta card inserted, Prismanta loads automatically after battery changes. You can try RAM first and install the loader later.
 
-Both methods require a **USB data cable**. A card reader can manage a card that already has Prismanta installed.
+Both RAM and persistent installation require a **USB data cable**.
 
 1. Insert the SD card in the camera and choose an installation method. Turn on the camera, connect it via USB, select **PC (Storage)** and press **MENU/SET**. Choose your settings or library in Studio.
 2. For RAM installation, select **Write firmware and library**. For persistent installation, select **Next: Prepare firmware**. When needed, Studio downloads stock V1.5 from Panasonic, verifies it and prepares the files locally. Retry to resume an interrupted download, or select an original `G100DV15.zip` or `G100DV15.bin` file. Wait for safe ejection and leave USB connected.

@@ -82,7 +82,7 @@ func (a *studio) previewTask(task installOperation) {
 		elapsed += frame.Delta
 		duration := 850 * time.Millisecond
 		switch task {
-		case activating, deploying, stagingLoader, stagingRestore, preparingBody:
+		case activating, deploying, stagingLoader, stagingRestore, stagingOfficial, preparingBody:
 			duration = 1600 * time.Millisecond
 			w.transferred.Set(camera.Progress{Done: min(100, int(100*elapsed/duration)), Total: 100})
 		}
@@ -114,6 +114,12 @@ func (a *studio) previewTask(task installOperation) {
 				w.plan.StagedPackage = true
 			}
 			a.previewTask(ejecting)
+		case stagingOfficial:
+			if w.reader {
+				a.flow.Set(cameraUpdate)
+			} else {
+				a.previewTask(ejecting)
+			}
 		case stagingRestore:
 			w.archive = "PRISM-backup-" + time.Now().Format("20060102-150405")
 			if w.plan != nil {

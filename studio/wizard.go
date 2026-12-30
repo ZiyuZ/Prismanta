@@ -95,6 +95,8 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 		}
 	case stagingLoader:
 		label = t("正在写入持久化安装包", "Writing persistent package")
+	case stagingOfficial:
+		label = t("正在写入松下原厂升级包", "Writing Panasonic update to card")
 	case stagingRestore:
 		label = t("正在写入原厂恢复包", "Writing stock restore package")
 	case activating:
@@ -126,7 +128,7 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 					}
 					return fmt.Sprintf(t("存储卡仍在使用中，正在重试（第 %d/%d 次）", "Card in use. Retrying (attempt %d of %d)"), p.Done+1, p.Total)
 				}).Style(muted, s.AlignSelf(s.Center))
-			} else if task == activating || task == deploying || task == stagingLoader || task == stagingRestore || task == preparingBody {
+			} else if task == activating || task == deploying || task == stagingLoader || task == stagingRestore || task == stagingOfficial || task == preparingBody {
 				ui.Text(func() string {
 					p := w.transferred.Get()
 					switch {
@@ -197,14 +199,28 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			t("更新固件、停用/启用、回退备份或移除卡文件", "Update firmware, disable, roll back or remove"),
 			intentManageCard)
 
+	case officialVersion:
+		heading(t("查看机身固件版本", "Check the body firmware version"))
+		ui.Text(t("打开相机，按 MENU/SET → 设置（扳手）→ 版本显示。请看机身版本，不是镜头版本。", "On the camera, open MENU/SET → Setup (wrench) → Version Disp. Check the body version, not the lens."))
+		ui.Text(t("低于 V1.5：可升级至松下原厂 V1.5。", "Below V1.5 — Update to Panasonic V1.5."))
+		ui.Text(t("已是 V1.5：返回即可试用或安装 Prismanta。", "V1.5 — Go back to try or install Prismanta."))
+		ui.Text(t("高于 V1.5 或其他机型：请勿继续。", "Above V1.5 or a different model — Do not proceed.")).Style(s.TextColor(dangerText))
+		hint(t("仅限 DC-G100D。请备份存储卡并充满电。", "DC-G100D only. Back up the card and fully charge the battery."))
+	case officialReview:
+		heading(t("确认写入存储卡", "Confirm SD card"))
+		ui.Text(w.plan.Target.Drive + "   G100DV15.bin").Style(s.FontWeight(s.Bold))
+		ui.Text(t("只复制已校验的松下原厂 V1.5 升级包，不安装 Prismanta。", "Only the verified Panasonic V1.5 update will be copied. This does not install Prismanta."))
+		hint(t("请核对盘符，并确认机型为 DC-G100D、机身版本低于 V1.5。", "Check the drive and confirm your DC-G100D is running firmware below V1.5."))
 	case connect:
-		if w.intent == intentManageCard {
+		if w.intent.allowsReader() {
 			heading(t("连接相机或存储卡", "Connect camera or SD card"))
 		} else {
 			heading(t("通过 USB 连接相机", "Connect via USB"))
 		}
 		ui.Text(t("打开相机并连接 USB 数据线，选择 PC (Storage) 并按 MENU/SET 确认。", "Turn on the camera, connect USB, select PC (Storage) and press MENU/SET.")).Style(s.FontWeight(s.Bold))
 		switch w.intent {
+		case intentOfficial:
+			hint(t("请使用在这台相机上格式化过的卡，也可点击「使用读卡器」选择卡根目录。", "Use a card formatted in this camera. Alternatively, choose Use card reader and select the card root."))
 		case intentManageCard:
 			hint(t("已安装 Prismanta 的存储卡也可通过「使用读卡器」管理。请选择存储卡根目录。", "For a card with Prismanta installed, you can also choose Use card reader and select the root of the card."))
 		case intentRestoreStock:
@@ -230,7 +246,11 @@ func (a *studio) installContent(l lang, page wizardPage) {
 
 	case prepareResources:
 		heading(t("准备原厂固件", "Prepare stock firmware"))
-		ui.Text(t("正在从松下官方获取 G100D V1.5 原厂固件并在本机生成安装文件。仅首次需要，完成后将自动继续。", "Downloading official Panasonic G100D V1.5 firmware and preparing local files. Only needed once; setup continues automatically.")).Style(s.FontSize(15))
+		if w.intent == intentOfficial {
+			hint(t("从松下官网下载并校验 DC-G100D V1.5。也可选择原版 ZIP 或 BIN 文件。", "Download and verify DC-G100D V1.5 from Panasonic, or choose an original ZIP or BIN file."))
+		} else {
+			ui.Text(t("正在从松下官方获取 G100D V1.5 原厂固件并在本机生成安装文件。仅首次需要，完成后将自动继续。", "Downloading official Panasonic G100D V1.5 firmware and preparing local files. Only needed once; setup continues automatically.")).Style(s.FontSize(15))
+		}
 		ui.DynamicOn(w.resourcePhase.Get, func(phase string) {
 			if phase == "error" {
 				ui.Text(t("自动下载或校验未完成。", "Download or verification could not be completed.")).Style(s.TextColor(dangerText), s.FontWeight(s.Bold))
@@ -252,6 +272,9 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			ui.Text(func() string {
 				p := w.transferred.Get()
 				if phase == "building" {
+					if w.intent == intentOfficial {
+						return t("正在校验原厂固件…", "Verifying Panasonic firmware…")
+					}
 					if p.Total > 0 {
 						return fmt.Sprintf(t("正在校验并生成安装文件  %d%%", "Verifying and preparing files  %d%%"), 100*p.Done/p.Total)
 					}
@@ -266,7 +289,14 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		})
 
 	case cameraUpdate:
-		if w.restoring {
+		if page.route == officialRoute {
+			heading(t("在相机上升级至 V1.5", "Update to V1.5 on the camera"))
+			if w.reader {
+				ui.Text(t("1. 在电脑上安全弹出存储卡。相机关机时装卡，开机后按回放键（▶）。", "1. Safely eject the card. Insert it with the camera off, turn on the camera and press Playback (▶)."))
+			} else {
+				ui.Text(t("1. 拔下 USB 线，关机再开机，按回放键（▶）。", "1. Disconnect USB, restart the camera and press Playback (▶)."))
+			}
+		} else if w.restoring {
 			heading(t("在相机上完成恢复", "Complete recovery on the camera"))
 			ui.Text(t("1. 拔下 USB 线，关机后再开机，按下背面回放键（▶）。", "1. Disconnect USB, power the camera off and back on, then press Playback (▶).")).Style(s.FontWeight(s.Bold))
 		} else {
@@ -274,7 +304,11 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			ui.Text(t("1. 保持相机开机（请勿关机），拔下 USB 线，按下背面回放键（▶）。", "1. Keep the camera powered on (do not switch off), disconnect USB, and press Playback (▶).")).Style(s.FontWeight(s.Bold))
 		}
 		ui.Text(t("2. 屏幕出现「版本升级」后，按左键选择「是」，按 MENU/SET 确认。", "2. When “Firmware Update” appears, press Left to select Yes, then press MENU/SET."))
-		ui.Text(t("3. 等待进度条走完并自动重启（约 1～2 分钟）。", "3. Wait for the progress bar to finish and the camera to restart (about 1–2 minutes)."))
+		if page.route == officialRoute {
+			ui.Text(t("3. 等待升级完成并重启，在「设置 → 版本显示」确认机身为 V1.5。", "3. Wait for the update and restart. Check for body version V1.5 in Setup → Version Disp."))
+		} else {
+			ui.Text(t("3. 等待进度条走完并自动重启（约 1～2 分钟）。", "3. Wait for the progress bar to finish and the camera to restart (about 1–2 minutes)."))
+		}
 		rule()
 		ui.Row().Style(row, s.Gap(7), s.TextColor(dangerText)).Children(func() {
 			ui.Icon(warningIcon).Style(s.Width(18), s.Height(18))
@@ -285,6 +319,15 @@ func (a *studio) installContent(l lang, page wizardPage) {
 
 	case cleanupCard:
 		heading(t("清理存储卡", "Clean up the SD card"))
+		if page.route == officialRoute {
+			if w.reader {
+				ui.Text(t("关机后取出原卡，用同一读卡器连接至原盘符。", "Turn off the camera and reconnect the same card using the same reader and drive letter."))
+			} else {
+				ui.Text(t("保留原卡，重新连接 USB 并选择 PC (Storage)。", "Leave the same card in the camera, reconnect USB and select PC (Storage)."))
+			}
+			hint(t("只删除已校验的 G100DV15.bin，保留照片和设置。", "Only the verified G100DV15.bin will be removed. Photos and settings stay on the card."))
+			return
+		}
 		ui.Text(t("保留刚才使用的存储卡，重新连接相机并选择 PC (Storage)。清理 G100DV15.bin 可避免再次弹出升级提示。", "Leave the original card in the camera and reconnect in PC (Storage) mode. Remove G100DV15.bin to avoid another update prompt."))
 		hint(t("仅删除本次恢复文件，保留照片和已归档的资源与设置。", "Only the verified restore file is removed. Photos and archived settings are kept."))
 
@@ -367,6 +410,16 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		hint(t("若安装失败，可用 Zadig 为 04DA:2370 绑定 WinUSB。请勿选择存储模式 2372。", "If setup fails, use Zadig for 04DA:2370 only. Do not select storage mode 2372."))
 
 	case complete:
+		if page.route == officialRoute {
+			heading(t("返回向导安装 Prismanta", "Ready to install Prismanta"))
+			if w.cleaned {
+				ui.Text(t("升级文件已清理。", "Update file removed."))
+			} else {
+				ui.Text(t("安装前请先从卡根目录移除 G100DV15.bin。", "Remove G100DV15.bin from the card root before installation."))
+			}
+			hint(t("请先安全弹出存储卡。试用和安装均需用 USB 数据线连接相机。", "Safely eject the card first. Both setup options require a USB data cable."))
+			return
+		}
 		if page.route == restoreStockRoute {
 			heading(t("已恢复原厂系统", "Stock firmware restored"))
 			if w.cleaned {
