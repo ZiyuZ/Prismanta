@@ -10,7 +10,7 @@
 适用于 Panasonic LUMIX G100D 的第三方固件，支持胶片模拟和自定义 LUT。
 
 <p>
-  <img src="docs/assets/badges/version.svg" alt="版本 0.5.0" />
+  <img src="docs/assets/badges/version.svg" alt="版本 0.5.1" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="固件 · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
@@ -77,8 +77,12 @@
 
 打开「画面」，转动前拨轮切换「画幅」和「日期印记」。按 **Fn1** 隐藏菜单取景，按 **MENU/SET** 确认。
 
-- **画幅**　选择画面比例后，取景时用细框标出保留范围，框外半透明。拍照时，框外区域默认填黑，也可以在「JPEG 边框颜色」里改成白色。选「原比例」不加边。
-- **日期印记**　选择经典橙、柔红或暖黄即可开启。可以调整字体、日期格式、字号和位置。日期取自机身时钟，只印在 JPEG 上，取景时不显示。
+| 2.39:1 取景框 | 经典橙日期印记 · 中号 |
+| --- | --- |
+| <img src="docs/assets/aspect-guide.png" alt="雪山取景示例，细线和黄色角标标出画幅" width="440" /> | <img src="docs/assets/date-stamp.png" alt="海边日落成片示例，右下角印有橙色日期" width="440" /> |
+
+- **画幅**　取景时，细线和黄色角标标出保留范围，框外画面仍然可见。拍照时，框外区域默认填黑，也可以在「JPEG 边框颜色」里改成白色。选「原比例」不加边。
+- **日期印记**　选择经典橙、柔红或暖黄即可开启。可以调整字体、日期格式、字号（小、中、大）和位置。日期取自机身时钟，只印在 JPEG 上，取景时不显示。
 
 取景框默认按 4:3 显示，处理照片后会根据实际照片比例校准。**JPEG 的像素尺寸不变，黑边或白边会覆盖照片边缘。** 想保留完整画面，建议拍摄 RAW+JPEG。
 

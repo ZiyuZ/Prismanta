@@ -10,7 +10,7 @@
 Third-party firmware for the Panasonic LUMIX G100D with film simulations and custom LUT support.
 
 <p>
-  <img src="docs/assets/badges/version.svg" alt="Version 0.5.0" />
+  <img src="docs/assets/badges/version.svg" alt="Version 0.5.1" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="Firmware · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
@@ -77,8 +77,12 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 
 Open **Picture** and turn the front dial to switch between **Aspect** and **Date stamp**. Press **Fn1** to hide the controls and **MENU/SET** to apply.
 
-- **Aspect** — A thin outline marks the selected ratio in live view. The area outside it stays visible under a translucent shade. On the JPEG, this area turns black by default. Choose white under **JPEG bar color**, or select **Original** to keep the full image.
-- **Date stamp** — Choose Classic orange, Soft red or Warm yellow, then set the font, date format, size and corner. The stamp uses the camera clock and appears only on the JPEG.
+| 2.39:1 framing guide | Classic orange date stamp · Medium |
+| --- | --- |
+| <img src="docs/assets/aspect-guide.png" alt="Mountain peaks framed by thin lines and amber corners" width="440" /> | <img src="docs/assets/date-stamp.png" alt="Beach sunset with an orange date in the bottom right" width="440" /> |
+
+- **Aspect** — A thin outline and amber corners mark the selected ratio. The scene outside the frame stays visible in live view. On the JPEG, this area turns black by default. Choose white under **JPEG bar color**, or select **Original** to keep the full image.
+- **Date stamp** — Choose Classic orange, Soft red or Warm yellow, then set the font, date format, size (Small, Medium or Large) and corner. The stamp uses the camera clock and appears only on the JPEG.
 
 The preview assumes a 4:3 source until the camera processes a photo and adjusts to its actual aspect ratio. **JPEG dimensions stay the same. Black or white bars overwrite the edges of the photo.** Shoot RAW+JPEG to keep the full image.
 
