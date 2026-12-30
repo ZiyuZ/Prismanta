@@ -178,23 +178,24 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			t("试用（RAM）", "Try Prismanta (RAM)"),
 			t("不改写机身系统。取出电池或相机进入深度休眠后，需重新激活。", "No system changes. Reactivate after deep sleep or battery removal."),
 			intentInstallRAM)
+		a.actionChoice(glyph("M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"),
+			t("重新激活（RAM）", "Reactivate (RAM)"),
+			t("用原来的存储卡继续试用，无需重装", "Resume your RAM trial with the same SD card"),
+			intentReactivate)
+		rule()
 		a.actionChoice(installIcon,
 			t("安装（持久化）", "Install (Persistent)"),
 			t("断电后仍能加载", "Loads automatically even after power loss"),
 			intentInstallPersistent)
+		a.actionChoice(resetIcon,
+			t("恢复原厂系统（卸载）", "Restore stock firmware (Uninstall)"),
+			t("仅限持久化安装。RAM 试用无需恢复。", "Only for persistent installs. Skip this for RAM trials."),
+			intentRestoreStock)
+		rule()
 		a.actionChoice(settingsIcon,
 			t("更新与管理存储卡", "Update & manage SD card"),
 			t("更新固件、停用/启用、回退备份或移除卡文件", "Update firmware, disable, roll back or remove"),
 			intentManageCard)
-		a.actionChoice(glyph("M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"),
-			t("重新激活（RAM）", "Reactivate (RAM)"),
-			t("使用原来的存储卡，无需重新安装", "Use your existing card without reinstalling Prismanta"),
-			intentReactivate)
-		rule()
-		a.actionChoice(resetIcon,
-			t("恢复原厂系统（卸载）", "Restore stock firmware (Uninstall)"),
-			t("恢复松下原厂 V1.5 系统并归档卡上配置", "Restore Panasonic V1.5 and archive card settings"),
-			intentRestoreStock)
 
 	case connect:
 		if w.intent == intentManageCard {
@@ -219,9 +220,12 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		})
 
 	case restoreReview:
-		heading(t("恢复相机原厂系统", "Restore the camera’s stock firmware"))
-		ui.Text(t("此流程将把机身恢复至松下原厂固件 V1.5，并归档存储卡上的 Prismanta 资源与设置。", "This restores the camera to Panasonic stock firmware V1.5 and archives Prismanta files on the SD card."))
-		hint(t("如果只想暂时停用而不卸载，可返回选择「更新与管理存储卡」中的暂时停用。", "To disable Prismanta temporarily without uninstalling, go back and use Update & manage SD card."))
+		heading(t("仅限持久化安装", "Persistent installs only"))
+		ui.Text(t("只用过「试用（RAM）」？机身系统没有改动，无需恢复。请返回，关机后取出电池即可结束试用。",
+			"RAM trial only? Your camera firmware is unchanged. No restore is needed. Go back, turn off the camera and remove the battery to end the trial.")).Style(s.FontWeight(s.Bold))
+		hint(t("如需清理存储卡，返回「更新与管理存储卡」→「更多操作」→「移除固件」，或手动删除卡上的 PRISM 文件夹。",
+			"To clean up the card, go back to Update & manage SD card → More actions → Remove firmware, or delete the PRISM folder on the card manually."))
+		ui.Text(t("继续恢复将写入松下原厂固件 V1.5，并归档卡上的 Prismanta 资源和设置。", "Restoring writes Panasonic firmware V1.5 to the camera and archives Prismanta files on the card."))
 		ui.Text(t("请先将电池充满电。恢复期间请勿断电或取出电池。", "Fully charge the battery first. Do not power off or remove the battery during recovery.")).Style(s.TextColor(dangerText), s.FontWeight(s.Bold))
 
 	case prepareResources:
