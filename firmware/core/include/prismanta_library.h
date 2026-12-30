@@ -5,7 +5,7 @@
 #include "prismanta_frame.h"
 
 /* Mirrors studio/camera/format.go. All reads are relative to PRISM/. */
-#define PM_LIB_ITEMS 4096u
+#define PM_LIB_ITEMS 1024u
 #define PM_FILM_GROUPS 8u
 #define PM_MENU_GROUPS 10u
 
@@ -24,6 +24,9 @@ typedef int (*pm_library_write_t)(const char *leaf, const void *src, size_t len)
 
 typedef union {
     _Alignas(64) uint8_t scratch[PM_LAYOUT_BYTES];
+    /* The LCD borrows this workspace between card operations. Its size
+     * must not depend on how many catalog records the card can hold. */
+    uint8_t pixels[PRISMANTA_READY_WIDTH * PRISMANTA_READY_HEIGHT * 4u];
     struct {
         uint16_t head[PM_LIB_ITEMS], next[PM_LIB_ITEMS];
         uint8_t seen[PM_LIB_ITEMS];

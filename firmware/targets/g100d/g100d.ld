@@ -51,6 +51,9 @@ SECTIONS {
         __bss_end = .;
     } > LDR
     ASSERT(__bss_end <= 0x053F0000, "G100D .bss exceeds 0x053F0000 hard limit")
+    /* stage_image rejects reads that reach capacity. Include the PMFT footer. */
+    ASSERT(__bss_start - __osd_start >= 192 * 1024, "G100D reload staging below 192 KiB")
+    ASSERT(__img_end - ORIGIN(LDR) + 16 < __bss_start - __osd_start, "G100D image exceeds reload staging")
 
     .far 0x05340000 (NOLOAD) : {
         . = ALIGN(64);

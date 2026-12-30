@@ -10,7 +10,8 @@ import (
 	"unicode/utf8"
 )
 
-const maxItems = 4096
+// MaxLibraryItems mirrors PM_LIB_ITEMS. Each film scan and LUT uses one slot.
+const MaxLibraryItems = 1024
 
 // Standard and V-Log inputs use the same immutable camera table. Only
 // imported sources need to carry their pixels in the local shelf.
@@ -164,7 +165,7 @@ func (l LUT) ApproximateStyle() bool {
 // Merge against the latest list, including edits made while the chooser was open.
 func NewLUTs(existing, batch []LUT) ([]LUT, error) {
 	added := missingLUTs(existing, batch)
-	if len(existing)+len(added) > maxItems {
+	if len(existing)+len(added) > MaxLibraryItems {
 		return nil, ErrTooLarge
 	}
 	return added, nil

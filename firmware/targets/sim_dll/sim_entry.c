@@ -62,7 +62,7 @@ PRISMANTA_EXPORT uint32_t prismanta_sim_lcd(uint8_t *out, size_t capacity,
             .words=G100D_LCD_WORDS, .publish=record_publish};
         if (panel.done < panel.count || !budget) panel.strip.count = 0;
         panel.done = panel.count = 0;
-        if (!g100d_lcd_menu(&lcd, &g_sim_app, workspace.scratch, sizeof(workspace.scratch),
+        if (!g100d_lcd_menu(&lcd, &g_sim_app, workspace.pixels, sizeof(workspace.pixels),
                             &panel.strip)) return 0;
     }
     while (panel.done < panel.count &&
@@ -264,13 +264,13 @@ static void sim_render_impl(uint32_t dt_ms, void *rgba_out) {
 /* Composite the camera's notice on a single frame. The host owns its timer. */
 PRISMANTA_EXPORT uint32_t prismanta_sim_ready(uint8_t *rgba, size_t capacity) {
     if (!prismanta_ready_ms(&g_sim_app) || !rgba || capacity < PRISMANTA_SIM_WIDTH * PRISMANTA_SIM_HEIGHT * 4u ||
-        !prismanta_draw_ready(workspace.scratch, sizeof(workspace.scratch), g_sim_app.lang_id))
+        !prismanta_draw_ready(workspace.pixels, sizeof(workspace.pixels), g_sim_app.lang_id))
         return 0u;
     const size_t x = (PRISMANTA_SIM_WIDTH - PRISMANTA_READY_WIDTH) / 2u;
     const size_t bytes = PRISMANTA_READY_WIDTH * 4u;
     for (size_t y = 0; y < PRISMANTA_READY_HEIGHT; ++y) {
         size_t offset = ((PRISMANTA_READY_Y + y) * PRISMANTA_SIM_WIDTH + x) * 4u;
-        memcpy(rgba + offset, workspace.scratch + y * bytes, bytes);
+        memcpy(rgba + offset, workspace.pixels + y * bytes, bytes);
     }
     return prismanta_ready_ms(&g_sim_app);
 }

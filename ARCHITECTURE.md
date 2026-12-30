@@ -20,16 +20,16 @@ On Windows x64, `studio/build.ps1` sets `CGO_ENABLED=1` and `CC=zig cc -target x
 
 ## 2. Target Hardware Constraints: LUMIX G100D (V1.5)
 
-Measured with ARM GCC on the G100D V1.5 development build with aspect masks, borders and date imprint. Recheck the ELF symbols after firmware or toolchain changes.
+Measured with ARM GCC on the G100D V1.5 development build with a 1,024-entry catalog. Each film scan and LUT occupies one index entry. Recheck the ELF symbols after firmware or toolchain changes.
 
 | Region | Address Range | Limit | Usage | Remaining Headroom |
 | :--- | :--- | ---: | ---: | ---: |
-| `FARPOOL` data below the UI stack | `0x05340000..0x0537AFFF` | 241,664 B | 220,864 B | **20,800 B** |
-| `LDR` image, alignment and OSD workspace | `0x05380000..0x053E50BF` | 413,888 B | 394,944 B | **18,944 B** |
-| `LDR` (`.bss` + `g_state`) | `0x053E50C0..0x053EFFFF` | 44,864 B | 42,624 B | **2,240 B** |
+| `FARPOOL` data below the UI stack | `0x05340000..0x0537AFFF` | 241,664 B | 73,472 B | **168,192 B** |
+| `LDR` image, alignment and OSD workspace | `0x05380000..0x053E50BF` | 413,888 B | 368,256 B | **45,632 B** |
+| `LDR` (`.bss` + `g_state`) | `0x053E50C0..0x053EFFFF` | 44,864 B | 11,904 B | **32,960 B** |
 | `ui_task` RTOS Stack | ThreadX task stack | 12 KiB | — | Monitor via `-fstack-usage` |
 
-The 204,864-byte OSD workspace doubles as the reload staging area. The replacement file including its PMFT footer must be smaller than this area. The resident color strips live in `.bss` and the glyph rasterizer in `.far`. Neither overlaps the staging buffer. The stack and reload stub remain at fixed addresses.
+The 178,176-byte OSD workspace includes a 47,104-byte buffer shared by the LCD and card operations. Normal and fallback reloads borrow the space from `__osd_start` up to `__bss_start` (223,808 bytes in this build). The linker requires at least 192 KiB of staging capacity and checks that the image including its 16-byte PMFT footer fits with room to detect truncation. The resident color strips live in `.bss` and the glyph rasterizer in `.far`. The stack and reload stub remain at fixed addresses.
 
 Date imprint settings use byte 25 and the top two bits of byte 20 in the extended PMS2 header. Both PMS2 layouts store the aspect in bits 2–5 of byte 20 and the border and width in bits 1–4 of byte 21. Studio preserves these fields when rebuilding the library.
 

@@ -121,7 +121,6 @@ extern uint32_t __bss_end[];
 extern uint32_t __far_start[];
 extern uint32_t __far_data_end[];
 extern uint8_t __osd_start[];
-extern uint8_t __osd_end[];
 
 /* Assembly helpers and trampolines (entry.S) */
 extern void g100d_icache_inv_all(void);
@@ -178,9 +177,6 @@ _Static_assert(G100D_RELOAD_STUB_ADDR + G100D_RELOAD_STUB_MAX <= G100D_RELOAD_RE
                "reload stub exceeds reserved region");
 _Static_assert(G100D_UI_STACK_TOP <= G100D_RELOAD_CONTROL,
                "reload control overlaps UI stack");
-_Static_assert(G100D_BAND_BYTES <= PM_LAYOUT_BYTES, "OSD band must fit the shared SD workspace");
-_Static_assert(PRISMANTA_READY_WIDTH * PRISMANTA_READY_HEIGHT * 4u <= PM_LAYOUT_BYTES,
-               "Startup notification must fit the shared SD workspace");
 
 bool g100d_draw_osd(uint8_t *rgba, size_t capacity) {
     prismanta_fb_t fb = { PRISMANTA_SIM_WIDTH, PRISMANTA_SIM_HEIGHT, rgba };
@@ -198,6 +194,9 @@ static prismanta_library_t g_library
 /* Keep the resident color strips out of the reload staging area. */
 static pm_swatch_table_t g_swatches;
 static pm_workspace_t workspace __attribute__((section(".osd"), aligned(64)));
+_Static_assert(G100D_BAND_BYTES <= sizeof(workspace.pixels), "OSD band must fit the shared workspace");
+_Static_assert(PRISMANTA_INFO_WIDTH * PRISMANTA_INFO_HEIGHT * 4u <= sizeof(workspace.pixels),
+               "Live readout must fit the shared workspace");
 
 /* =========================================================================
  * Minimal freestanding memory & SD helpers
@@ -1140,38 +1139,24 @@ static bool reload_busy(void) {
     return !live_view() || atomic_load(&photo_busy) || atomic_load(&photo_pending);
 }
 
-static bool stage_update_image(uint32_t *out_len, const g100d_update_marker_t *marker) {
+/* The UI is idle during staging. Borrow the OSD and its unused tail up to
+ * the first live BSS byte for both normal reload and fallback. */
+static bool stage_image(const char *path, uint32_t *out_len, const g100d_update_marker_t *marker) {
     if (!out_len) return false;
     const uintptr_t start = (uintptr_t)__osd_start;
-    const uintptr_t end = (uintptr_t)__osd_end;
+    const uintptr_t end = (uintptr_t)__bss_start;
     if (end <= start) return false;
     uint32_t cap = (uint32_t)(end - start);
     if (cap > G100D_LDR_SIZE) cap = G100D_LDR_SIZE;
     if (cap < 16u) return false;
 
-    const int n = sd_read_file(G100D_UPDATE_STAGE_PATH, __osd_start, cap);
+    const int n = sd_read_file(path, __osd_start, cap);
     if (n < 8 || (uint32_t)n >= cap) return false;
     if (!g100d_verify_image(__osd_start, (size_t)n)) return false;
     if (marker) {
         if (marker->size != (uint32_t)n) return false;
         if (g100d_crc32(__osd_start, (size_t)n) != marker->crc32) return false;
     }
-    *out_len = (uint32_t)n;
-    return true;
-}
-
-static bool stage_backup_image(uint32_t *out_len) {
-    if (!out_len) return false;
-    const uintptr_t start = (uintptr_t)__osd_start;
-    const uintptr_t end = (uintptr_t)__osd_end;
-    if (end <= start) return false;
-    uint32_t cap = (uint32_t)(end - start);
-    if (cap > G100D_LDR_SIZE) cap = G100D_LDR_SIZE;
-    if (cap < 16u) return false;
-
-    const int n = sd_read_file(G100D_BACKUP_STAGE_PATH, __osd_start, cap);
-    if (n < 8 || (uint32_t)n >= cap) return false;
-    if (!g100d_verify_image(__osd_start, (size_t)n)) return false;
     *out_len = (uint32_t)n;
     return true;
 }
@@ -1215,7 +1200,7 @@ static bool start_reload(g100d_lcd_t *lcd, const g100d_update_marker_t *marker) 
 
     uint32_t len = 0u;
     /* Recording may have started while reading the candidate from the SD card. */
-    if (!stage_update_image(&len, marker) || reload_busy()) {
+    if (!stage_image(G100D_UPDATE_STAGE_PATH, &len, marker) || reload_busy()) {
         g100d_events_enable(&g_events, true);
         return false;
     }
@@ -1260,7 +1245,7 @@ static bool start_reload(g100d_lcd_t *lcd, const g100d_update_marker_t *marker) 
 static bool start_fallback_reload(void) {
     if (g_state.task_id < 1u || g_state.task_id > 511u) return false;
     uint32_t len = 0u;
-    if (!stage_backup_image(&len)) return false;
+    if (!stage_image(G100D_BACKUP_STAGE_PATH, &len, NULL)) return false;
     restore_runtime_hooks();
     if (!record_boot("starting_bak\n")) return false;
     if (!install_reload_stub((uint32_t)(uintptr_t)__osd_start, len, g_state.task_id)) {
@@ -1566,7 +1551,7 @@ static void ui_task(uint32_t argument) {
                 continue;
             }
             if (announce) {
-                showing = g100d_lcd_ready(&lcd, workspace.scratch, sizeof(workspace.scratch), g_app.lang_id);
+                showing = g100d_lcd_ready(&lcd, workspace.pixels, sizeof(workspace.pixels), g_app.lang_id);
                 pending = !showing && now - ready_since < 600u;
                 if (showing) {
                     painted = lcd.front;
@@ -1576,7 +1561,7 @@ static void ui_task(uint32_t argument) {
             } else if (g_app.menu_open && (changed || painted != lcd.front || stock != lcd.back)) {
                 /* No library calls during rendering. The SD transfer buffer is idle. */
                 if (painted != lcd.front || stock != lcd.back) previous.count = 0;
-                if (g100d_lcd_menu(&lcd, &g_app, workspace.scratch, sizeof(workspace.scratch), &previous)) {
+                if (g100d_lcd_menu(&lcd, &g_app, workspace.pixels, sizeof(workspace.pixels), &previous)) {
                     set_overlay_hidden(&overlay_hidden, true);
                     painted = lcd.front;
                     stock = lcd.back;
@@ -1608,7 +1593,7 @@ static void ui_task(uint32_t argument) {
                 view.current = lcd_shooting;
                 if (info.cached || prismanta_info_visible(&g_app))
                     g100d_lcd_info(&view, &info, &g_app,
-                                   workspace.scratch, sizeof(workspace.scratch));
+                                   workspace.pixels, sizeof(workspace.pixels));
                 const pm_frame_t f = still >> 16 ? g_library.frame : (pm_frame_t){0};
                 if (f.ratio || f.border || guides[0].front || guides[1].front)
                     g100d_lcd_guides(&view, guides, f, now);

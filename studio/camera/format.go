@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	limit         = 4096
+	limit         = film.MaxLibraryItems
 	layoutHeader  = 24
 	layoutRowSize = 12
 	indexHeader   = 12

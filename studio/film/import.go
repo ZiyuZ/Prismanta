@@ -37,7 +37,7 @@ func Import(paths []string) ([]LUT, error) {
 	var batch []LUT
 	budget := int64(maxInput)
 	for _, path := range paths {
-		items, err := readPath(path, &budget, maxItems-len(batch))
+		items, err := readPath(path, &budget, MaxLibraryItems-len(batch))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", filepath.Base(path), err)
 		}

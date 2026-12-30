@@ -14,6 +14,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/ZiyuZ/Prismanta/studio/film"
 	"golang.org/x/sys/windows"
 )
 
@@ -39,7 +40,7 @@ var read = windows.NewCallback(func(name *byte, ptr *byte, n uintptr) uintptr {
 	return uintptr(copy(unsafe.Slice(ptr, len(b)), b))
 })
 var write = windows.NewCallback(func(name *byte, ptr *byte, n uintptr) uintptr {
-	if name == nil || ptr == nil || n < 24 || n > 32+18*4096 {
+	if name == nil || ptr == nil || n < 24 || n > 32+18*film.MaxLibraryItems {
 		return ^uintptr(0)
 	}
 	key := windows.BytePtrToString(name)
