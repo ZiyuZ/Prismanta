@@ -270,39 +270,27 @@ func (d *USB) Eject(root string, report func(Progress)) error {
 		return err
 	}
 	var node, disk C.DWORD
-	err = retryEject(time.Sleep, func() windows.Errno {
-		return windows.Errno(C.pm_eject((*C.WCHAR)(unsafe.Pointer(p)), &node, &disk))
-	}, report)
-	switch err {
-	case windows.ERROR_BUSY:
-		return ErrEjectBusy
-	case windows.ERROR_DEVICE_NOT_CONNECTED:
-		return ErrTarget
-	}
-	return err
-}
-
-// Let Windows release the last open handles. Only a temporary veto gets
-// extra time. A missing or changed device must stop the sequence immediately.
-func retryEject(sleep func(time.Duration), attempt func() windows.Errno, report func(Progress)) error {
-	delays := [...]time.Duration{
-		750 * time.Millisecond, 750 * time.Millisecond, 1500 * time.Millisecond,
-		2 * time.Second, 2 * time.Second,
-	}
-	for i, delay := range delays {
+	// Allow exFAT to settle after the last write. A busy volume gets up
+	// to five attempts over seven seconds, each with the same device IDs.
+	delays := [...]int{1500, 500, 1000, 2000, 2000}
+	for i, ms := range delays {
 		if report != nil {
 			report(Progress{Done: i, Total: len(delays)})
 		}
-		sleep(delay)
-		code := attempt()
-		if code == 0 {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+		code := windows.Errno(C.pm_eject((*C.WCHAR)(unsafe.Pointer(p)), &node, &disk))
+		switch code {
+		case 0:
 			return nil
-		}
-		if code != windows.ERROR_BUSY {
+		case windows.ERROR_BUSY:
+			continue
+		case windows.ERROR_DEVICE_NOT_CONNECTED:
+			return ErrTarget
+		default:
 			return code
 		}
 	}
-	return windows.ERROR_BUSY
+	return ErrEjectBusy
 }
 
 type wire struct{ usb *C.pm_usb }
