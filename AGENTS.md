@@ -1,41 +1,31 @@
-# AGENTS.md — Prismanta Engineering Rules
+# Prismanta engineering guidelines
 
-Read this file before modifying any code in Prismanta.
+Before editing, read the relevant recipes in `justfile`. If `.local/AGENTS.md` exists, read it for checkout-specific preferences.
 
-## 1. Repository Hygiene & Directory Contract
+## Repository
 
-- **No `.local/` or `.cache/` pollution in tracked code**: Tracked source files, build scripts (`justfile`, `CMakeLists.txt`), and public docs (`README.md`, `README.zh-CN.md`, `ARCHITECTURE.md`) must never depend on untracked local paths or reference repos that won't exist on another contributor's machine.
-- **Public vs. Internal separation**: Keep `README.md` and `README.zh-CN.md` strictly user-facing—only document supported hardware/features. Store internal notes, task checklists, and personal helper scripts inside `.local/` (gitignored).
-- **NEVER** commit firmware dumps, private keys, compiled `.BIN`/`.elf`/`.dll`/`.exe` files, or anything under `.local/` or `.cache/`.
-- Do **not** introduce Python scripts for GUI, end-user installers, or new permanent tools; implement host tools in Go under `studio/` with narrow C interfaces where required.
+- Keep tracked code, build scripts and documentation usable from a clean checkout. Keep personal tools, notes and checklists in `.local/`.
+- Never commit private keys, firmware dumps, build artifacts (`.BIN`, `.elf`, `.dll`, `.exe`), or files under `.local/` or `.cache/`.
+- Keep both READMEs focused on supported hardware and features. Use Conventional Commits, e.g. `fix(studio): preserve card settings`.
 
-## 2. Camera Firmware Rules (`firmware/`)
+## Camera firmware
 
-- **Language**: Strict **C11** (`-std=c11`) + minimal ARM assembly (`targets/<model>/entry.S`).
-- **Zero `malloc`/`free`**: All buffers and state in `firmware/core/` must be statically allocated or backed by caller-provided fixed-capacity buffers.
-- **Strict HAL separation**: `firmware/core/` must **never** include target-specific headers (`g100d.h`, `gx80.h`), raw firmware addresses, or inline ARM assembly. All platform interactions go through `firmware/hal/hal.h`.
-- **Compiler warnings as errors**: All new C code must compile cleanly under `-Wall -Wextra -Werror -Wshadow -Wconversion`.
-- **Memory & stack discipline**:
-  - G100D `.bss` headroom is extremely tight (`384 B` in baseline v0.908) and `nova_task` stack is `12 KiB`.
-  - Avoid large stack arrays (`>= 512 B`) in functions; check `.su` output from `-fstack-usage` on ARM builds.
-  - Never modify linker scripts or pinned trampoline addresses without explicitly verifying symbol layout (`nm`/`size`).
-- **Hardware safety**: Never write Flash from camera runtime code; always verify original bytes before installing RAM hooks.
+- Use C11 and minimal ARM assembly in `targets/<model>/entry.S`. Compile cleanly with `-Wall -Wextra -Werror -Wshadow -Wconversion`.
+- Keep target headers, raw firmware addresses and assembly out of `firmware/core/`. Route platform access through `firmware/hal/hal.h`.
+- Use static or caller-provided fixed-capacity buffers in the core. No heap allocation.
+- Check current ARM build output for memory headroom. On G100D, check `.bss` and `FARPOOL` against the linker limits. The UI task has a 12 KiB stack. Avoid local arrays of 512 bytes or more and inspect `.su` files for stack usage.
+- Verify symbol layout with `nm` and `size` when changing linker scripts or pinned trampoline addresses.
+- Never write Flash from camera runtime code. Verify original bytes before installing RAM hooks.
 
-## 3. Host Rules (`studio/`)
+## Studio
 
-- **Thin UI shell**: Use MyGo for native controls and event wiring. Keep business logic in the camera, film, release and simulator packages.
-- **Dependencies**: Pin versions in `go.mod`. Check APIs against the selected module source.
-- **Native boundaries**: Use Zig as the C compiler for Cgo and the driver helper. Keep WinUSB and DLL calls in their platform packages. Check buffer lengths and never retain Go pointers across calls.
-- **Build target location**: Use `studio/target.ps1` to resolve the shared output tree from CMake presets.
+- Write desktop tools and installers in Go under `studio/`. Use MyGo for controls and event wiring. Keep business logic in the camera, film, release and simulator packages.
+- Keep UI copy concise and update Chinese and English together.
+- Pin dependencies in `go.mod` and check APIs against the pinned source. Resolve build paths through `studio/target.ps1`.
+- Use Zig for Cgo and the driver helper. Keep C interfaces narrow and WinUSB and DLL calls in platform packages. Validate buffer lengths and never retain Go pointers across calls.
 
-## 4. Development workflow
+## Data and verification
 
-- Treat development data and unpublished formats as disposable. Reset or regenerate them directly when needed. Do not create backups, migration code, or compatibility branches for them. Support at most the previous published format. This applies only to development artifacts, never to photos, user work, or production data.
-- During development, do not add or run automated tests by default. Prefer inspecting the affected code and building only what the user needs to try the change. Leave full suites to CI, release preparation, or explicit requests. Generate screenshots only when needed.
-- Actively delete obsolete, duplicate, slow, or low-value tests in the area being changed. Prefer deleting brittle wording, pixel-position, and click-through assertions over updating them. Avoid repeated full-library writes. Retain focused coverage for actual failures such as losing card settings. Preserve runtime safety checks and firmware memory limits.
-- Never claim hardware/camera execution succeeded unless actually tested on physical hardware by the user.
-
-## 5. Others
-
-- Use Conventional Commits (`feat`, `fix`, `refactor`, `docs`, `chore`, `test`, `release`, with optional scope such as `feat(g100d): ...` or `fix(studio): ...`) for all commit messages.
-- Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+- Regenerate disposable development data. Skip migrations for unpublished formats and support at most the previous published format. Protect photos, user work and production data.
+- Focus regression coverage on real failures such as lost card settings. Preserve runtime safety checks and firmware memory limits.
+- Distinguish build results and simulator observations from behavior verified on a physical camera.
