@@ -284,7 +284,7 @@ void prismanta_video_mode(prismanta_app_t *a, bool movie) {
     l->movie = movie;
     a->previous = a->lut_index;
     a->display_ms = 0;
-    if (!a->home && a->lut_index)
+    if (!a->home && a->tab_index <= PRISMANTA_TAB_LUTS && a->lut_index)
         a->tab_index = a->lut_index > l->films ? PRISMANTA_TAB_LUTS : PRISMANTA_TAB_FILMS;
 }
 

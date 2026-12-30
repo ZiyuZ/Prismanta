@@ -164,6 +164,10 @@ typedef struct {
     uint8_t trigger_mode;       /* prismanta_trigger_mode_t */
     uint8_t accent_mode;        /* prismanta_accent_t */
     uint8_t update_mode;        /* prismanta_update_mode_t */
+    /* Session navigation, never serialized with the camera preferences. */
+    uint8_t pref_row : 5;       /* One-based, zero until Settings is visited. */
+    uint8_t pref_focus : 2;
+    bool tune_top : 1;
 
     uint16_t previous;          /* Selection on entry to the shooting menu. */
     uint16_t display_ms;        /* Picker idle timeout or brief live-view label. */
@@ -176,6 +180,7 @@ typedef struct {
     uint8_t transparency : 2;  /* prismanta_transparency_t */
     bool collapsed : 1;
     uint8_t tune_first : 4;     /* First visible parameter, zero based. */
+    uint8_t tune_row : 4;       /* Last selected parameter in Tune (1-based). */
     bool peek_mode : 1;         /* Full-bleed DISP peek */
     bool grain_unavailable : 1; /* Preserve saved values if the target cannot apply grain. */
     bool update_available : 1;  /* Target found a valid pending update marker. */
@@ -188,6 +193,8 @@ typedef struct {
     bool temporary_tune : 1;
     uint8_t focus : 2;
     bool pref_help : 1;         /* DISP, only while browsing camera settings. */
+    bool film_top : 1;
+    bool lut_top : 1;
 } prismanta_app_t;
 
 /* Small read-only overlay shared by the LCD task and the simulator. */

@@ -80,7 +80,7 @@ func (l lang) infoOptions() []string {
 	return []string{l.t("短暂", "Brief"), l.t("常驻", "Always"), l.t("关", "Off")}
 }
 func (l lang) openOptions() []string {
-	return []string{l.t("上次使用", "Last used"), l.t("主菜单", "Main menu"), l.t("胶片模拟", "Film"), "LUT"}
+	return []string{l.t("上次位置", "Last position"), l.t("主菜单", "Main menu"), l.t("胶片模拟", "Film"), "LUT"}
 }
 func (l lang) bootOptions() []string {
 	return []string{l.t("完整", "Full"), l.t("短暂", "Brief"), l.t("关", "Off")}
