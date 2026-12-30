@@ -2,8 +2,7 @@ name: Prismanta release
 on:
   workflow_dispatch:
   push:
-    # One transition tag for Studio 0.3.0, then only vX.Y.Z.
-    tags: ['studio-v0.3.1', 'v[0-9]*.[0-9]*.[0-9]*']
+    tags: ['v[0-9]*.[0-9]*.[0-9]*']
 permissions:
   contents: read
 
@@ -30,9 +29,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd package
-          version="${GITHUB_REF_NAME#studio-}"
-          studio="Prismanta-Studio-${version#v}-windows-x64.zip"
+          studio="Prismanta-Studio-${GITHUB_REF_NAME#v}-windows-x64.zip"
           sha256sum --check "$studio.sha256"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --draft --title "Prismanta for LUMIX G100D $version" --generate-notes \
+            --draft --title "Prismanta for LUMIX G100D $GITHUB_REF_NAME" --generate-notes \
             "$studio" "$studio.sha256"

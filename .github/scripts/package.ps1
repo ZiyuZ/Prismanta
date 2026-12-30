@@ -6,8 +6,7 @@ $target = ./studio/target.ps1
 $env:GOCACHE = Join-Path $target 'mygo/cache'
 $version = (Get-Content -LiteralPath studio/release/VERSION -Raw).Trim()
 if ($version -cnotmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version" }
-# The published 0.3.0 updater only discovers studio-v tags.
-$tag = if ($version -eq '0.3.1') { 'studio-v0.3.1' } else { "v$version" }
+$tag = "v$version"
 $mode = if ($Release) { 'release' } else { 'rehearsal' }
 if ($Release -and ($env:GITHUB_REF -cne "refs/tags/$tag" -or $env:GITHUB_REPOSITORY -cne 'ZiyuZ/Prismanta')) {
     throw "Expected $tag on ZiyuZ/Prismanta"

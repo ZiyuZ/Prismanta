@@ -34,9 +34,9 @@ func firmwareStamp(v string, image []byte) string {
 	return fmt.Sprintf("%s %x", v, sha256.Sum256(image))
 }
 
-// The archive also serves as the in-app update for Studio 0.3.0.
+// Bundle creates the complete Studio distribution and in-app update.
 func Bundle(tag, dir, out string) error {
-	if !ValidFirmwareVersion(Version) || tag != "v"+Version && !(tag == "studio-v0.3.1" && Version == "0.3.1") {
+	if !ValidFirmwareVersion(Version) || tag != "v"+Version {
 		return invalid
 	}
 	image, fw, err := readImage(filepath.Join(dir, File))
