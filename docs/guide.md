@@ -1,0 +1,84 @@
+# Prismanta user guide
+
+[Back to README](../README.md) · [简体中文](guide.zh-CN.md)
+
+> [!WARNING]
+> Prismanta supports only the Panasonic LUMIX **DC-G100D** running stock firmware **V1.5 / MC3231**. Third-party firmware can cause camera malfunctions or data loss. Back up your card and fully charge the battery first. Keep USB connected during card writes and service mode communication. **Never switch off the camera or remove the battery or card during a camera firmware update or recovery.**
+
+<a id="install"></a>
+
+## Connect the camera, enter service mode and finish setup
+
+Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes Prismanta firmware for the G100D. Extract it to a writable folder, run `prismanta-studio.exe` and select **Install & Manage** on the welcome screen or **Install** in the title bar.
+
+- **New to Prismanta? Choose Try Prismanta (RAM).** Try film simulations and LUTs without rewriting the camera system. RAM activation ends when you remove the battery or the camera enters deep sleep after an extended period of inactivity. Your firmware and settings stay on the card.
+- **Install (Persistent)** installs a loader on the camera. With the Prismanta card inserted, Prismanta loads automatically after battery changes. You can try RAM first and install the loader later.
+
+Both methods require a **USB data cable**. A card reader can manage a card that already has Prismanta installed.
+
+1. Insert the SD card in the camera and choose an installation method. Turn on the camera, connect it via USB, select **PC (Storage)** and press **MENU/SET**. Choose your settings or library in Studio.
+2. For RAM installation, select **Write firmware and library**. For persistent installation, select **Next: Prepare firmware**. When needed, Studio downloads stock V1.5 from Panasonic, verifies it and prepares the files locally. Retry to resume an interrupted download, or select an original `G100DV15.zip` or `G100DV15.bin` file. Wait for safe ejection and leave USB connected.
+3. In shooting mode, press **Fn4**. If **AEL** appears at the bottom left of the screen, continue to the next step. Otherwise, hold Fn4 for about two seconds and select **AF/AE LOCK**. If the settings don’t open, go to **Custom → Operation → Fn Button Set → Setting in REC mode** and assign Fn4 there.
+4. Confirm the Fn4 setting in Studio. Switch off the camera, leaving the battery in place. Hold **Fn4 + WB + DISP** while switching on, then release the buttons. The shooting screen may still appear. Studio detects service mode automatically. If **Install driver** appears, read the [driver instructions](https://github.com/ZiyuZ/Prismanta/blob/main/docs/winusb.md).
+
+<p align="center">
+  <img src="assets/g100d-buttons.png" alt="G100D rear view with Fn4 at the upper left and WB and DISP at the lower right" width="404" /><br />
+  <em>Hold Fn4 + WB + DISP while switching on the camera to enter service mode.</em>
+</p>
+
+### Finish on the camera
+
+- **RAM** — After **Activation complete**, unplug USB and restart normally. If Prismanta no longer loads, leave the Prismanta card inserted, choose **Reactivate (RAM)**, connect USB and enter service mode using the same buttons. This preserves the card contents.
+- **Persistent** — When the wizard asks you to complete installation on the camera, **keep the camera on**, disconnect USB and press Playback ▶. At the firmware update prompt, press Left to select **Yes**, then **MENU/SET**. Wait for the camera to restart automatically. Prismanta removes the installer from the card on its first successful startup. If Studio detects an existing loader, follow its restart prompt instead.
+
+<a id="picture"></a>
+
+## See framing and date stamp examples
+
+| 2.39:1 framing guide | Classic orange date stamp · Medium |
+| --- | --- |
+| <img src="assets/aspect-guide.png" alt="Mountain peaks framed by thin lines and amber corners" width="440" /> | <img src="assets/date-stamp.png" alt="Beach sunset with an orange date in the bottom right" width="440" /> |
+
+- **Aspect** — A thin outline and amber corners mark the selected ratio. The scene outside the frame stays visible in live view. On the JPEG, this area turns black by default. Choose white under **JPEG bar color**, or select **Original** to keep the full image.
+- **Date stamp** — Choose Classic orange, Soft red or Warm yellow, then set the font, date format, size (Small, Medium or Large) and corner. The stamp uses the camera clock and appears only on the JPEG.
+
+<a id="lut"></a>
+
+## LUMIX Lab charts, creator samples and automatic Photo Style switching
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/discover-en-dark.webp" />
+    <img src="assets/discover-en-light.webp" alt="LUMIX Lab weekly and monthly charts for all LUTs, photos and video" width="900" />
+  </picture>
+</p>
+
+Open a LUT to see its base Photo Style and creator notes offline in English or Chinese. Select **Creator sample** in the photo picker to download and cache the original and graded photos. **Auto photo** uses the creator’s cached original when available and otherwise picks a built-in photo for the LUT. **Discover** compares the creator’s original and graded photos. **My LUTs** previews your edits on the original.
+
+Enable **Auto-switch only** to limit results to LUTs with automatic Photo Style switching. In **My LUTs**, choose a **Photo Style** for each LUT and sync to apply. **Approx.** indicates a similar style. **Unassigned** leaves the current camera style in place until you choose one.
+
+**Experimental V-Log L auto-switching** is available for VLOG-tagged LUTs with Photo Style set to **Default**. The firmware tries to select V-Log L, preserves custom styles already based on Log and restores the original style when the LUT is disabled. Changes wait until recording stops. For the first test, set ISO to 400 or higher and check the style, exposure and video luminance range before shooting. Automatic ISO and luminance range adjustments still need hardware verification. To control the style manually, select **Keep current style** in **My LUTs**. Without native Log, the firmware approximates log input for LUTs that require it.
+
+<a id="library"></a>
+
+## Featured LUTs, defaults and resetting Studio
+
+To use the featured LUTs, go to **Preferences → Library**, select **Featured** next to **LUTs to sync**, then sync with the camera. Studio keeps your other LUTs and edits.
+
+**Preferences → Restore library and preferences** resets films, LUTs and camera preferences in Studio, removing added and imported entries. Your original files stay intact. The camera changes only after you sync.
+
+To start over, choose **Preferences → Clear local settings**. After confirmation, Studio clears import and sync history, discards unsynced changes, resets all preferences and returns to Welcome. If a damaged configuration prevents startup, run `prismanta-studio.exe --reset`. To try the defaults temporarily, use `prismanta-studio.exe --fresh`.
+
+<a id="downloads"></a>
+
+## Download sources and verification
+
+**Download source** — In **Preferences → Download source**, choose **Auto**, **GitHub only**, **Mirror first** or **Custom**. Auto starts with GitHub and falls back to the third-party [GH-Proxy](https://gh-proxy.com/docs/github-accelerator) service (`gh-proxy.org`) on connection issues. It prefers the last successful automatic route for 24 hours. Mirror first and Custom fall back to GitHub. A custom HTTPS prefix must accept the full GitHub download URL after it. Interrupted downloads can resume when the server supports it.
+
+Mirrors serve only Prismanta update packages. Studio still needs access to the GitHub API to check versions and obtain SHA-256 digests. It discards mismatched downloads. Panasonic firmware downloads are separate.
+
+<a id="reset"></a>
+
+## Reset settings and restore the default library
+
+To reset your settings during an update or reinstall, select **Update and reset settings…** or **Rewrite and reset settings…**, then confirm with **Reset and write**. Studio and the camera will use the featured films, LUTs and default camera preferences bundled with this version of Studio. The menu language follows Studio and the shortcut returns to a short press of Fn4. Added LUTs and unsynced edits are removed from Studio. Photos and source files are kept. After safe ejection, disconnect and restart the camera before opening the menu so the previous firmware cannot save outdated settings.
