@@ -193,9 +193,9 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 				textButton(nil, t("使用读卡器", "Use card reader"), a.chooseReader)
 			}
 		case officialVersion:
-			primary(t("低于 V1.5，下载升级包", "Below V1.5 — Download update"), a.prepareOfficial)
+			primary(t("低于 V1.5，下载官方 V1.5 固件", "Below V1.5 — Download Panasonic V1.5 firmware"), a.prepareOfficial)
 		case officialReview:
-			primary(t("写入原厂升级包", "Write Panasonic update to card"), a.stageOfficial)
+			primary(t("将官方固件写入存储卡", "Write Panasonic firmware to card"), a.stageOfficial)
 		case restoreReview:
 			primary(t("下一步，连接相机", "Next: Connect camera"), func() {
 				w.status.Set("")

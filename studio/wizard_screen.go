@@ -257,6 +257,32 @@ func cameraScreen(title string, content func()) {
 	})
 }
 
+func versionDisplayDiagram(l lang) {
+	t := l.t
+	key := s.Of(row, s.Height(34), s.Padding(0, 12), s.Gap(5), s.BorderWidth(1, 1, 0, 1),
+		s.BorderColor(s.Hex("#bcbcbc")), s.Radius(7, 7, 0, 0))
+	ui.Column().Style(s.Width(404), s.Height(270), s.Padding(10, 16, 0, 16), s.Radius(6),
+		s.Background(s.Hex("#000000")), s.TextColor(s.Hex("#ffffff")), s.FontSize(18)).Children(func() {
+		ui.Text(t("版本显示", "Version Disp.")).Style(s.TextColor(s.Hex("#409dff")))
+		ui.Box().Style(grow)
+		ui.Row().Style(row, s.Width(s.Fill), s.FontSize(20)).Children(func() {
+			ui.Text(t("机身固件", "Firmware")).Style(grow)
+			ui.Text("Ver. *.*").Style(s.BorderWidth(2), s.BorderColor(lcdYellow), s.Padding(1, 6))
+		})
+		ui.Box().Style(grow)
+		ui.Row().Style(row, s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(key).Children(func() {
+				ui.Icon(glyph("M6 2L2 6L6 10 M2 6H10A3.5 3.5 0 0 1 10 13H6")).Style(s.Width(21), s.Height(21))
+			})
+			ui.Box().Style(grow)
+			ui.Row().Style(key).Children(func() {
+				ui.Icon(glyph("M12.5 12A6 6 0 1 1 13 5 M8 10A2 2 0 1 1 8 6A2 2 0 1 1 8 10 M12 7L15 8L12 9Z")).Style(s.Width(23), s.Height(23))
+				ui.Text(t("软件信息", "Software info"))
+			})
+		})
+	})
+}
+
 func screenDialog(width float32, content func()) {
 	ui.Column().Style(s.Width(width), s.AlignSelf(s.Center), s.Background(s.Hex("#28282a")),
 		s.BorderWidth(1), s.BorderColor(s.Hex("#87878a"))).Children(content)
@@ -828,14 +854,7 @@ func (a *studio) wizardDiagram(l lang, page wizardPage) {
 	case page.step == cameraUpdate:
 		cameraUpdateDiagram(l, w.restoring || page.route == officialRoute, w.reader)
 	case page.step == officialVersion:
-		cameraScreen(t("设置", "Setup"), func() {
-			screenDialog(312, func() {
-				ui.Column().Style(s.Padding(14, 18), s.Gap(10)).Children(func() {
-					ui.Text(t("版本显示", "Version Disp.")).Style(s.FontSize(19))
-					ui.Text(t("机身固件   Ver. 1.3（示例）", "Body   Ver. 1.3 (example)")).Style(s.TextColor(lcdYellow))
-				})
-			})
-		})
+		versionDisplayDiagram(l)
 	case page.route == officialRoute && page.step != connect && (page.step != cleanupCard || w.reader):
 		ui.Image(a.camera).Style(s.Width(404), s.Height(292))
 	case page.step == complete && (page.route == installPersistentRoute || w.activated):

@@ -96,7 +96,7 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 	case stagingLoader:
 		label = t("正在写入持久化安装包", "Writing persistent package")
 	case stagingOfficial:
-		label = t("正在写入松下原厂升级包", "Writing Panasonic update to card")
+		label = t("正在将松下官方固件写入存储卡", "Writing Panasonic firmware to card")
 	case stagingRestore:
 		label = t("正在写入原厂恢复包", "Writing stock restore package")
 	case activating:
@@ -201,7 +201,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 
 	case officialVersion:
 		heading(t("查看机身固件版本", "Check the body firmware version"))
-		ui.Text(t("打开相机，按 MENU/SET → 设置（扳手）→ 版本显示。请看机身版本，不是镜头版本。", "On the camera, open MENU/SET → Setup (wrench) → Version Disp. Check the body version, not the lens."))
+		ui.Text(t("打开相机，按 MENU/SET → 设置（扳手）→ 版本显示，查看机身版本号。", "On the camera, open MENU/SET → Setup (wrench) → Version Disp. to check the body firmware version."))
 		ui.Text(t("低于 V1.5：可升级至松下原厂 V1.5。", "Below V1.5 — Update to Panasonic V1.5."))
 		ui.Text(t("已是 V1.5：返回即可试用或安装 Prismanta。", "V1.5 — Go back to try or install Prismanta."))
 		ui.Text(t("高于 V1.5 或其他机型：请勿继续。", "Above V1.5 or a different model — Do not proceed.")).Style(s.TextColor(dangerText))
@@ -209,7 +209,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 	case officialReview:
 		heading(t("确认写入存储卡", "Confirm SD card"))
 		ui.Text(w.plan.Target.Drive + "   G100DV15.bin").Style(s.FontWeight(s.Bold))
-		ui.Text(t("只复制已校验的松下原厂 V1.5 升级包，不安装 Prismanta。", "Only the verified Panasonic V1.5 update will be copied. This does not install Prismanta."))
+		ui.Text(t("将已校验的松下官方 V1.5 固件复制到存储卡。", "Copy the verified Panasonic V1.5 firmware to the SD card."))
 		hint(t("请核对盘符，并确认机型为 DC-G100D、机身版本低于 V1.5。", "Check the drive and confirm your DC-G100D is running firmware below V1.5."))
 	case connect:
 		if w.intent.allowsReader() {
@@ -247,7 +247,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 	case prepareResources:
 		heading(t("准备原厂固件", "Prepare stock firmware"))
 		if w.intent == intentOfficial {
-			hint(t("从松下官网下载并校验 DC-G100D V1.5。也可选择原版 ZIP 或 BIN 文件。", "Download and verify DC-G100D V1.5 from Panasonic, or choose an original ZIP or BIN file."))
+			hint(t("正在准备松下官方 V1.5 固件。校验完成后，请按提示连接相机或读卡器。", "Once the Panasonic V1.5 firmware is verified, follow the prompts to connect your camera or card reader."))
 		} else {
 			ui.Text(t("正在从松下官方获取 G100D V1.5 原厂固件并在本机生成安装文件。仅首次需要，完成后将自动继续。", "Downloading official Panasonic G100D V1.5 firmware and preparing local files. Only needed once; setup continues automatically.")).Style(s.FontSize(15))
 		}
