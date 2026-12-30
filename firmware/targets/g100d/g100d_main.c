@@ -652,6 +652,7 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
          * On a failed wait the stock completion still belongs to the caller. */
         if (fw_still_wait() != 0) goto finish;
     }
+    const bool separate = q[5] != q[12] || q[6] != q[13];
     if (valid) {
         const unsigned diff = (level >> 2) & 3u;
         const unsigned hal = (level >> 4) & 3u;
@@ -661,15 +662,8 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
         void *sc_obj = need ? still_scratch_alloc((uint32_t)need, &sc_cpu, &sc_len, NULL) : NULL;
         const bool process = (sc_obj && sc_cpu) || (level >> 6);
         if (direct) {
-            if (!(level & 3u) && (q[5] != q[12] || q[6] != q[13])) {
-                rc = fw_still_copy(q);
-                if (rc) {
-                    still_scratch_free(sc_obj, sc_cpu, sc_len);
-                    rc = fw_still_submit(q, complete);
-                    goto finish;
-                }
-            }
-            if (process) {
+            if (!(level & 3u) && separate) rc = fw_still_copy(q);
+            if (!rc && process) {
                 uint8_t *y = (uint8_t *)(uintptr_t)p.y;
                 int8_t *uv = (int8_t *)(uintptr_t)p.uv;
                 fw_still_flush(y, p.y_len);
@@ -687,6 +681,9 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
             void *b_obj = process
                           ? still_scratch_alloc(b_need, &b_cpu, &b_len, &b_raw)
                           : NULL;
+            /* A failed allocation or read leaves an in-place or post-grain
+             * destination intact. A failed write-back may overwrite it. */
+            bool ready = !separate || (level & 3u);
             if (b_obj && b_cpu && b_raw) {
                 uint32_t bq[21];
                 for (unsigned i = 0u; i < 21u; ++i) bq[i] = q[i];
@@ -708,24 +705,21 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
                     bq[6] = b_raw + p.y_len;
                     bq[12] = q[12];
                     bq[13] = q[13];
-                    (void)fw_still_copy(bq);
-                } else if (!(level & 3u) && (q[5] != q[12] || q[6] != q[13])) {
-                    (void)fw_still_copy(q);
+                    rc = fw_still_copy(bq);
+                    ready = rc == 0;
                 }
-                still_scratch_free(b_obj, b_cpu, b_len);
-            } else if (!(level & 3u) && (q[5] != q[12] || q[6] != q[13])) {
-                (void)fw_still_copy(q);
             }
+            still_scratch_free(b_obj, b_cpu, b_len);
+            if (!ready && separate) rc = fw_still_copy(q);
         }
         still_scratch_free(sc_obj, sc_cpu, sc_len);
-    } else if (!(level & 3u) && (q[5] != q[12] || q[6] != q[13])) {
+    } else if (!(level & 3u) && separate) {
         rc = fw_still_copy(q);
-        if (rc) {
-            rc = fw_still_submit(q, complete);
-            goto finish;
-        }
     }
-    complete();
+    /* Do not signal success for an incomplete destination or submit an
+     * already consumed grain job a second time. */
+    if (!rc) complete();
+    else if (separate && !(level & 3u)) rc = fw_still_submit(q, complete);
 finish:
     atomic_store(&photo_busy, false);
     return rc;
