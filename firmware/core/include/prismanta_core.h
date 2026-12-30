@@ -106,7 +106,8 @@ typedef enum {
     PRISMANTA_UPDATE_PROMPT = 0,
     PRISMANTA_UPDATE_OFF    = 1,
     PRISMANTA_UPDATE_AUTO   = 2,
-    PRISMANTA_UPDATE_COUNT  = 3,
+    PRISMANTA_UPDATE_ON_MENU = 3,
+    PRISMANTA_UPDATE_COUNT  = 4,
 } prismanta_update_mode_t;
 
 /* Layout byte 19, bits 2–3. Zero is the default for existing cards. */

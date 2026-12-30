@@ -19,7 +19,20 @@ type preferences struct {
 }
 
 // Keep presentation order independent of PMS2's numeric values.
-var modeValues = []int{film.Prompt, film.Auto, film.Off}
+var modeValues = []int{film.Auto, film.OnMenu, film.Prompt, film.Off}
+
+func (l lang) updateMode(mode int) string {
+	switch mode {
+	case film.Auto:
+		return l.t("回到取景时", "On live view")
+	case film.OnMenu:
+		return l.t("打开菜单时", "On menu open")
+	case film.Prompt:
+		return l.t("仅提示", "Notify only")
+	default:
+		return l.t("关", "Off")
+	}
+}
 var transparencyValues = []int{film.TransparencyLow, film.TransparencyMedium, film.TransparencyHigh}
 
 func (l lang) shortcut(p film.Preferences) string {
@@ -176,7 +189,11 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 						case "video":
 							p.video(l)
 						case "firmware":
-							choice(t("打开菜单时检查固件更新", "Check for firmware updates on menu open"), p.update, t("提示", "Prompt"), t("自动", "Auto"), t("关", "Off"))
+							options := make([]string, len(modeValues))
+							for i, mode := range modeValues {
+								options[i] = l.updateMode(mode)
+							}
+							choice(t("加载新固件", "Load new firmware"), p.update, options...)
 						}
 					})
 				})

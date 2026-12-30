@@ -141,7 +141,9 @@ Mirrors serve only Prismanta update packages. Studio still needs access to the G
 
 1. Connect via USB and select **PC (Storage)**, or insert an existing Prismanta card into a reader, choose **Use card reader** and select the root of the card.
 2. Check the drive and version, then select **Update and keep settings** or **Rewrite and keep settings** for the same version. Open **More actions** to disable or enable Prismanta, restore a backup or remove a staged package.
-3. For USB, disconnect when prompted and open the Prismanta menu. If camera update checks are off, select **Settings → Firmware → Reload firmware**. For a reader, safely eject the card, insert it with the camera off and then switch on.
+3. For USB, disconnect when prompted and wait a moment in live view. If the firmware doesn't load automatically, open the Prismanta menu and select **Settings → Firmware → Reload firmware**. For a reader, safely eject the card, insert it with the camera off and then switch on.
+
+Under **Settings → Firmware → Load new firmware**, choose **Live view** (the default) or **Menu open** to load updates automatically. You can also select **Notify only** or **Off**. Updates keep your existing preference.
 
 To reset your settings during an update or reinstall, select **Update and reset settings…** or **Rewrite and reset settings…**, then confirm with **Reset and write**. Studio and the camera will use the featured films, LUTs and default camera preferences bundled with this version of Studio. The menu language follows Studio and the shortcut returns to a short press of Fn4. Added LUTs and unsynced edits are removed from Studio. Photos and source files are kept. After safe ejection, disconnect and restart the camera before opening the menu so the previous firmware cannot save outdated settings.
 

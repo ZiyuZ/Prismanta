@@ -1187,7 +1187,7 @@ static bool pm_trigger_hold(uint8_t mode) {
 }
 
 static const uint8_t pm_update_order[PRISMANTA_UPDATE_COUNT] = {
-    PRISMANTA_UPDATE_PROMPT, PRISMANTA_UPDATE_AUTO, PRISMANTA_UPDATE_OFF,
+    PRISMANTA_UPDATE_AUTO, PRISMANTA_UPDATE_ON_MENU, PRISMANTA_UPDATE_PROMPT, PRISMANTA_UPDATE_OFF,
 };
 
 static const uint8_t pm_transparency_order[PRISMANTA_TRANSPARENCY_COUNT] = {
@@ -1197,8 +1197,9 @@ static const uint8_t pm_transparency_order[PRISMANTA_TRANSPARENCY_COUNT] = {
 static const char *pm_update_label(uint8_t lang, uint8_t mode) {
     switch (mode) {
         case PRISMANTA_UPDATE_OFF:  return pm_tr(lang, "关", "Off");
-        case PRISMANTA_UPDATE_AUTO: return pm_tr(lang, "自动", "Auto");
-        default:                    return pm_tr(lang, "提示", "Prompt");
+        case PRISMANTA_UPDATE_AUTO: return pm_tr(lang, "回到取景时", "Live view");
+        case PRISMANTA_UPDATE_ON_MENU: return pm_tr(lang, "打开菜单时", "Menu open");
+        default:                    return pm_tr(lang, "仅提示", "Notify only");
     }
 }
 
@@ -1944,7 +1945,8 @@ static int pm_pref_count(int row) {
     switch (row) {
         case PREF_KEY: return PRISMANTA_TRIGGER_KEYS;
         case PREF_HIDE: case PREF_OPEN: return 4;
-        case PREF_INFO: case PREF_BOOT: case PREF_TRANSPARENCY: case PREF_UPDATE: return 3;
+        case PREF_INFO: case PREF_BOOT: case PREF_TRANSPARENCY: return 3;
+        case PREF_UPDATE: return PRISMANTA_UPDATE_COUNT;
         case PREF_RELOAD: return 1;
         default: return 2;
     }
@@ -2049,7 +2051,7 @@ static const char *const pm_pref_help[PREFS_ROWS][2] = {
     [PREF_GATE] = {"使用 MP4 录制 4:3 视频时请关闭 4K 照片","Use MP4 and turn off 4K Photo for 4:3 video"},
     [PREF_SCAN] = {"微调快门频率可减少视频闪烁","Fine-tune shutter to reduce flicker"},
     [PREF_HZ] = {"仅在视频 M / S 模式生效","Video M / S mode only"},
-    [PREF_UPDATE] = {"自动模式下发现更新即重载","Auto reloads when an update is found"},
+    [PREF_UPDATE] = {"仅提示模式下打开菜单时显示更新提示","Notify only shows a message on menu open"},
     [PREF_RELOAD] = {"重载卡上的 Prismanta 固件","Reload Prismanta from the card"}
 };
 static const char *const pm_pref_hint[PREFS_ROWS][2] = {
@@ -2061,7 +2063,7 @@ static const char *const pm_pref_hint[PREFS_ROWS][2] = {
     [PREF_GATE] = {"切换 4K 画幅后进入回放再返回取景","Enter and exit playback to apply 4K framing"},
     [PREF_SCAN] = {"仅在视频 M / S 模式生效","Video M / S mode only"},
     [PREF_HZ] = {"SET + 拨轮 0.1 Hz / 左右键 10 Hz","SET + dial 0.1 Hz / L/R 10 Hz"},
-    [PREF_UPDATE] = {"打开菜单时检查卡上的固件更新","Check the card for updates when the menu opens"}
+    [PREF_UPDATE] = {"设置新固件的自动加载方式","Choose when to load new firmware from the card"}
 };
 
 static void pm_draw_pref_help(const prismanta_app_t *a, pm_layer_t *fb, int row, int lang) {
@@ -2095,7 +2097,7 @@ static void pm_draw_tab_prefs(const prismanta_app_t *a, pm_layer_t *fb) {
         {"透明度","Transparency"},{"自动收起","Auto-hide"},{"效果显示","Show effect"},{"文字大小","Text size"},
         {"菜单入口","Open to"},{"开机恢复","Restore"},{"启动提示","Notice"},
         {"色彩","Color"},{"录像时长","Rec. time"},{"Open Gate","Open Gate"},{"同步扫描","Sync scan"},{"快门频率","Shutter Hz"},
-        {"检查固件更新","Check for updates"},{"重新加载固件","Reload firmware"}
+        {"加载新固件","Load new firmware"},{"重新加载固件","Reload firmware"}
     };
     const int row = pm_clamp_i32((int)a->row_index-1, 0, PREFS_ROWS-1);
     const int group = pm_pref_group(row);
@@ -2282,7 +2284,7 @@ void prismanta_app_init(prismanta_app_t *app, const prismanta_hal_t *hal) {
     app->guide_safe = 0u;
     app->trigger_mode = (uint8_t)PRISMANTA_TRIGGER_FN4_CLICK;
     app->accent_mode = (uint8_t)PRISMANTA_ACCENT_AMBER;
-    app->update_mode = (uint8_t)PRISMANTA_UPDATE_PROMPT;
+    app->update_mode = (uint8_t)PRISMANTA_UPDATE_AUTO;
     app->auto_apply = 1u;
     app->half_shutter_exit = 1u;
     app->update_available = 0u;

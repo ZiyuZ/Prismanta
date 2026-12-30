@@ -235,7 +235,6 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 	}
 	toggle := func(on bool) string { return []string{t("关", "Off"), t("开", "On")}[option(on)] }
 	language := func(en bool) string { return lang(en).t("简体中文", "English") }
-	mode := []string{film.Prompt: t("提示", "Prompt"), film.Auto: t("自动", "Auto"), film.Off: t("关", "Off")}
 	c, d := p.Camera.Preferences, p.Local.Preferences
 	transparency := l.transparencyOptions()
 	add(t("菜单背景透明度", "Menu background transparency"), transparency[slices.Index(transparencyValues, c.Transparency)], transparency[slices.Index(transparencyValues, d.Transparency)])
@@ -253,7 +252,7 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 	add(t("快门频率", "Shutter frequency"), frequencyLabel(c.ShutterHz10), frequencyLabel(d.ShutterHz10))
 	add(t("菜单快捷键", "Shortcut"), l.shortcut(c), l.shortcut(d))
 	add(t("菜单语言", "Menu language"), language(c.English), language(d.English))
-	add(t("固件更新检查", "Firmware updates"), mode[c.UpdateMode], mode[d.UpdateMode])
+	add(t("加载新固件", "Load new firmware"), l.updateMode(c.UpdateMode), l.updateMode(d.UpdateMode))
 	add(t("开机恢复上次效果", "Restore on startup"), toggle(c.RestoreLast), toggle(d.RestoreLast))
 	add(t("半按快门退出菜单", "Half-press to exit"), toggle(c.HalfExit), toggle(d.HalfExit))
 	cFilms, cQuick := selectionCounts(p.Camera)

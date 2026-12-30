@@ -994,31 +994,16 @@ static bool read_update_marker(g100d_update_marker_t *out) {
     return g100d_update_marker_parse((const char *)g_cfg_buf, (size_t)n, out);
 }
 
-static void acknowledge_update_marker(void) {
+static bool acknowledge_update_marker(void) {
     g100d_update_marker_t marker;
-    if (read_update_marker(&marker)) {
-        (void)sd_write_file(G100D_UPDATE_MARKER_PATH, "done\n");
-    }
+    return !read_update_marker(&marker) || sd_write_file(G100D_UPDATE_MARKER_PATH, "done\n") == 5;
 }
 
-static void check_update_on_menu_open(void) {
-    if (g_app.update_mode == (uint8_t)PRISMANTA_UPDATE_OFF) {
-        g_app.update_available = 0u;
-        return;
-    }
-    if (movie_recording()) return;
-    g100d_update_marker_t marker;
-    if (read_update_marker(&marker)) {
-        g_app.update_available = 1u;
-        if (g_app.update_mode == (uint8_t)PRISMANTA_UPDATE_AUTO) {
-            g_app.reload_requested = 1u;
-        }
-    } else {
-        g_app.update_available = 0u;
-    }
+static bool reload_busy(void) {
+    return !live_view() || atomic_load(&photo_busy) || atomic_load(&photo_pending);
 }
 
-static bool stage_update_image(uint32_t *out_len) {
+static bool stage_update_image(uint32_t *out_len, const g100d_update_marker_t *marker) {
     if (!out_len) return false;
     const uintptr_t start = (uintptr_t)__osd_start;
     const uintptr_t end = (uintptr_t)__osd_end;
@@ -1027,17 +1012,15 @@ static bool stage_update_image(uint32_t *out_len) {
     if (cap > G100D_LDR_SIZE) cap = G100D_LDR_SIZE;
     if (cap < 16u) return false;
 
-    g100d_update_marker_t marker;
-    const bool have_marker = read_update_marker(&marker);
     /* Staging borrows the OSD pool, including the resident color strips.
      * On rejection, use cached LUTs until the library is mounted again. */
     g_library.swatches = NULL;
     const int n = sd_read_file(G100D_UPDATE_STAGE_PATH, __osd_start, cap);
     if (n < 8 || (uint32_t)n >= cap) return false;
     if (!g100d_verify_image(__osd_start, (size_t)n)) return false;
-    if (have_marker) {
-        if (marker.size != (uint32_t)n) return false;
-        if (g100d_crc32(__osd_start, (size_t)n) != marker.crc32) return false;
+    if (marker) {
+        if (marker->size != (uint32_t)n) return false;
+        if (g100d_crc32(__osd_start, (size_t)n) != marker->crc32) return false;
     }
     *out_len = (uint32_t)n;
     return true;
@@ -1085,8 +1068,8 @@ static bool install_reload_stub(uint32_t src, uint32_t len, uint32_t task_id) {
 }
 
 /* Returns only when the candidate image was rejected before teardown. */
-static bool start_reload(g100d_lcd_t *lcd) {
-    if (!lcd || movie_recording() || atomic_load(&photo_busy) || atomic_load(&photo_pending)) return false;
+static bool start_reload(g100d_lcd_t *lcd, const g100d_update_marker_t *marker) {
+    if (!lcd || reload_busy()) return false;
     if (g_state.task_id < 1u || g_state.task_id > 511u) return false;
 
     if (g_app.menu_open) prismanta_app_close_menu(&g_app);
@@ -1099,8 +1082,7 @@ static bool start_reload(g100d_lcd_t *lcd) {
 
     uint32_t len = 0u;
     /* Recording may have started while reading the candidate from the SD card. */
-    if (!stage_update_image(&len) || movie_recording() || atomic_load(&photo_busy) ||
-        atomic_load(&photo_pending)) {
+    if (!stage_update_image(&len, marker) || reload_busy()) {
         g100d_events_enable(&g_events, true);
         return false;
     }
@@ -1114,7 +1096,7 @@ static bool start_reload(g100d_lcd_t *lcd) {
      * the old image before the reloader starts overwriting it. */
     (void)ui_delay(150u);
 
-    const bool armed_boot = !atomic_load(&photo_busy) && record_boot("starting\n");
+    const bool armed_boot = !reload_busy() && record_boot("starting\n");
     if (!armed_boot ||
         !install_reload_stub((uint32_t)(uintptr_t)__osd_start, len, g_state.task_id)) {
         if (armed_boot) {
@@ -1279,6 +1261,8 @@ static void ui_task(uint32_t argument) {
     prismanta_film_strip_t previous;
     previous.count = 0;
     uint32_t ready_since = 0u, shown_at = 0u;
+    uint32_t last_live = 0u, idle_since = 0u;
+    bool check_on_idle = false, allow_auto = false;
     g100d_info_t info;
     zero_bytes(&info, sizeof(info));
     bool pending = prismanta_ready_ms(&g_app) != 0u, showing = false, warm_fonts = true;
@@ -1319,7 +1303,7 @@ static void ui_task(uint32_t argument) {
                 if ((g_state.boot_flags & PRISM_FLAG_FALLBACK_BAK) != 0u) {
                     (void)record_boot("ok_bak " PRISMANTA_BUILD_VERSION "\n");
                 } else if (record_boot("ok " PRISMANTA_BUILD_VERSION "\n")) {
-                    acknowledge_update_marker();
+                    allow_auto = acknowledge_update_marker();
                 }
                 if ((g_state.boot_flags & PRISM_FLAG_LOADER_ARMED) != 0u) {
                     uint8_t upd_hdr[G100D_UPD_HEADER_LEN];
@@ -1336,17 +1320,42 @@ static void ui_task(uint32_t argument) {
         if (before_movie != g_library.movie) zero_bytes(&info,sizeof(info));
         const bool shooting = live_view();
         bool changed = g100d_dispatch(&g_events, &g_app, now, shooting);
-        if (g_app.menu_open && !was_menu_open) {
-            zero_bytes(&info, sizeof(info));
-            const uint8_t before = g_app.update_available;
-            check_update_on_menu_open();
-            if (before != g_app.update_available) changed = true;
-        }
+        const bool opened = g_app.menu_open && !was_menu_open;
+        if (opened) zero_bytes(&info, sizeof(info));
         was_menu_open = g_app.menu_open != 0u;
-        if (g_app.reload_requested) {
+
+        /* USB storage takes the camera out of live view. Check once after
+         * returning, never poll the card while the host may own it. */
+        const bool automatic = g_app.update_mode == PRISMANTA_UPDATE_AUTO;
+        if (shooting) {
+            if (last_live && now - last_live >= 1000u && automatic && allow_auto) {
+                check_on_idle = true;
+                idle_since = now;
+            }
+            last_live = now;
+        }
+        if (g_app.menu_open || !automatic) check_on_idle = false;
+        if (check_on_idle && (!shooting || changed || g_events.input.held ||
+            atomic_load(&photo_busy) || atomic_load(&photo_pending) ||
+            atomic_load(&font_pending) || atomic_load(&style_pending))) idle_since = now;
+
+        g100d_update_marker_t marker;
+        const g100d_update_marker_t *request = NULL;
+        if (opened || (check_on_idle && now - idle_since >= 800u)) {
+            check_on_idle = false;
+            const uint8_t before = g_app.update_available;
+            g_app.update_available = g_app.update_mode != PRISMANTA_UPDATE_OFF &&
+                                     !reload_busy() && read_update_marker(&marker);
+            if (before != g_app.update_available) changed = true;
+            if (g_app.update_available && allow_auto &&
+                (automatic || g_app.update_mode == PRISMANTA_UPDATE_ON_MENU)) request = &marker;
+        }
+        if (g_app.reload_requested || request) {
+            /* Only an explicit reload may proceed without a Studio request. */
+            if (!request && read_update_marker(&marker)) request = &marker;
             g_app.reload_requested = 0u;
             set_overlay_hidden(&overlay_hidden, false);
-            (void)start_reload(&lcd);
+            (void)start_reload(&lcd, request);
             /* Rejected candidate: the old image is intact and the stock view
              * was restored; resume the live loop without painting the menu. */
             g100d_events_enable(&g_events, true);

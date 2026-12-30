@@ -132,7 +132,7 @@ func decodeLayout(b []byte, file int) (layout, error) {
 		header, stride = videoHeader, videoRowSize
 	}
 	n := len(b) - header
-	if n < stride || n > stride*limit || n%stride != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > film.Auto || b[23]>>2&3 == 3 || b[23]>>6 == 3 {
+	if n < stride || n > stride*limit || n%stride != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > film.OnMenu || b[23]>>2&3 == 3 || b[23]>>6 == 3 {
 		return l, ErrInvalid
 	}
 	count := n / stride

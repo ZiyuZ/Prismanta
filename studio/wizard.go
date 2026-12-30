@@ -435,10 +435,12 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			heading(t("固件已写入", "Firmware written"))
 			if w.reader {
 				ui.Text(t("安全弹出存储卡，装回已关机的相机后再开机。", "Safely eject the card, insert it while the camera is off, then switch it on."))
-			} else if w.plan != nil && w.plan.Preferences.UpdateMode == film.Off {
-				ui.Text(t("拔下 USB 线，在机身 Prismanta 设置中选择「重载固件」。", "Disconnect USB and choose Reload firmware in Prismanta settings on the camera."))
+			} else if w.plan != nil && w.plan.Preferences.UpdateMode == film.Auto {
+				ui.Text(t("请拔下 USB 线，回到取景画面后稍等片刻。若未自动加载，请打开 Prismanta 菜单。", "Disconnect USB and wait a moment in live view. If the firmware doesn't load automatically, open the Prismanta menu."))
+			} else if w.plan != nil && w.plan.Preferences.UpdateMode == film.OnMenu {
+				ui.Text(t("请拔下 USB 线，打开 Prismanta 菜单即可加载新固件。", "Disconnect USB and open the Prismanta menu to load the new firmware."))
 			} else {
-				ui.Text(t("拔下 USB 线并打开 Prismanta 菜单。根据机身设置，固件将提示或自动重载。", "Disconnect USB and open the Prismanta menu. Reload will be prompted or automatic according to camera settings."))
+				ui.Text(t("请拔下 USB 线，在机身 Prismanta 菜单中选择「设置 → 固件 → 重新加载固件」。", "Disconnect USB and choose Settings → Firmware → Reload firmware in the Prismanta menu."))
 			}
 		}
 	}
@@ -481,7 +483,7 @@ func (a *studio) connectionStatus(l lang, st step) {
 	}
 	ui.DynamicOn(w.status.Get, func(state string) {
 		if state == "no-image" {
-			ui.Text(t("未找到本机固件。请点击下方「选择固件文件」。", "No local firmware found. Click Choose firmware below.")).Style(muted)
+			ui.Text(t("未找到 Studio 自带固件。请点击下方「选择固件文件」。", "Bundled firmware not found. Click Choose firmware below.")).Style(muted)
 			return
 		}
 		if state == "timeout" || state == "error" || state == "busy" {

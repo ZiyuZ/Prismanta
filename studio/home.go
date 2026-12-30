@@ -59,7 +59,7 @@ func (a *studio) devicePane(l lang) {
 		info(t("适用原厂版本", "Supported firmware"), "V1.5")
 		ui.DynamicOn(a.firmware.Get, func(fw string) {
 			if fw != "" {
-				firmware(t("本机固件", "Local firmware"), fw)
+				firmware(t("Studio 自带固件", "Studio firmware"), fw)
 			}
 		})
 		ui.DynamicOn(a.connection.Get, func(c camera.Connection) {
