@@ -134,7 +134,7 @@ func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 		case complete:
 			idx = 4
 		}
-		return t("安装 Prismanta（RAM）", "Install Prismanta (RAM)"),
+		return t("试用 Prismanta（RAM）", "Try Prismanta (RAM)"),
 			[]string{source, t("选择配置", "Configure"), t("设置按键", "Fn4 key"), t("临时激活", "Activate"), finish}, idx
 	case reactivateRoute:
 		if p.step == eject {

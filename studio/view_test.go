@@ -180,7 +180,7 @@ func captureWizard(t *testing.T) {
 	click("完成")
 	wait(chooseAction)
 
-	click("安装（RAM）")
+	click("试用（RAM）")
 	wait(connect)
 	click("下一步")
 	wait(review)
@@ -266,7 +266,7 @@ func captureStudio(t *testing.T) {
 	click("重新激活（RAM）")
 	snap("reactivate")
 	click("返回")
-	click("安装（RAM）")
+	click("试用（RAM）")
 	version := release.Version
 	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version}, false)
 	tt.Frame()

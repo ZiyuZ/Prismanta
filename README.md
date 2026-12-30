@@ -33,7 +33,7 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
 
 Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes Prismanta firmware for the G100D. Extract it to a writable folder, run `prismanta-studio.exe` and select **Install & Manage** on the welcome screen or **Install** in the title bar.
 
-- **For your first installation, we recommend Install (RAM).** Try film simulations and LUTs without rewriting the camera system. Removing the battery clears activation but leaves the firmware and settings on the card.
+- **New to Prismanta? Choose Try Prismanta (RAM).** Try film simulations and LUTs without rewriting the camera system. RAM activation ends when you remove the battery or the camera enters deep sleep after an extended period of inactivity. Your firmware and settings stay on the card.
 - **Install (Persistent)** installs a loader on the camera. With the Prismanta card inserted, Prismanta loads automatically after battery changes. You can try RAM first and install the loader later.
 
 <p align="center">
@@ -57,7 +57,7 @@ Both methods require a **USB data cable**. A card reader can manage a card that 
 
 ### Finish on the camera
 
-- **RAM** — After **Activation complete**, unplug USB and restart normally. If power is lost, leave the Prismanta card inserted, choose **Reactivate (RAM)**, connect USB and enter service mode using the same buttons. This preserves the card contents.
+- **RAM** — After **Activation complete**, unplug USB and restart normally. If Prismanta no longer loads, leave the Prismanta card inserted, choose **Reactivate (RAM)**, connect USB and enter service mode using the same buttons. This preserves the card contents.
 - **Persistent** — When the wizard asks you to complete installation on the camera, **keep the camera on**, disconnect USB and press Playback ▶. At the firmware update prompt, press Left to select **Yes**, then **MENU/SET**. Wait for the camera to restart automatically. Prismanta removes the installer from the card on its first successful startup. If Studio detects an existing loader, follow its restart prompt instead.
 
 In shooting mode, briefly press **Fn4** to open the menu with the default shortcut. If service mode communication is interrupted, follow the wizard to re-enter service mode.

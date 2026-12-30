@@ -175,12 +175,12 @@ func (a *studio) installContent(l lang, page wizardPage) {
 	switch st {
 	case chooseAction:
 		a.actionChoice(filmIcon,
-			t("安装（RAM）", "Install (RAM)"),
-			t("适合试用。不改写机身系统，取出电池后需重新激活。", "Try it without system changes. Reactivate after battery removal."),
+			t("试用（RAM）", "Try Prismanta (RAM)"),
+			t("不改写机身系统。取出电池或相机进入深度休眠后，需重新激活。", "No system changes. Reactivate after deep sleep or battery removal."),
 			intentInstallRAM)
 		a.actionChoice(installIcon,
 			t("安装（持久化）", "Install (Persistent)"),
-			t("适合长期使用。在机身安装加载器，换电池后自动加载。", "Installs a loader on the camera. Loads after battery changes."),
+			t("在机身安装加载器。使用这张存储卡时，开机自动加载。", "Installs a loader. Prismanta starts automatically with this card."),
 			intentInstallPersistent)
 		a.actionChoice(settingsIcon,
 			t("更新与管理存储卡", "Update & manage SD card"),
@@ -188,7 +188,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			intentManageCard)
 		a.actionChoice(glyph("M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"),
 			t("重新激活（RAM）", "Reactivate (RAM)"),
-			t("断电后直接进入工程模式恢复激活", "Jump straight to service mode"),
+			t("使用原来的存储卡，无需重新安装", "Use your existing card without reinstalling Prismanta"),
 			intentReactivate)
 		rule()
 		a.actionChoice(resetIcon,
@@ -318,7 +318,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 
 	case manageCard:
 		heading(t("存储卡尚未安装 Prismanta", "Prismanta not installed"))
-		hint(t("请将存储卡装回相机，通过 USB 连接电脑，返回选择「安装（RAM）」或「安装（持久化）」。", "Insert the card in the camera, connect via USB and go back to choose Install (RAM) or Install (Persistent)."))
+		hint(t("请将存储卡装回相机，通过 USB 连接电脑，返回选择「试用（RAM）」或「安装（持久化）」。", "Insert the card in the camera, connect via USB and go back to choose Try Prismanta (RAM) or Install (Persistent)."))
 
 	case eject:
 		heading(t("请安全弹出相机", "Safely eject your camera"))
@@ -378,7 +378,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			if w.bodyAlreadyPersistent {
 				ui.Text(t("机身已安装持久化加载器，无需重复更新。关机后再开机即可自动加载。", "The persistent loader is already installed on this camera. Restart the camera to load Prismanta."))
 			} else {
-				ui.Text(t("机身固件版本仍为 1.5。重启进入拍摄界面后即可使用，换电池不会丢失安装。", "The camera firmware version remains 1.5. Restart into shooting mode to use Prismanta; battery changes keep it active."))
+				ui.Text(t("机身固件版本仍为 1.5。装入这张存储卡，开机后即可使用 Prismanta。", "The camera firmware version remains 1.5. Restart with this card inserted to use Prismanta."))
 			}
 			hint(t("首次启动后固件会自动清理存储卡根目录的安装文件，不插存储卡时正常使用原厂系统。", "The firmware automatically removes the staged installer file on first startup. Without an SD card, the camera boots stock firmware."))
 		} else if page.route == removeRoute {
@@ -409,7 +409,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 				})
 			}
 			ui.Text(l.shortcut(p) + t(" 打开菜单。", " to open the menu."))
-			hint(t("如需换电池后自动加载，可在安装向导中选择「安装（持久化）」。", "To load Prismanta automatically after a battery change, choose Install (Persistent) in the wizard."))
+			hint(t("如需开机自动加载，请在向导中选择「安装（持久化）」。", "For automatic loading at startup, choose Install (Persistent)."))
 		} else if w.cardAction != idle || w.configuration.Peek() == 1 || page.disabled || page.route == repairRoute || w.plan != nil && w.plan.NeedsRecovery() {
 			switch {
 			case w.cardAction == rollingBack:
