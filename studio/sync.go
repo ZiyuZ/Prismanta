@@ -312,8 +312,9 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 		number(t("阴影", "Shadows")+name, x.Tune.Shadows, y.Tune.Shadows)
 		number(t("高光", "Highlights")+name, x.Tune.Highlights, y.Tune.Highlights)
 		add(t("JPEG 颗粒", "JPEG grain")+name, levels[x.Grain], levels[y.Grain])
-		add(t("黑柔", "Diffusion")+name, levels[x.Tune.Diffusion], levels[y.Tune.Diffusion])
-		add(t("光晕", "Halation")+name, levels[x.Tune.Halation], levels[y.Tune.Halation])
+		dLevels, hLevels := l.diffusionLevels(), l.halationLevels()
+		add(t("黑柔", "Diffusion")+name, dLevels[x.Tune.Diffusion], dLevels[y.Tune.Diffusion])
+		add(t("光晕", "Halation")+name, hLevels[x.Tune.Halation], hLevels[y.Tune.Halation])
 	}
 	return rows
 }

@@ -601,9 +601,19 @@ func (l lang) jpegLevels() []string {
 	return []string{t("保留", "Keep"), t("关", "Off"), t("弱", "Low"), t("标准", "Normal"), t("强", "High")}
 }
 
+func (l lang) diffusionLevels() []string {
+	t := l.t
+	return []string{t("保留", "Keep"), t("关", "Off"), "1/8", "1/4", "1/2"}
+}
+
+func (l lang) halationLevels() []string {
+	t := l.t
+	return []string{t("保留", "Keep"), t("关", "Off"), "30%", "60%", "100%"}
+}
+
 func jpegControls(l lang, grain, diffusion, halation *ui.Signal[int]) {
 	t := l.t
-	levels := l.jpegLevels()
+	choices := [][]string{l.jpegLevels(), l.diffusionLevels(), l.halationLevels()}
 	ui.Row().Style(row, s.Gap(26)).Children(func() {
 		for i, v := range []*ui.Signal[int]{grain, diffusion, halation} {
 			label := []string{t("JPEG 颗粒", "JPEG grain"), t("黑柔", "Diffusion"), t("光晕", "Halation")}[i]
@@ -613,7 +623,7 @@ func jpegControls(l lang, grain, diffusion, halation *ui.Signal[int]) {
 					hint = t("仅影响机内 JPEG，预览不显示颗粒。", "Only affects in-camera JPEGs, not live preview.")
 				}
 				ui.Text(label).Style(muted, grow, s.SingleLine(true)).Tooltip(hint)
-				indexSelect(v, levels, label).Style(s.MinWidth(0), s.Width(96))
+				indexSelect(v, choices[i], label).Style(s.MinWidth(0), s.Width(96))
 			})
 		}
 	})

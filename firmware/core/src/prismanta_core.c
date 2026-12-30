@@ -1861,6 +1861,14 @@ static void pm_q_adjust(prismanta_app_t *a, int dir) {
 }
 
 static const char *pm_q_value(int item, int n, uint8_t lang, char buf[16]) {
+    if (item == Q_DIFFUSE) {
+        static const char *const frac[4] = {NULL, "1/8", "1/4", "1/2"};
+        return (n >= 1 && n <= 3) ? frac[n] : pm_tr(lang, "关", "OFF");
+    }
+    if (item == Q_HALATION) {
+        static const char *const pct[4] = {NULL, "30%", "60%", "100%"};
+        return (n >= 1 && n <= 3) ? pct[n] : pm_tr(lang, "关", "OFF");
+    }
     if (item >= Q_DIFFUSE) return pm_grain_label(lang,(uint8_t)n);
     if (item == Q_STRENGTH) {
         const uint32_t len = pm_u32_to_str((uint32_t)n,buf,16);

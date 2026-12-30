@@ -163,16 +163,16 @@ static inline int pm_photo_process(uint8_t *y_plane, int8_t *uv_plane,
                     if (be > pk) pk = be;
                     if (pk > 255) pk = 255;
 
-                    if (diffusion && pk > 186) {
-                        const int ex = pk - 186;
-                        const int e = (ex * ex * 220) >> 8;
+                    if (diffusion && pk > 162) {
+                        const int ex = pk - 162;
+                        const int e = (ex * ex * 135) >> 8;
                         sy += e;
                         scb += (cb * e) >> 8;
                         scr += (cr * e) >> 8;
                     }
-                    if (halation && pk > 210) {
-                        const int ex = pk - 210;
-                        shal += (ex * ex * 518) >> 8;
+                    if (halation && pk > 202) {
+                        const int ex = pk - 202;
+                        shal += (ex * ex * 420) >> 8;
                     }
                     ++cnt;
                 }
@@ -202,8 +202,8 @@ static inline int pm_photo_process(uint8_t *y_plane, int8_t *uv_plane,
 
     /* Pass 2: Dual-lobe Gaussian PSF + color-coupled soft compression. */
     if (diffusion) {
-        static const uint8_t gt_tab[4] = {0u, 38u, 72u, 118u};
-        static const uint8_t gw_tab[4] = {0u, 26u, 54u, 96u};
+        static const uint8_t gt_tab[4] = {0u, 62u, 128u, 210u};
+        static const uint8_t gw_tab[4] = {0u, 48u, 108u, 185u};
         int rt = sw / 54; if (rt < 2) rt = 2;
         int rw = sw / 14; if (rw < 6) rw = 6;
         const int gt = (int)gt_tab[diffusion];
@@ -231,7 +231,7 @@ static inline int pm_photo_process(uint8_t *y_plane, int8_t *uv_plane,
     }
 
     if (halation) {
-        static const uint8_t hg_tab[4] = {0u, 44u, 76u, 112u};
+        static const uint8_t hg_tab[4] = {0u, 52u, 92u, 140u};
         int rh1 = sw / 85; if (rh1 < 2) rh1 = 2;
         int rh2 = sw / 32; if (rh2 < 4) rh2 = 4;
         const int hg = (int)hg_tab[halation];
