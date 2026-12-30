@@ -4,7 +4,6 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
 
 #if defined(_WIN32)
 #define PRISMANTA_EXPORT __declspec(dllexport)
@@ -120,18 +119,7 @@ PRISMANTA_EXPORT uint32_t prismanta_sim_notice_ms(uint32_t dt_ms) {
     return prismanta_redraw_ms(&g_sim_app);
 }
 
-static bool sim_date(uint8_t d[3]) {
-    const time_t now = time(NULL);
-    const struct tm *t = localtime(&now);
-    if (!t) return false;
-    d[0] = (uint8_t)(t->tm_year%100);
-    d[1] = (uint8_t)(t->tm_mon+1);
-    d[2] = (uint8_t)t->tm_mday;
-    return true;
-}
-
 static const prismanta_hal_t g_sim_hal = {
-    .date = sim_date,
     .ticks_ms = NULL,
     .file_read = NULL,
     .file_write_atomic = NULL,

@@ -552,6 +552,7 @@ FW_THUMB_FN(void, fw_still_flush, 0x3C78EAu, void *, uint32_t);
 FW_THUMB_FN(void *, fw_still_pool, 0x3778A8u, uint32_t);
 static atomic_uint photo_pending;
 static atomic_bool photo_busy;
+static atomic_uint photo_aspect;
 
 /* Transient DRAM scratch borrowed from MC3231 pool 0x10 during still
  * processing (released immediately; 0 static BSS). Reusable by future
@@ -629,10 +630,18 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
     const unsigned level = atomic_exchange(&photo_pending, 0u);
     if (!level || !q || !complete || atomic_exchange(&photo_busy, true))
         return fw_still_submit(q, complete);
-    g100d_planes_t p = {0};
+    g100d_planes_t p;
+    zero_bytes(&p, sizeof(p));
     const bool direct = g100d_photo_planes(q, &p);
     const bool geom_ok = direct || g100d_photo_geom(q, &p.y_len, &p.uv_len);
     const bool valid = geom_ok && !movie_recording();
+    if (valid) {
+        /* Calibrate the next preview from the actual JPEG, allowing for
+         * rounding to whole sensor blocks. Never infer it from LCD shape. */
+        const unsigned ratio = q[8]*100u/q[9];
+        atomic_store(&photo_aspect, ratio < 117u ? PM_BODY_11 : ratio < 142u ? PM_BODY_43 :
+                                   ratio < 164u ? PM_BODY_32 : PM_BODY_169);
+    }
     uint8_t ymd[3];
     const unsigned date = valid && (level & (3u << 6)) && camera_date(ymd)
         ? pm_stamp_request(pm_stamp_unpack(level >> 6), ymd) : 0u;
@@ -1100,6 +1109,11 @@ static bool lcd_current(const uint32_t *front, const uint32_t *back) {
     return atomic_load(&g_events.display_budget) && lcd_same_pair(front,back);
 }
 
+/* Playback can start between dispatch and the next overlay write. */
+static bool lcd_shooting(const uint32_t *front, const uint32_t *back) {
+    return live_view() && lcd_same_pair(front,back);
+}
+
 static void lcd_prepare(const void *src, uint32_t bytes) {
     fw_dcache_clean_inv((void *)src, bytes);
 }
@@ -1318,7 +1332,6 @@ static bool boot_initialize(void) {
     static prismanta_hal_t camera;
     camera = *g100d_target_hal();
     camera.photo_style_set = style_set;
-    camera.date = camera_date;
     camera.video_apply = video_apply;
     prismanta_app_init(&g_app, &camera);
     /* The desktop simulator starts open. On camera the stock view owns input until triggered. */
@@ -1441,9 +1454,15 @@ static void ui_task(uint32_t argument) {
         video_poll();
         if (before_movie != g_library.movie) zero_bytes(&info,sizeof(info));
         const bool shooting = live_view();
+        if (g_app.library) {
+            const uint8_t aspect = (uint8_t)atomic_load(&photo_aspect);
+            if (g_library.frame.body != aspect) {
+                g_library.frame.body = g_library.editing_frame.body = aspect;
+            }
+        }
         bool changed = g100d_dispatch(&g_events, &g_app, now, shooting);
         const bool opened = g_app.menu_open && !was_menu_open;
-        if (opened) {
+        if (opened || !shooting) {
             zero_bytes(&info, sizeof(info));
             guides[0].complete = guides[1].complete = false;
         }
@@ -1515,7 +1534,7 @@ static void ui_task(uint32_t argument) {
         stage_active_lut_if_changed();
         /* Grain can change without altering a single color-table node. */
         unsigned still = g100d_still_level(&g_app);
-        /* One immutable job: 6 look bits, 10 date settings, 10 frame bits. */
+        /* One immutable job: 6 look bits, 10 date settings, 8 frame bits. */
         if (!g_app.menu_open && !g_app.grain_unavailable && !g_app.texture_unavailable &&
             g_app.library && !g_library.movie) {
             if (g_library.stamp.color) still |= pm_stamp_pack(g_library.stamp) << 6;
@@ -1584,13 +1603,13 @@ static void ui_task(uint32_t argument) {
             painted = NULL;
             g100d_hold_display(&g_events, false);
             /* Live view must continue to swap stock frames normally. */
-            if (!pending) {
+            if (!pending && shooting) {
                 g100d_lcd_t view = lcd;
-                view.current = lcd_same_pair;
-                if (info.cached || (shooting && prismanta_info_visible(&g_app)))
-                    g100d_lcd_info(&view, &info, shooting ? &g_app : NULL,
+                view.current = lcd_shooting;
+                if (info.cached || prismanta_info_visible(&g_app))
+                    g100d_lcd_info(&view, &info, &g_app,
                                    workspace.scratch, sizeof(workspace.scratch));
-                const pm_frame_t f = shooting ? pm_frame_unpack(still >> 16) : (pm_frame_t){0};
+                const pm_frame_t f = still >> 16 ? g_library.frame : (pm_frame_t){0};
                 if (f.ratio || f.border || guides[0].front || guides[1].front)
                     g100d_lcd_guides(&view, guides, f, now);
             }

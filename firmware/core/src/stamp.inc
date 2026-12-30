@@ -1,4 +1,4 @@
-/* Viewfinder and JPEG share the same masks and exposure curves.
+/* JPEG date imprint.
  * Coordinates are in quarter units, including the fringe around the digits. */
 enum { STAMP_H = 104, STAMP_ORANGE = 1, STAMP_RED, STAMP_YELLOW };
 static bool pm_stamp_wide(unsigned font) {

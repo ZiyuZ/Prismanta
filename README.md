@@ -75,13 +75,12 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 
 ### Aspect ratio, border and date stamp
 
-Open **Picture** and turn the front dial to switch categories. Use any combination of the three settings. Press **Fn1** to preview without the controls and **MENU/SET** to apply.
+Open **Picture** and turn the front dial to switch between **Aspect & border** and **Date stamp**. Press **Fn1** to see the full border without the controls and **MENU/SET** to apply.
 
-- **Aspect** — Choose 1:1, 4:5, 9:16, 3:2, 16:9, 1.85:1, 2:1, 2.39:1 or 65:24. Areas outside the chosen ratio are filled with black. For an accurate preview, match **Body ratio** to the camera’s photo aspect ratio (default 4:3). This setting only affects live view.
-- **Border** — Choose a black or white border in one of three widths. A white border also fills the area outside the chosen ratio with white.
-- **Date stamp** — Choose Classic orange, Soft red or Warm yellow, then set the font, format, size and corner. The stamp uses the camera clock, stays inside the border and rotates with the photo in portrait orientation.
+- **Aspect & border** — Choose the aspect ratio you want to keep. The area outside it turns black. You can add a black or white border in three widths. A white border also turns the bars white.
+- **Date stamp** — Choose Classic orange, Soft red or Warm yellow, then set the font, date format, size and corner. The stamp uses the camera clock and appears only on the JPEG.
 
-**JPEG dimensions stay the same. Bars and borders overwrite the edges of the photo.** Shoot RAW+JPEG to keep the full image. To restore the defaults, select **Original** and turn off the border and date stamp.
+Four corner marks show the opening in live view. They assume a 4:3 source until the camera processes a photo and adjusts the preview to its actual aspect ratio. **JPEG dimensions stay the same. Bars and borders overwrite the edges of the photo.** Shoot RAW+JPEG to keep the full image. To restore the defaults, select **Original** and turn off the border and date stamp.
 
 ## Manage the camera in Studio
 

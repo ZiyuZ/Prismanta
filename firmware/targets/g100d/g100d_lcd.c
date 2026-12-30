@@ -200,26 +200,28 @@ bool g100d_lcd_menu(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t 
     return ok;
 }
 
-/* Distinctive near-neutral marks can be removed without restoring an old
- * copy of the stock overlay. Always give Panasonic icons priority. */
-#define GUIDE_BLACK 0x020103efu
-#define GUIDE_WHITE 0xfefdfcefu
-static bool guide_edges(const g100d_lcd_t *lcd, pm_frame_t f, bool clear) {
-    const pm_window_t view = pm_frame_view(f.body), r = pm_frame_preview(f);
-    const uint32_t shade = f.border == PM_BORDER_WHITE ? GUIDE_WHITE : GUIDE_BLACK;
-    for (unsigned y=view.y; y<view.y+view.h; ++y) {
-        const bool full = y<r.y || y>=r.y+r.h;
-        const unsigned n = full ? view.w : r.x-view.x;
-        if (!n) continue;
-        for (unsigned side=0; side<(full ? 1u : 2u); ++side) {
+/* The stock UI swaps planes while shooting. Limit live marks to four
+ * translucent corners. The menu owns a stable plane for the full matte. */
+#define GUIDE_BLACK 0x02010388u
+#define GUIDE_WHITE 0xfefdfcb0u
+static bool guide_corners(const g100d_lcd_t *lcd, pm_frame_t f, bool clear) {
+    const pm_window_t r = pm_frame_preview(f);
+    const unsigned arm = 24u;
+    for (unsigned corner=0; corner<4u; ++corner) {
+        for (unsigned j=0; j<arm; ++j) {
+            const unsigned n = j<2u ? arm : 2u;
+            const unsigned y = r.y + (corner&2u ? r.h-1u-j : j);
+            const unsigned x = r.x + (corner&1u ? r.w-n : 0u);
             if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
-            uint32_t *p = lcd->front+y*G100D_LCD_STRIDE+(side ? r.x+r.w : view.x);
+            uint32_t *p = lcd->front+y*G100D_LCD_STRIDE+x;
             if (lcd->prepare) lcd->prepare(p,n*4u);
             if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
             bool dirty = false;
             for (unsigned i=0; i<n; ++i) {
-                if (clear ? p[i]==shade : !p[i]) {
-                    p[i] = clear ? 0u : shade;
+                const bool edge = !j || i == (corner&1u ? n-1u : 0u);
+                const uint32_t ink = edge ? GUIDE_WHITE : GUIDE_BLACK;
+                if (clear ? p[i]==ink : !p[i]) {
+                    p[i] = clear ? 0u : ink;
                     dirty = true;
                 }
             }
@@ -233,10 +235,11 @@ void g100d_lcd_guides(const g100d_lcd_t *lcd, g100d_guide_t slots[2], pm_frame_t
     if (!valid_display(lcd)) return;
     const unsigned i = (uintptr_t)lcd->front > (uintptr_t)lcd->back ? 1u : 0u;
     g100d_guide_t *s = slots+i;
-    const bool show = f.ratio || f.border;
+    const pm_window_t view = pm_frame_view(f.body), r = pm_frame_preview(f);
+    const bool show = r.w != view.w || r.h != view.h;
     if (s->front == lcd->front) {
-        if (!show || pm_frame_pack(s->frame) != pm_frame_pack(f)) {
-            if (!guide_edges(lcd,s->frame,true)) return;
+        if (!show || s->frame.body != f.body || pm_frame_pack(s->frame) != pm_frame_pack(f)) {
+            if (!guide_corners(lcd,s->frame,true)) return;
         } else if (s->complete && now-s->checked_ms < 250u) return;
     }
     s->front = NULL;
@@ -245,7 +248,7 @@ void g100d_lcd_guides(const g100d_lcd_t *lcd, g100d_guide_t slots[2], pm_frame_t
     s->front = lcd->front;
     s->frame = f;
     s->checked_ms = now;
-    s->complete = guide_edges(lcd,f,false);
+    s->complete = guide_corners(lcd,f,false);
 }
 
 /* Reuse the idle menu buffer for one line of stock-style text. Only the
