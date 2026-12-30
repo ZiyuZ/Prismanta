@@ -4,7 +4,9 @@
 
 The camera firmware uses statically allocated C11 and a small ARM assembly entry point. CMake and Ninja drive ARM GCC on camera, Zig CC for the Windows simulator DLL and Clang or GCC for host sanitizer tests.
 
-Studio and the firmware share the numeric version in `studio/release/VERSION`. The release workflow builds both once and packages Studio and `G100DLDR.BIN` together in a single ZIP with a SHA-256 sidecar. Manual runs produce artifacts only. Pushing a matching `vX.Y.Z` tag on main creates a single draft. Studio checks the latest stable release and downloads the complete package. Writing to an SD card requires a separate confirmation.
+Studio and the firmware share the numeric version in `studio/release/VERSION`. After pushing the versioned commit to main, run `just release-draft` from a clean Windows checkout with GitHub CLI authenticated. Pass a Markdown file as the optional argument for custom release notes. The command builds Studio and `G100DLDR.BIN` locally, uploads one ZIP and its SHA-256 sidecar to a draft pinned to that commit, and checks both uploaded digests. Review the draft before publishing. GitHub creates the version tag at publication.
+
+The **Prismanta release** workflow is a manual fallback. Run it on main and select **Create a release draft** to upload a draft, or leave the option unchecked to build artifacts only. Pushing a tag does not start a build. Studio checks the latest stable release and downloads the complete package. Writing to an SD card requires a separate confirmation.
 
 Local firmware and simulator builds append `+dev.<8 hex digits>` to the firmware version. CMake hashes the firmware sources and build inputs, including uncommitted edits. Studio reads the ID from the image and compares the full version with `BOOT.RUN` before backing up a confirmed boot. Upgrade and downgrade checks compare only the numeric version. The packaging script configures a separate build with `PRISMANTA_DEVELOPMENT=OFF` for both rehearsals and releases.
 

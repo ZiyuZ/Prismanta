@@ -8,9 +8,6 @@ $version = (Get-Content -LiteralPath studio/release/VERSION -Raw).Trim()
 if ($version -cnotmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version" }
 $tag = "v$version"
 $mode = if ($Release) { 'release' } else { 'rehearsal' }
-if ($Release -and ($env:GITHUB_REF -cne "refs/tags/$tag" -or $env:GITHUB_REPOSITORY -cne 'ZiyuZ/Prismanta')) {
-    throw "Expected $tag on ZiyuZ/Prismanta"
-}
 $inputDir = Join-Path $target "package-input/$mode/$tag"
 $out = Join-Path $target "packages/$mode/$tag"
 New-Item -ItemType Directory -Force -Path $inputDir,$out | Out-Null

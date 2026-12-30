@@ -8,6 +8,10 @@ default:
 build:
     ./studio/build.ps1 -Mode build
 
+# Build locally and upload a private GitHub release draft for the pushed main commit.
+release-draft notes="":
+    ./.github/scripts/draft.ps1 -NotesFile '{{replace(notes, "'", "''")}}'
+
 # Check the native desktop and its photo and storage libraries.
 check:
     ./studio/build.ps1 -Mode test
