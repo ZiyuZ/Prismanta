@@ -10,7 +10,7 @@
 Third-party firmware for the Panasonic LUMIX G100D with film simulations and custom LUT support.
 
 <p>
-  <img src="docs/assets/badges/version.svg" alt="Version 0.4.1" />
+  <img src="docs/assets/badges/version.svg" alt="Version 0.5.0" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="Firmware · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
@@ -94,6 +94,8 @@ Connect the camera via USB and select **PC (Storage)**. If camera settings have 
 </p>
 
 Studio includes 101 film simulations with 47 selected by default. In **Films**, search by name, initials or brand. Try `NC` (the canister label) or `CN` (the initials) to find Classic Neg, or combine terms like `Kodak 400`.
+
+The camera library holds 1,024 entries. Each film scan and LUT uses one entry. All bundled films and LUTs together use 524. If your card exceeds the limit, reduce the selection and sync with Studio v0.4.1 before upgrading.
 
 **GR Positive** now uses measurements from a Ricoh GR III color chart to reduce false contours in out-of-focus backgrounds. If your card has the previous version, open **Sync with camera**, review **Film table · GR Positive** and select **Write to camera**. No firmware reinstall is needed.
 

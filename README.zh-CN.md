@@ -10,7 +10,7 @@
 适用于 Panasonic LUMIX G100D 的第三方固件，支持胶片模拟和自定义 LUT。
 
 <p>
-  <img src="docs/assets/badges/version.svg" alt="版本 0.4.1" />
+  <img src="docs/assets/badges/version.svg" alt="版本 0.5.0" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="固件 · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
@@ -94,6 +94,8 @@
 </p>
 
 Studio 内置 101 款胶片模拟，默认勾选 47 款。在「胶片模拟」中，可以按名称、缩写或品牌搜索。试试输入 `NC`（胶卷上的标记）或 `CN`（名称首字母）查找 Classic Neg，也可以输入 `柯达 400` 组合搜索。
+
+相机资源库最多容纳 1,024 项。每个胶片扫描版本和每款 LUT 各占一项，全部内置资源共占 524 项。如果卡上已有的资源超出上限，请先用 Studio v0.4.1 减少勾选并同步，再升级。
 
 **GR Positive** 使用理光 GR III 实拍色卡重新拟合，修正了旧版中间调亮度反转的问题。如果卡上已有旧版，点击「与相机同步」，核对「胶片色表 · GR Positive」后选择「写入相机」。无需重装固件。
 
