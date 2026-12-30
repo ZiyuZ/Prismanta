@@ -7,8 +7,7 @@
 extern "C" {
 #endif
 
-/* Firmware releases are independent of Studio and Panasonic's system version. */
-#define PRISMANTA_FIRMWARE_VERSION "0.3.0"
+/* The build supplies the shared Prismanta release version. */
 #ifdef PRISMANTA_BUILD_ID
 #define PRISMANTA_BUILD_VERSION PRISMANTA_FIRMWARE_VERSION "+dev." PRISMANTA_BUILD_ID
 #else

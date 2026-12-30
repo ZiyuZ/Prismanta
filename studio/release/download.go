@@ -163,7 +163,7 @@ func transfer(parent context.Context, client *http.Client, raw string, buf []byt
 	if err != nil {
 		return offset, err
 	}
-	req.Header.Set("User-Agent", "Prismanta-Studio/"+Studio)
+	req.Header.Set("User-Agent", "Prismanta-Studio/"+Version)
 	req.Header.Set("Accept-Encoding", "identity")
 	if offset > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))

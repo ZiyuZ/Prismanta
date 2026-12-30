@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
+	"github.com/ZiyuZ/Prismanta/studio/release"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,7 +12,7 @@ import (
 func (a *studio) previewConnectCard(reader bool) {
 	version := a.firmware.Peek()
 	if version == "" {
-		version = "0.3.0"
+		version = release.Version
 	}
 	w := a.setup
 	d := &camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version}

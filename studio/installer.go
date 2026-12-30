@@ -164,7 +164,7 @@ func (a *studio) prepareInstallation() func(camera.Detector) (*camera.Deployment
 		}
 		if image == nil {
 			var err error
-			image, err = release.Preferred(folder)
+			image, err = release.BundledFirmware(folder)
 			if err != nil {
 				return nil, err
 			}

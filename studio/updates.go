@@ -47,7 +47,7 @@ func (a *studio) downloadPreference(l lang) {
 						})
 					}
 				})
-				ui.Text(t("仅用于 Studio 和 Prismanta 更新包。版本和 SHA-256 校验值始终从 GitHub 获取。", "For Studio and Prismanta updates only. Versions and SHA-256 digests always come from GitHub.")).Style(muted)
+				ui.Text(t("仅用于 Prismanta 更新包。版本和 SHA-256 校验值始终从 GitHub 获取。", "For Prismanta updates only. Versions and SHA-256 digests always come from GitHub.")).Style(muted)
 				ui.Row().Style(row, s.Justify(s.End)).Children(func() {
 					ui.Button(t("取消", "Cancel")).OnClick(func() { a.dialog.Set(nil) })
 					ui.PrimaryButton(t("保存线路", "Save source")).Disabled(func() bool { return !valid() }).OnClick(func() {
@@ -70,9 +70,9 @@ func (a *studio) checkUpdates(manual bool) {
 		return
 	}
 	a.checking.Set(true)
-	fw, c := a.firmware.Peek(), ui.Current()
+	c := ui.Current()
 	go func() {
-		u, err := a.checker.Check(fw)
+		u, err := a.checker.Check()
 		c.Post(func() {
 			a.checking.Set(false)
 			// A check started in Preferences can finish after the user has
@@ -87,30 +87,26 @@ func (a *studio) checkUpdates(manual bool) {
 				}
 				return
 			}
-			if u == (release.Updates{}) {
+			if u.Version == "" {
 				if manual {
-					c.Toast(t("Studio 和固件均为最新版本", "Studio and firmware are up to date"))
+					c.Toast(t("Prismanta 已是最新版本", "Prismanta is up to date"))
 				}
 				return
 			}
-			actions := []action{a.cancel()}
-			if u.Firmware.Version != "" {
-				actions = append(actions, action{"Prismanta " + u.Firmware.Version, func() { a.installUpdate(u.Firmware, false) }})
-			}
-			if u.App.Version != "" {
-				actions = append(actions, action{"Studio " + u.App.Version, func() { a.installUpdate(u.App, true) }})
-			}
-			a.ask(t("有可用更新", "Updates available"), t("选择要更新的项目。Studio 更新后将重启，固件下载后将在安装向导中确认写入。", "Studio restarts after updating. Firmware downloads open the installer for confirmation."), actions...)
+			a.ask("Prismanta v"+u.Version,
+				t("更新包包含 Studio 和同版本固件。Studio 将自动重启，存储卡上的固件需另行确认更新。",
+					"The update includes Studio and matching firmware. Studio will restart. Updating the SD card requires separate confirmation."),
+				a.cancel(), action{t("下载并更新", "Download and update"), func() { a.installUpdate(u) }})
 		})
 	}()
 }
-func (a *studio) installUpdate(u release.Update, app bool) {
+func (a *studio) installUpdate(u release.Update) {
 	t := lang(a.english.Peek()).t
-	if app && a.simOpen() {
+	if a.simOpen() {
 		a.notice(t("暂时无法重启", "Cannot restart yet"), t("请先关闭模拟器。", "Close the simulator first."))
 		return
 	}
-	if app && (a.importing.Peek() || a.unsaved()) {
+	if a.importing.Peek() || a.unsaved() {
 		a.notice(t("暂时无法重启", "Cannot restart yet"), t("请完成导入并保存或同步更改。", "Finish importing and save or sync changes first."))
 		return
 	}
@@ -167,15 +163,10 @@ func (a *studio) installUpdate(u release.Update, app bool) {
 				if errors.Is(err, release.ErrDigest) {
 					detail = t("更新包与 GitHub 的 SHA-256 校验值不符，已丢弃。请切换线路后重试。", "SHA-256 differs from GitHub. The download was discarded. Change sources and retry.")
 				}
-				a.ask(t("更新失败", "Update failed"), detail, a.cancel(), action{t("重试", "Retry"), func() { a.installUpdate(u, app) }})
+				a.ask(t("更新失败", "Update failed"), detail, a.cancel(), action{t("重试", "Retry"), func() { a.installUpdate(u) }})
 				return
 			}
-			if app {
-				a.finishClose()
-				return
-			}
-			a.firmware.Set(u.Version)
-			a.beginIntent(intentManageCard)
+			a.finishClose()
 		})
 	}()
 }

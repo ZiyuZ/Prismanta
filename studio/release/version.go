@@ -2,6 +2,7 @@ package release
 
 import (
 	"bytes"
+	_ "embed"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,9 +14,12 @@ import (
 	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
 )
 
-const Studio = "0.3.0"
+//go:embed VERSION
+var versionText string
+
+var Version = strings.TrimSpace(versionText)
+
 const File = "G100DLDR.BIN"
-const Cache = ".prismanta-firmware"
 const MaxImageSize = 0x70000 // G100D loader region.
 
 var versionRE = regexp.MustCompile(`^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})(?:-(alpha|beta|rc)\.(0|[1-9][0-9]{0,5}))?$`)
@@ -79,18 +83,8 @@ func Firmware(data []byte) string {
 	}
 	return string(name)
 }
-func Preferred(dir string) ([]byte, error) {
-	var best []byte
-	var bestVersion string
-	for _, path := range []string{filepath.Join(dir, File), filepath.Join(dir, Cache, File)} {
-		if b, v, err := readImage(path); err == nil && Newer(v, bestVersion) {
-			best, bestVersion = b, v
-		}
-	}
-	if best == nil {
-		return nil, ErrImage
-	}
-	return best, nil
+func BundledFirmware(dir string) ([]byte, error) {
+	return ReadFirmware(filepath.Join(dir, File))
 }
 func ReadFirmware(path string) ([]byte, error) {
 	b, _, err := readImage(path)

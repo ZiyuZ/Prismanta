@@ -4,6 +4,8 @@
 
 The camera firmware uses statically allocated C11 and a small ARM assembly entry point. CMake and Ninja drive ARM GCC on camera, Zig CC for the Windows simulator DLL and Clang or GCC for host sanitizer tests.
 
+Studio and the firmware share the numeric version in `studio/release/VERSION`. The release workflow builds both once and packages Studio and `G100DLDR.BIN` together in a single ZIP with a SHA-256 sidecar. Manual runs produce artifacts only. Pushing a matching `vX.Y.Z` tag on main creates a single draft. The one exception is `studio-v0.3.1`, which lets the published 0.3.0 updater discover the transition release. Studio checks the latest stable release and downloads the complete package. Writing to an SD card requires a separate confirmation.
+
 Local firmware and simulator builds append `+dev.<8 hex digits>` to the firmware version. CMake hashes the firmware sources and build inputs, including uncommitted edits. Studio reads the ID from the image and compares the full version with `BOOT.RUN` before backing up a confirmed boot. Upgrade and downgrade checks compare only the numeric version. The packaging script configures a separate build with `PRISMANTA_DEVELOPMENT=OFF` for both rehearsals and releases.
 
 Studio uses Go and MyGo. The window and event handlers live in `studio/`. The film, camera, simulator and release packages own the library, device protocol, preview and updates. The same assets under `studio/assets/` feed the desktop, simulator and firmware tests.

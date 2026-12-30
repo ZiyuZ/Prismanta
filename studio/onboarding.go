@@ -41,7 +41,7 @@ func (a *studio) welcomePage(l lang) {
 						ui.Text(t("本次不保存偏好", "Temporary preferences")).Style(muted)
 					}
 					ui.Box().Style(grow)
-					ui.Text("v" + release.Studio).Style(muted)
+					ui.Text("v" + release.Version).Style(muted)
 					divider()
 					command(panelIcon, t("进入 Studio", "Open Studio"), a.enterStudio)
 				})

@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"testing"
 	"time"
 
 	"github.com/ZiyuZ/Prismanta/studio/camera"
 	"github.com/ZiyuZ/Prismanta/studio/film"
+	"github.com/ZiyuZ/Prismanta/studio/release"
 	"github.com/ZiyuZ/Prismanta/studio/simulator"
 	"github.com/egoist/mygo/ui"
 )
@@ -62,23 +62,10 @@ func saveFrame(t *testing.T, tt *ui.Tester, file string) {
 	}
 }
 
-func firmwareVersion(t *testing.T) string {
-	t.Helper()
-	header, err := os.ReadFile("../firmware/core/include/prismanta_core.h")
-	if err != nil {
-		t.Fatal(err)
-	}
-	match := regexp.MustCompile(`(?m)^#define PRISMANTA_FIRMWARE_VERSION "([^"]+)"`).FindSubmatch(header)
-	if match == nil {
-		t.Fatal("missing firmware version")
-	}
-	return string(match[1])
-}
-
 // Capture the actual home view and camera LCD without a connected device.
 func captureReadme(t *testing.T) {
 	dir := os.Getenv("PRISMANTA_SNAP_DIR")
-	version := firmwareVersion(t)
+	version := release.Version
 	for _, l := range []lang{false, true} {
 		code := l.t("zh", "en")
 		a, err := openStudio(filepath.Join(t.TempDir(), "shelf.json"), bool(l))
@@ -280,7 +267,7 @@ func captureStudio(t *testing.T) {
 	snap("reactivate")
 	click("返回")
 	click("安装（RAM）")
-	version := firmwareVersion(t)
+	version := release.Version
 	a.showReview(&camera.Deployment{Target: camera.Volume{Drive: "SD"}, Version: version}, false)
 	tt.Frame()
 	tt.Advance(time.Second)

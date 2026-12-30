@@ -10,7 +10,7 @@
 Third-party firmware for the Panasonic LUMIX G100D with film simulations and custom LUT support.
 
 <p>
-  <img src="docs/assets/badges/version.svg" alt="Version 0.3.0" />
+  <img src="docs/assets/badges/version.svg" alt="Version 0.3.1" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="Firmware · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
@@ -31,7 +31,7 @@ Third-party firmware for the Panasonic LUMIX G100D with film simulations and cus
 > [!WARNING]
 > Prismanta supports only the Panasonic LUMIX **DC-G100D** running stock firmware **V1.5 / MC3231**. Third-party firmware can cause camera malfunctions or data loss. Back up your card and fully charge the battery first. Keep USB connected during card writes and service mode communication. **Never switch off the camera or remove the battery or card during a camera firmware update or recovery.**
 
-Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). Extract it to a writable folder, run `prismanta-studio.exe` and select **Install & Manage** on the welcome screen or **Install** in the title bar.
+Download the **Prismanta Studio** Windows x64 ZIP from [Releases](https://github.com/ZiyuZ/Prismanta/releases). It includes Prismanta firmware for the G100D. Extract it to a writable folder, run `prismanta-studio.exe` and select **Install & Manage** on the welcome screen or **Install** in the title bar.
 
 - **Install (Persistent)** installs a loader on the camera. With the Prismanta card inserted, it loads automatically even after a battery change.
 - **Install (RAM)** activates Prismanta temporarily without rewriting the camera system. Removing the battery clears activation but leaves the firmware and settings on the card.
@@ -122,13 +122,13 @@ To start over, choose **Preferences → Clear local settings**. After confirmati
 
 ## Updates and SD card management
 
-Studio checks for updates at startup by default. You can also choose **Preferences → Check for updates**. Save or sync edits before updating Studio. The app restarts automatically.
+Studio checks for updates at startup by default. You can also choose **Preferences → Check for updates**. The full package includes Studio and the matching Prismanta firmware. Save or sync edits before updating. Studio restarts automatically.
 
 **Download source** — In **Preferences → Download source**, choose **Auto**, **GitHub only**, **Mirror first** or **Custom**. Auto starts with GitHub and falls back to the third-party [GH-Proxy](https://gh-proxy.com/docs/github-accelerator) service (`gh-proxy.org`) on connection issues. It prefers the last successful automatic route for 24 hours. Mirror first and Custom fall back to GitHub. A custom HTTPS prefix must accept the full GitHub download URL after it. Interrupted downloads can resume when the server supports it.
 
-Mirrors serve only Studio and Prismanta update packages. Studio still needs access to the GitHub API to check versions and obtain SHA-256 digests. It discards mismatched downloads. Panasonic firmware downloads are separate.
+Mirrors serve only Prismanta update packages. Studio still needs access to the GitHub API to check versions and obtain SHA-256 digests. It discards mismatched downloads. Panasonic firmware downloads are separate.
 
-**Update the card** — Select a new Prismanta version to download it and open card management. If a newer version is already on your PC, choose **Update now** when you connect the camera. You can also open **Install → Update & manage SD card**.
+**Update the card** — Updating Studio leaves the SD card unchanged. Connect the camera and choose **Update now** when prompted, or open **Install → Update & manage SD card**.
 
 <p align="center">
   <picture>

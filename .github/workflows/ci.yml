@@ -3,15 +3,15 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
-      product:
-        type: string
+      package:
+        type: boolean
         required: true
 permissions:
   contents: read
 
 jobs:
   core:
-    if: github.event_name == 'push' || !inputs.product
+    if: "!inputs.package"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -29,9 +29,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 75
     env:
-      PRODUCT: ${{ inputs.product }}
       GOFLAGS: -trimpath
-      RUN_TESTS: ${{ github.event_name == 'push' || !inputs.product }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +40,7 @@ jobs:
         run: git merge-base --is-ancestor HEAD origin/main
 
       # Tags can read the default branch's cache, but not another tag's cache.
-      # A manual CI or Studio rehearsal on main primes the next releases.
+      # A manual CI or release rehearsal on main primes the next release.
       - name: Locate build caches
         id: paths
         run: |
@@ -62,16 +60,16 @@ jobs:
             ${{ steps.paths.outputs.target }}/mygo/cache
             ${{ steps.paths.outputs.target }}/wdk-usb/c
       - name: Set up ARM GCC and Zig
-        run: ./.github/scripts/tools.ps1 -Arm -Zig:($env:RUN_TESTS -eq 'true' -or $env:PRODUCT -eq 'studio')
+        run: ./.github/scripts/tools.ps1 -Arm -Zig
 
-      # Firmware packages and manual rehearsals build the ARM image in package.ps1.
+      # Release packaging builds the ARM image once, with development IDs off.
       - name: Check G100D firmware
-        if: "!inputs.product || (inputs.product == 'studio' && github.event_name == 'push')"
+        if: "!inputs.package"
         run: |
           cmake --preset g100d-arm-gcc
           cmake --build --preset g100d-arm-gcc
       - name: Build simulator DLL
-        if: env.RUN_TESTS == 'true'
+        if: "!inputs.package"
         run: |
           # Avoid linking a throwaway executable during Zig compiler detection.
           $options = @()
@@ -82,30 +80,30 @@ jobs:
           cmake --preset sim-zig-cc @options
           cmake --build --preset sim-zig-cc
       - name: Test WinUSB helper offline
-        if: env.RUN_TESTS == 'true'
+        if: "!inputs.package"
         run: ./.github/scripts/winusb.ps1 -OfflineTest
       - name: Test Studio with simulator
-        if: env.RUN_TESTS == 'true'
+        if: "!inputs.package"
         run: |
           $env:PRISMANTA_TEST_DLL = Join-Path (./studio/target.ps1 -Preset sim-zig-cc) 'prismanta_sim.dll'
           ./studio/build.ps1 -Mode test
       - name: Build development Studio
-        if: env.RUN_TESTS == 'true' && inputs.product != 'studio'
+        if: "!inputs.package"
         run: ./studio/build.ps1 -Mode build
-      - name: Build and validate package
-        if: inputs.product
+      - name: Package Studio with G100D firmware
+        if: inputs.package
         id: package
-        run: ./.github/scripts/package.ps1 -Product $env:PRODUCT -Release:($env:GITHUB_EVENT_NAME -eq 'push')
+        run: ./.github/scripts/package.ps1 -Release:($env:GITHUB_EVENT_NAME -eq 'push')
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: inputs.product
+        if: inputs.package
         with:
-          name: ${{ inputs.product }}-${{ github.event_name }}-${{ github.run_id }}
-          path: ${{ steps.package.outputs.packages }}/*
+          name: prismanta-${{ github.run_id }}
+          path: ${{ steps.package.outputs.packages }}/Prismanta-Studio-*.zip*
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
       - name: Save caches for future releases
-        if: github.ref == 'refs/heads/main' && inputs.product != 'firmware' && steps.cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.paths.outputs.key }}

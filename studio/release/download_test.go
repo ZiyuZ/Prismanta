@@ -23,7 +23,7 @@ func response(status int, body string) *http.Response {
 		Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}
 }
 func testUpdate(body string) Update {
-	return Update{tag: "studio-v1.0.0", asset: Asset{Name: "test.zip", Size: int64(len(body)), Digest: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(body)))}}
+	return Update{tag: "v1.0.0", asset: Asset{Name: "test.zip", Size: int64(len(body)), Digest: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(body)))}}
 }
 
 func TestSources(t *testing.T) {
@@ -150,38 +150,5 @@ func TestUpdateRetryAndIntegrity(t *testing.T) {
 	cancel()
 	if _, err := u.fetch(ctx, c, dir, direct, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
-	}
-}
-
-func TestRevalidateReleases(t *testing.T) {
-	c := releaseClient(0)
-	var checker Checker
-	calls := 0
-	c.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		calls++
-		if r.URL.Host != "api.github.com" {
-			t.Fatal(r.URL)
-		}
-		if calls == 1 {
-			resp := response(200, "[{\"tag_name\":\"studio-v1.0.0\"}]")
-			resp.Header.Set("ETag", "v1")
-			return resp, nil
-		}
-		if r.Header.Get("If-None-Match") != "v1" {
-			t.Fatal("missing validator")
-		}
-		if calls == 2 {
-			return response(304, ""), nil
-		}
-		return response(503, ""), nil
-	})
-	for range 2 {
-		list, err := checker.page(c, 0)
-		if err != nil || len(list) != 1 || list[0].Tag != "studio-v1.0.0" {
-			t.Fatal(list, err)
-		}
-	}
-	if _, err := checker.page(c, 0); err == nil {
-		t.Fatal("stale cache accepted")
 	}
 }

@@ -255,7 +255,7 @@ func main() {
 		a.downloads.Set(settings.Downloads)
 		exe, _ := os.Executable()
 		a.folder = filepath.Dir(exe)
-		image, _ := release.Preferred(a.folder)
+		image, _ := release.BundledFirmware(a.folder)
 		a.firmware.Set(release.Firmware(image))
 		if !options.dryRun {
 			a.detect = camera.Detect

@@ -9,17 +9,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
-var firmwareFiles = []string{File, File + ".version", "NOVA-LICENSE.txt", "Barlow-OFL.txt", "NotoSansSC-OFL.txt", "README.md", "README.zh-CN.md", "manifest.json"}
-var files = append([]string{app}, firmwareFiles...)
+var files = []string{app, File, File + ".version", "NOVA-LICENSE.txt", "Barlow-OFL.txt", "NotoSansSC-OFL.txt", "README.md", "README.zh-CN.md", "manifest.json"}
 
-func archiveName(v string, studio bool) string {
-	if studio {
-		return "Prismanta-Studio-" + v + "-windows-x64.zip"
-	}
-	return "Prismanta-G100D-" + v + ".zip"
+func archiveName(v string) string {
+	return "Prismanta-Studio-" + v + "-windows-x64.zip"
 }
 
 type manifest struct {
@@ -39,49 +34,19 @@ func firmwareStamp(v string, image []byte) string {
 	return fmt.Sprintf("%s %x", v, sha256.Sum256(image))
 }
 
-// Bundle streams only distribution files, never local settings or developer tools.
-func Bundle(mode, tag, dir, out, expectedFW string) error {
-	if mode != "release" && mode != "rehearsal" {
+// The archive also serves as the in-app update for Studio 0.3.0.
+func Bundle(tag, dir, out string) error {
+	if !ValidFirmwareVersion(Version) || tag != "v"+Version && !(tag == "studio-v0.3.1" && Version == "0.3.1") {
 		return invalid
 	}
-	isApp := tag == "studio-v"+Studio
-	list := files
-	v := Studio
-	if !isApp {
-		var ok bool
-		v, ok = strings.CutPrefix(tag, "firmware-g100d-v")
-		if !ok || !ValidFirmwareVersion(v) {
-			return invalid
-		}
-		list = firmwareFiles
+	image, fw, err := readImage(filepath.Join(dir, File))
+	if err != nil {
+		return err
 	}
-	var fw string
-	var image, stamp []byte
-	if isApp && mode == "release" {
-		u, err := Check("")
-		if err != nil {
-			return err
-		}
-		if u.Firmware.Version == "" {
-			return fmt.Errorf("no published firmware")
-		}
-		data, err := u.Firmware.download()
-		if err != nil {
-			return err
-		}
-		// download already checked the manifest, image and version stamp.
-		fw, image, stamp = u.Firmware.Version, data[File], data[File+".version"]
-	} else {
-		var err error
-		if image, fw, err = readImage(filepath.Join(dir, File)); err != nil {
-			return err
-		}
-		if !ValidFirmwareVersion(fw) || fw != expectedFW || !isApp && fw != v {
-			return ErrImage
-		}
-		stamp = []byte(firmwareStamp(fw, image) + "\n")
+	if fw != Version {
+		return fmt.Errorf("firmware %q does not match Studio %q", fw, Version)
 	}
-	if err := os.MkdirAll(out, 0700); err != nil {
+	if err = os.MkdirAll(out, 0700); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(out, "bundle-")
@@ -92,7 +57,7 @@ func Bundle(mode, tag, dir, out, expectedFW string) error {
 	defer tmp.Close()
 	sum := sha256.New()
 	z := zip.NewWriter(io.MultiWriter(tmp, sum))
-	for _, name := range list {
+	for _, name := range files {
 		w, err := z.Create(name)
 		if err != nil {
 			return err
@@ -101,9 +66,9 @@ func Bundle(mode, tag, dir, out, expectedFW string) error {
 		case File:
 			_, err = w.Write(image)
 		case File + ".version":
-			_, err = w.Write(stamp)
+			_, err = fmt.Fprintln(w, firmwareStamp(Version, image))
 		case "manifest.json":
-			err = json.NewEncoder(w).Encode(packageManifest(tag, fw))
+			err = json.NewEncoder(w).Encode(packageManifest(tag, Version))
 		default:
 			f, e := os.Open(filepath.Join(dir, name))
 			if e != nil {
@@ -119,7 +84,7 @@ func Bundle(mode, tag, dir, out, expectedFW string) error {
 	if err = errors.Join(z.Close(), tmp.Close()); err != nil {
 		return err
 	}
-	archive := archiveName(v, isApp)
+	archive := archiveName(Version)
 	dest := filepath.Join(out, archive)
 	if err = os.Rename(tmp.Name(), dest); err != nil {
 		return err

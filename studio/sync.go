@@ -39,7 +39,7 @@ func (a *studio) checkConnection() {
 	go func() {
 		next := camera.Probe(detect)
 		var localVer string
-		if img, err := release.Preferred(folder); err == nil {
+		if img, err := release.BundledFirmware(folder); err == nil {
 			localVer = release.Firmware(img)
 		}
 		c.Post(func() {

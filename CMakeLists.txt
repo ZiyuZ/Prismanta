@@ -25,6 +25,15 @@ target_include_directories(prismanta_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/firmware/core/include
 )
 
+set(version_file "${CMAKE_CURRENT_SOURCE_DIR}/studio/release/VERSION")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${version_file}")
+file(READ "${version_file}" prismanta_version)
+string(STRIP "${prismanta_version}" prismanta_version)
+if(NOT prismanta_version MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
+    message(FATAL_ERROR "Invalid Prismanta version: ${prismanta_version}")
+endif()
+target_compile_definitions(prismanta_core PUBLIC PRISMANTA_FIRMWARE_VERSION="${prismanta_version}")
+
 # The simulator and camera share the same source ID, including uncommitted
 # edits. Reconfigure on edits as well as additions, even for cmake --build.
 option(PRISMANTA_DEVELOPMENT "Mark local firmware with its source ID" ON)
@@ -33,7 +42,7 @@ if(PRISMANTA_DEVELOPMENT)
         firmware/core/*.c firmware/core/*.h firmware/core/*.inc firmware/hal/*.h
         firmware/targets/g100d/*.c firmware/targets/g100d/*.h firmware/targets/g100d/*.inc
         firmware/targets/g100d/*.S firmware/targets/g100d/*.ld)
-    list(APPEND firmware_inputs CMakeLists.txt CMakePresets.json studio/cmd/fwfooter/main.go)
+    list(APPEND firmware_inputs CMakeLists.txt CMakePresets.json studio/cmd/fwfooter/main.go studio/release/VERSION)
     set(source_hashes "")
     foreach(input IN LISTS firmware_inputs)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${input}")

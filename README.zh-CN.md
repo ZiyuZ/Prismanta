@@ -10,7 +10,7 @@
 适用于 Panasonic LUMIX G100D 的第三方固件，支持胶片模拟和自定义 LUT。
 
 <p>
-  <img src="docs/assets/badges/version.svg" alt="版本 0.3.0" />
+  <img src="docs/assets/badges/version.svg" alt="版本 0.3.1" />
   <img src="docs/assets/badges/target-g100d.svg" alt="LUMIX G100D" />
   <img src="docs/assets/badges/firmware-c11.svg" alt="固件 · C11 + ARM Thumb-2" />
   <img src="docs/assets/badges/studio-mygo.svg" alt="Studio · Go + MyGo" />
@@ -31,7 +31,7 @@
 > [!WARNING]
 > 仅支持原厂固件为 **V1.5 / MC3231** 的 Panasonic LUMIX **DC-G100D**。第三方固件可能导致相机异常或数据丢失。请先备份存储卡并充满电。写卡和工程模式通信期间请保持 USB 连接。**机身升级或恢复期间切勿关机、取出电池或存储卡。**
 
-从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** Windows x64 ZIP，完整解压到可写目录，运行 `prismanta-studio.exe`。在欢迎页选择「安装与管理」，或从 Studio 标题栏打开「安装向导」。
+从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** Windows x64 ZIP，内含 G100D 适用的 Prismanta 固件。完整解压到可写目录，运行 `prismanta-studio.exe`。在欢迎页选择「安装与管理」，或从 Studio 标题栏打开「安装向导」。
 
 - **安装（持久化）** 会在机身安装加载器。装有 Prismanta 的存储卡在机内时，换电池后仍会自动加载。
 - **安装（RAM）** 仅临时激活，不改写机身系统。取出电池等完全断电操作会清除激活，卡上的固件和设置会保留。
@@ -122,13 +122,13 @@ Studio 和机身按日常、人像、风景、夜景、电影感、创意和黑�
 
 ## 更新与管理存储卡
 
-Studio 默认在启动时检查更新，也可以在「偏好」中选择「检查更新」。更新 Studio 前请保存或同步修改，完成后应用会自动重启。
+Studio 默认在启动时检查更新，也可以在「偏好」中选择「检查更新」。完整更新包包含 Studio 和同版本的 Prismanta 固件，无需另下固件包。更新前请保存或同步修改，完成后 Studio 会自动重启。
 
 **下载线路**　在「偏好 → 下载线路」中可选「自动」「仅 GitHub」「镜像优先」或「自定义」。自动模式先尝试 GitHub，连接不畅时改用第三方镜像 [GH-Proxy](https://gh-proxy.com/docs/github-accelerator)（`gh-proxy.org`），24 小时内优先使用最近成功的自动线路。镜像优先和自定义线路失败后会尝试 GitHub。自定义地址应为可拼接完整 GitHub 链接的 HTTPS 前缀。下载中断后可续传，取决于服务器支持。
 
-镜像仅用于下载 Studio 和 Prismanta 更新包。检查版本和获取 SHA-256 校验值仍需访问 GitHub API，校验不符的文件会被丢弃。松下原厂固件的下载不受线路设置影响。
+镜像仅用于下载 Prismanta 更新包。检查版本和获取 SHA-256 校验值仍需访问 GitHub API，校验不符的文件会被丢弃。松下原厂固件的下载不受线路设置影响。
 
-**更新卡上固件**　选择新版 Prismanta 后，Studio 会下载并打开存储卡管理页。如果本机已有新版，连接相机时可直接选择「立即更新」。也可以打开「安装向导 → 更新与管理存储卡」。
+**更新卡上固件**　更新 Studio 不会自动改写存储卡。连接相机后，在提示中选择「立即更新」，或打开「安装向导 → 更新与管理存储卡」。
 
 <p align="center">
   <picture>

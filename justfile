@@ -87,6 +87,7 @@ sim-test:
     if ($IsWindows -and !$env:CC -and !(Get-Command clang,gcc -ErrorAction SilentlyContinue) -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { \
         New-Item -ItemType Directory -Force -Path $out | Out-Null; \
         $flags=@('-std=c11','-Wall','-Wextra','-Werror','-Wconversion','-Wshadow','-g','-no-pie','-fsanitize=address,undefined','-fno-omit-frame-pointer','-Ifirmware/core/include','-Ifirmware/hal','-Ifirmware/targets/g100d'); \
+        $flags += '-DPRISMANTA_FIRMWARE_VERSION="' + (Get-Content -Raw studio/release/VERSION).Trim() + '"'; \
         $core=@('firmware/core/src/prismanta_core.c'); \
         foreach ($suite in 'film_shelf','g100d_ui') { \
             $sources=$core; \

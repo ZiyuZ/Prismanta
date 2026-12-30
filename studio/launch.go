@@ -43,7 +43,7 @@ func parseLaunch(args []string) (launch, string, error) {
 		return l, help, nil
 	}
 	if slices.Contains(args, "-V") || slices.Contains(args, "--version") {
-		return l, "Prismanta Studio " + release.Studio + "\n", nil
+		return l, "Prismanta Studio " + release.Version + "\n", nil
 	}
 	if len(args) == 1 && args[0] == "--updated" {
 		l.updated = true
