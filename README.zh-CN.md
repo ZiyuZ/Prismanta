@@ -33,7 +33,7 @@
 
 从 [Releases](https://github.com/ZiyuZ/Prismanta/releases) 下载 **Prismanta Studio** Windows x64 ZIP，内含 G100D 适用的 Prismanta 固件。完整解压到可写目录，运行 `prismanta-studio.exe`。在欢迎页选择「安装与管理」，或从 Studio 标题栏打开「安装向导」。
 
-- **首次使用，推荐「安装（RAM）」。** 可以先体验胶片模拟和 LUT，不改写机身系统。取出电池后需要重新激活，卡上的固件和设置会保留。
+- **第一次用 Prismanta，建议先选「安装（RAM）」。** 可以先体验胶片模拟和 LUT，不改写机身系统。取出电池后需要重新激活，卡上的固件和设置会保留。
 - **安装（持久化）** 会在机身安装加载器。装有 Prismanta 的存储卡在机内时，换电池后仍会自动加载。体验 RAM 模式后，也可以随时回到向导选择持久化安装。
 
 <p align="center">

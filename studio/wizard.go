@@ -146,22 +146,25 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 	})
 }
 
-func (a *studio) actionChoice(icon *ui.SVG, label, sub string, primary, danger bool, run func()) {
+func (a *studio) actionChoice(icon *ui.SVG, label, sub string, intent wizardIntent) {
+	install := intent == intentInstallRAM || intent == intentInstallPersistent
+	danger := intent == intentRestoreStock
 	ui.ButtonBase().Label(label).Style(
-		flatButton, s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(50), s.Radius(6), s.Padding(0, 14), s.Gap(12),
-		s.When(primary,
-			s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText),
-			s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-			s.FocusVisible(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-			s.Pressed(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text))),
+		s.When(!install, flatButton), s.When(install, colorChange, s.Align(s.Center), s.NoShrink(true)),
+		s.Direction(s.Horizontal), s.Width(s.Fill), s.Height(50), s.Radius(6), s.Padding(0, 14), s.Gap(12),
+		s.When(intent == intentInstallRAM, s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText)),
+		s.When(intent == intentInstallPersistent,
+			s.Background(s.LightDark(s.Hex("#f9e3b8"), s.Hex("#584324"))),
+			s.TextColor(s.LightDark(s.Hex("#70430b"), s.Hex("#ffda98")))),
+		s.When(install, s.Hover(s.Opacity(.88)), s.FocusVisible(s.Opacity(.88)), s.Pressed(s.Opacity(.76))),
 		s.When(danger, s.TextColor(dangerText)),
-	).OnClick(run).Children(func() {
+	).OnClick(func() { a.beginIntent(intent) }).Children(func() {
 		ui.Icon(icon).Style(s.Width(19), s.Height(19))
 		ui.Column().Style(grow, s.Gap(2)).Children(func() {
 			ui.Text(label).Style(s.FontSize(15), s.FontWeight(s.Bold))
-			ui.Text(sub).Style(s.FontSize(12), s.When(!primary, muted), s.When(primary, s.Opacity(.85)))
+			ui.Text(sub).Style(s.FontSize(12), s.When(!install, muted), s.When(install, s.Opacity(.9)))
 		})
-		ui.Icon(arrowIcon).Style(s.When(!primary && !danger, muted))
+		ui.Icon(arrowIcon).Style(s.When(!install && !danger, muted))
 	})
 }
 
@@ -173,25 +176,25 @@ func (a *studio) installContent(l lang, page wizardPage) {
 	case chooseAction:
 		a.actionChoice(filmIcon,
 			t("安装（RAM）", "Install (RAM)"),
-			t("首次推荐 · 不改写机身系统，取出电池后需重新激活", "Try first · No system changes. Reactivate after battery removal."),
-			true, false, func() { a.beginIntent(intentInstallRAM) })
+			t("适合试用。不改写机身系统，取出电池后需重新激活。", "Try it without system changes. Reactivate after battery removal."),
+			intentInstallRAM)
 		a.actionChoice(installIcon,
 			t("安装（持久化）", "Install (Persistent)"),
-			t("在机身安装加载器，换电池后自动加载", "Installs a loader on the camera. Loads after battery changes."),
-			false, false, func() { a.beginIntent(intentInstallPersistent) })
+			t("适合长期使用。在机身安装加载器，换电池后自动加载。", "Installs a loader on the camera. Loads after battery changes."),
+			intentInstallPersistent)
 		a.actionChoice(settingsIcon,
 			t("更新与管理存储卡", "Update & manage SD card"),
 			t("更新固件、停用/启用、回退备份或移除卡文件", "Update firmware, disable, roll back or remove"),
-			false, false, func() { a.beginIntent(intentManageCard) })
+			intentManageCard)
 		a.actionChoice(glyph("M13 8a5 5 0 1 1-1.5-3.5M13 2.5v3h-3"),
 			t("重新激活（RAM）", "Reactivate (RAM)"),
 			t("断电后直接进入工程模式恢复激活", "Jump straight to service mode"),
-			false, false, func() { a.beginIntent(intentReactivate) })
+			intentReactivate)
 		rule()
 		a.actionChoice(resetIcon,
 			t("恢复原厂系统（卸载）", "Restore stock firmware (Uninstall)"),
 			t("恢复松下原厂 V1.5 系统并归档卡上配置", "Restore Panasonic V1.5 and archive card settings"),
-			false, true, func() { a.beginIntent(intentRestoreStock) })
+			intentRestoreStock)
 
 	case connect:
 		if w.intent == intentManageCard {
