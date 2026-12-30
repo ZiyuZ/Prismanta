@@ -533,7 +533,7 @@ static void test_tuning(prismanta_app_t *app) {
 }
 
 static void test_texture(void) {
-    static pm_photo_work_t work;
+    static uint8_t work[65536];
     static uint8_t y[128*196];
     static int8_t uv[128*196];
     uint32_t q[14] = {[8]=190, [9]=126, [10]=196, [11]=196, [12]=0x20800000u, [13]=0x20900000u};
@@ -545,18 +545,19 @@ static void test_texture(void) {
     assert(!g100d_photo_planes(q, &p));
     assert(!g100d_photo_plane(0x45380000u,1024u));
     assert(!g100d_photo_plane(0x2ffffff0u,64u));
-    assert(!g100d_photo_plane(0x70000000u,64u));
+    assert(!g100d_photo_plane(0xb8000000u,64u));
+    assert(g100d_pool_plane(0xb8000000u,64u) == 0xc8000000u);
     assert(g100d_native_log(14,0) && g100d_native_log(8,14));
     assert(!g100d_native_log(4,14) && !g100d_native_log(9,3));
     for (unsigned sub=0; sub<=1u; ++sub) {
         memset(y, 20, sizeof(y));
         memset(uv, 0, sizeof(uv));
         for (int i=0; i<126; i++) memset(y+196*i,255,96);
-        assert(!pm_photo_process(y,uv,190,126,196,196,sub,0,0,&work));
-        assert(!pm_photo_process(y,uv,190,126,188,196,sub,1,2,&work));
-        assert(pm_photo_process(y,uv,190,126,196,196,sub,3,0,&work));
+        assert(!pm_photo_process(y,uv,190,126,196,196,sub,0,0,work,sizeof(work)));
+        assert(!pm_photo_process(y,uv,190,126,188,196,sub,1,2,work,sizeof(work)));
+        assert(pm_photo_process(y,uv,190,126,196,196,sub,3,0,work,sizeof(work)));
         assert(y[96]>20 && y[189]==20 && uv[97]==0);
-        assert(pm_photo_process(y,uv,190,126,196,196,sub,0,3,&work));
+        assert(pm_photo_process(y,uv,190,126,196,196,sub,0,3,work,sizeof(work)));
         assert(uv[97]>0 && uv[96]<0 && uv[189]==0);
         assert(uv[(126u>>sub)*196u+97u]==0 && y[190]==20 && uv[190]==0);
     }

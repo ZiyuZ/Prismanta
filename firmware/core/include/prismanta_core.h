@@ -14,6 +14,12 @@ extern "C" {
 #define PRISMANTA_BUILD_VERSION PRISMANTA_FIRMWARE_VERSION
 #endif
 
+/* Still capture diagnostics are camera-only. Keep the 64-bit simulator
+ * within the same 72-byte application state budget. */
+#if defined(PRISMANTA_BUILD_ID) && UINTPTR_MAX == UINT32_MAX
+#define PRISMANTA_STILL_DIAGNOSTICS 1
+#endif
+
 #define PRISMANTA_SIM_WIDTH       960u
 #define PRISMANTA_SIM_HEIGHT      640u
 #define PRISMANTA_STATUS_Y        584u

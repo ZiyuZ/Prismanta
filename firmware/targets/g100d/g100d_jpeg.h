@@ -12,8 +12,9 @@ static inline unsigned g100d_still_level(const prismanta_app_t *app) {
     return app->grain_level | ((unsigned)app->diffusion << 2) | ((unsigned)app->halation << 4);
 }
 
-/* MC3231 still filter queue. Reject unknown aliases, wrapping spans and
- * addresses in the program/loader region before touching either plane. */
+/* MC3231 direct-CPU still plane mapping (matches stock FUN_00490ebe direct
+ * path: banks 0, 1, 2, 4, 12, 13). Non-CPU-mapped banks such as 0xB8/0xBA
+ * (bank 11) return 0 so still_submit uses the stock DMA bounce path. */
 static inline uint32_t g100d_photo_plane(uint32_t raw, uint32_t length) {
     const uint32_t bank = raw >> 28;
     const uint32_t offset = raw & 0x0fffffffu;
@@ -25,17 +26,34 @@ static inline uint32_t g100d_photo_plane(uint32_t raw, uint32_t length) {
     return offset;
 }
 
+/* MC3231 pool 0x10 CPU pointer conversion (verified at V1.5 0x04E50F20). */
+static inline uint32_t g100d_pool_plane(uint32_t raw, uint32_t length) {
+    const uint32_t bank = raw >> 28;
+    const uint32_t offset = raw & 0x0fffffffu;
+    if (!length || length > 0x10000000u - offset) return 0;
+    if (bank == 2u) return raw;
+    if (bank >= 5u) return offset | 0xc0000000u;
+    if (offset < 0x00100000u ||
+        (offset < 0x06000000u && offset + length > 0x04a80000u)) return 0;
+    return offset;
+}
+
 typedef struct {
     uint32_t y, uv, y_len, uv_len;
 } g100d_planes_t;
 
-static inline bool g100d_photo_planes(const uint32_t *q, g100d_planes_t *p) {
-    if (!q || !p || q[0] > 1u || q[8] < 64u || q[8] > 6144u ||
+static inline bool g100d_photo_geom(const uint32_t *q, uint32_t *y_len, uint32_t *uv_len) {
+    if (!q || !y_len || !uv_len || q[0] > 1u || q[8] < 64u || q[8] > 6144u ||
         q[9] < 64u || q[9] > 4608u || ((q[8] | q[9]) & 1u) ||
         q[10] < q[8] || q[11] < q[8] || q[10] > 16384u || q[11] > 16384u)
         return false;
-    p->y_len = q[10] * q[9];
-    p->uv_len = q[11] * (q[9] >> q[0]);
+    *y_len = q[10] * q[9];
+    *uv_len = q[11] * (q[9] >> q[0]);
+    return true;
+}
+
+static inline bool g100d_photo_planes(const uint32_t *q, g100d_planes_t *p) {
+    if (!p || !g100d_photo_geom(q, &p->y_len, &p->uv_len)) return false;
     p->y = g100d_photo_plane(q[12], p->y_len);
     p->uv = g100d_photo_plane(q[13], p->uv_len);
     return p->y && p->uv && (p->y + p->y_len <= p->uv || p->uv + p->uv_len <= p->y);

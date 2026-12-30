@@ -547,19 +547,61 @@ FW_THUMB_FN(int, fw_still_submit, 0x3D03E0u, uint32_t *, void (*)(void));
 FW_THUMB_FN(int, fw_still_copy, 0x3D0666u, uint32_t *);
 FW_THUMB_FN(int, fw_still_wait, 0x3B6620u, void);
 FW_THUMB_FN(void, fw_still_flush, 0x3C78EAu, void *, uint32_t);
-static pm_photo_work_t photo_work;
+FW_THUMB_FN(void *, fw_still_pool, 0x3778A8u, uint32_t);
 static atomic_uint photo_pending;
 static atomic_bool photo_busy;
+
+/* Transient DRAM scratch borrowed from MC3231 pool 0x10 during still
+ * processing (released immediately; 0 static BSS). Reusable by future
+ * still-image post-processing steps. */
+static void *still_scratch_alloc(uint32_t bytes, uint8_t **out_cpu,
+                                 uint32_t *out_len, uint32_t *out_raw) {
+    typedef void *(*pool_alloc_fn)(void *, uint32_t);
+    typedef void  (*obj_rel_fn)(void *);
+    typedef void  (*obj_info_fn)(void *, uint32_t *);
+    if (!bytes || !out_cpu || !out_len) return NULL;
+    void *pool = fw_still_pool(0x10u);
+    if (!pool) return NULL;
+    uint32_t *pvt = *(uint32_t **)pool;
+    void *obj = ((pool_alloc_fn)(uintptr_t)pvt[3])(pool, bytes);
+    ((obj_rel_fn)(uintptr_t)pvt[1])(pool);
+    if (!obj) return NULL;
+    uint32_t info[3] = {0u, 0u, 0u};
+    uint32_t *ovt = *(uint32_t **)obj;
+    ((obj_info_fn)(uintptr_t)ovt[3])(obj, info);
+    const uint32_t cpu = (info[1] && info[2] >= bytes) ? g100d_pool_plane(info[1], info[2]) : 0u;
+    if (!cpu) {
+        ((obj_rel_fn)(uintptr_t)ovt[1])(obj);
+        return NULL;
+    }
+    *out_cpu = (uint8_t *)(uintptr_t)cpu;
+    *out_len = info[2];
+    if (out_raw) *out_raw = info[1];
+    return obj;
+}
+
+static void still_scratch_free(void *obj, uint8_t *cpu, uint32_t len) {
+    typedef void (*obj_rel_fn)(void *);
+    if (cpu && len) fw_still_flush(cpu, len);
+    if (obj) {
+        uint32_t *ovt = *(uint32_t **)obj;
+        ((obj_rel_fn)(uintptr_t)ovt[1])(obj);
+    }
+}
 #include "g100d_video.inc"
 
 int prismanta_jpeg_select(uint32_t *effects, uint32_t *out) {
     const unsigned level = atomic_load(&g_jpeg_level);
     const unsigned grain = level & 3u;
-    atomic_store(&photo_pending, 0u);
-    if (level && out && effects != out &&
-        g100d_request_grain(effects, grain ? grain : 1u, &g_events, movie_recording()) &&
-        (level >> 2))
-        atomic_store(&photo_pending, level);
+    if (!level) {
+        atomic_store(&photo_pending, 0u);
+    } else if (out && effects != out) {
+        if (g100d_request_grain(effects, grain ? grain : 1u, &g_events, movie_recording())) {
+            atomic_store(&photo_pending, (level >> 2) ? level : 0u);
+        } else if (effects && effects[22] && (level >> 2)) {
+            atomic_store(&photo_pending, level | 1u);
+        }
+    }
     return fw_jpeg_select(effects, out);
 }
 
@@ -568,17 +610,11 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
     if (!level || !q || !complete || atomic_exchange(&photo_busy, true))
         return fw_still_submit(q, complete);
     g100d_planes_t p = {0};
-    const bool valid = g100d_photo_planes(q, &p) && !movie_recording();
+    const bool direct = g100d_photo_planes(q, &p);
+    const bool geom_ok = direct || g100d_photo_geom(q, &p.y_len, &p.uv_len);
+    const bool valid = geom_ok && !movie_recording();
     int rc = 0;
-    if (!(level & 3u)) {
-        /* The selector routes through the grain queue. Without actual grain
-         * perform just its DMA copy, even for an unsupported output format. */
-        if (q[5] != q[12] || q[6] != q[13]) rc = fw_still_copy(q);
-        if (rc) {
-            rc = fw_still_submit(q, complete);
-            goto finish;
-        }
-    } else {
+    if (level & 3u) {
         rc = fw_still_submit(q, complete);
         if (rc || !valid) goto finish;
         /* Consume the wakeup from stock grain before editing its output.
@@ -586,14 +622,78 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
         if (fw_still_wait() != 0) goto finish;
     }
     if (valid) {
-        uint8_t *y = (uint8_t *)(uintptr_t)p.y;
-        int8_t *uv = (int8_t *)(uintptr_t)p.uv;
-        fw_still_flush(y, p.y_len);
-        fw_still_flush(uv, p.uv_len);
-        (void)pm_photo_process(y, uv, q[8], q[9], q[10], q[11], q[0],
-                               (level >> 2) & 3u, (level >> 4) & 3u, &photo_work);
-        fw_still_flush(y, p.y_len);
-        fw_still_flush(uv, p.uv_len);
+        const unsigned diff = (level >> 2) & 3u;
+        const unsigned hal = (level >> 4) & 3u;
+        const size_t need = pm_photo_scratch_bytes(q[8], q[9], diff, hal);
+        uint8_t *sc_cpu = NULL;
+        uint32_t sc_len = 0u;
+        void *sc_obj = need ? still_scratch_alloc((uint32_t)need, &sc_cpu, &sc_len, NULL) : NULL;
+        if (direct) {
+            if (!(level & 3u) && (q[5] != q[12] || q[6] != q[13])) {
+                rc = fw_still_copy(q);
+                if (rc) {
+                    still_scratch_free(sc_obj, sc_cpu, sc_len);
+                    rc = fw_still_submit(q, complete);
+                    goto finish;
+                }
+            }
+            if (sc_obj && sc_cpu) {
+                uint8_t *y = (uint8_t *)(uintptr_t)p.y;
+                int8_t *uv = (int8_t *)(uintptr_t)p.uv;
+                fw_still_flush(y, p.y_len);
+                fw_still_flush(uv, p.uv_len);
+                (void)pm_photo_process(y, uv, q[8], q[9], q[10], q[11], q[0],
+                                       diff, hal, sc_cpu, sc_len);
+                fw_still_flush(y, p.y_len);
+                fw_still_flush(uv, p.uv_len);
+            }
+        } else {
+            /* Non-CPU-mapped bank (e.g. 0xB8/0xBA): bounce through a linear
+             * pool 0x10 YUV buffer using stock DMA copy (fw_still_copy). */
+            uint8_t *b_cpu = NULL;
+            uint32_t b_len = 0u, b_raw = 0u;
+            const uint32_t b_need = p.y_len + p.uv_len;
+            void *b_obj = (sc_obj && sc_cpu)
+                          ? still_scratch_alloc(b_need, &b_cpu, &b_len, &b_raw)
+                          : NULL;
+            if (b_obj && b_cpu && b_raw) {
+                uint32_t bq[21];
+                for (unsigned i = 0u; i < 21u; ++i) bq[i] = q[i];
+                if (level & 3u) {
+                    /* Read post-grain output from q[7..13]. */
+                    for (unsigned i = 0u; i < 7u; ++i) bq[i] = q[7u + i];
+                }
+                bq[12] = b_raw;
+                bq[13] = b_raw + p.y_len;
+                if (fw_still_copy(bq) == 0) {
+                    uint8_t *y = b_cpu;
+                    int8_t *uv = (int8_t *)(b_cpu + p.y_len);
+                    fw_still_flush(b_cpu, b_need);
+                    (void)pm_photo_process(y, uv, q[8], q[9], q[10], q[11], q[0],
+                                           diff, hal, sc_cpu, sc_len);
+                    fw_still_flush(b_cpu, b_need);
+                    /* DMA edited YUV back to the camera destination buffer. */
+                    for (unsigned i = 0u; i < 7u; ++i) bq[i] = q[7u + i];
+                    bq[5] = b_raw;
+                    bq[6] = b_raw + p.y_len;
+                    bq[12] = q[12];
+                    bq[13] = q[13];
+                    (void)fw_still_copy(bq);
+                } else if (!(level & 3u) && (q[5] != q[12] || q[6] != q[13])) {
+                    (void)fw_still_copy(q);
+                }
+                still_scratch_free(b_obj, b_cpu, b_len);
+            } else if (!(level & 3u) && (q[5] != q[12] || q[6] != q[13])) {
+                (void)fw_still_copy(q);
+            }
+        }
+        still_scratch_free(sc_obj, sc_cpu, sc_len);
+    } else if (!(level & 3u) && (q[5] != q[12] || q[6] != q[13])) {
+        rc = fw_still_copy(q);
+        if (rc) {
+            rc = fw_still_submit(q, complete);
+            goto finish;
+        }
     }
     complete();
 finish:
@@ -608,6 +708,7 @@ static const g100d_hook_desc_t g_still_hook = {
 
 static void restore_jpeg_hooks(void) {
     atomic_store(&g_jpeg_level, 0u);
+    atomic_store(&photo_pending, 0u);
     for (unsigned i = 0; i < 2u; ++i) {
         const g100d_hook_desc_t *h = &g_jpeg_hooks[i];
         if (hook_site_is_ours(h)) {
