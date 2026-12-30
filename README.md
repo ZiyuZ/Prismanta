@@ -85,6 +85,8 @@ Connect the camera via USB and select **PC (Storage)**. If camera settings have 
 
 Studio includes 101 film simulations with 47 selected by default. In **Films**, search by name, initials or brand. Try `NC` (the canister label) or `CN` (the initials) to find Classic Neg, or combine terms like `Kodak 400`.
 
+**GR Positive** now uses measurements from a Ricoh GR III color chart to reduce false contours in out-of-focus backgrounds. If your card has the previous version, open **Sync with camera**, review **Film table · GR Positive** and select **Write to camera**. No firmware reinstall is needed.
+
 **Fortia SP 50** is a featured film for blossoms and blue skies. Both this third-party simulation and [FORTE CHROME](https://www.fujifilm-x.com/global/products/film-simulation/forte-chrome/) on the Fujifilm X-T6 draw on Fortia SP slide film. Results will differ from Fujifilm's in-camera mode. Try **ColorPlus 200** for warmer everyday scenes or **Kodak E100G** for natural skin tones.
 
 ### Find and organize LUTs
@@ -159,6 +161,8 @@ Thanks to the [LUMIX Lab](https://www.panasonic.com/global/consumer/lumix/lumix-
 
 Thanks to João Almeida and the [t3mujinpack](https://github.com/t3mujinpack/t3mujinpack) contributors for sharing their film simulations under the [MIT license](third_party/t3mujinpack/LICENSE). Prismanta adapted their Fortia SP 50, ColorPlus 200 and Ektachrome 100 G color tables, among others, for the G100D. Additional film data comes from NOVA.
 
-Prismanta's own code is licensed under the [MIT License](LICENSE). Thanks to ColorReps for the [GR Positive](https://colorreps.com/lut/ricoh-gr-positive-film) and [GR Negative](https://colorreps.com/lut/ricoh-gr-negative-film) LUTs, adapted to the G100D color grid. GR Hi-Contrast B&W uses a separate monochrome curve developed for Prismanta. NOVA components are subject to the [MIT license with the Commons Clause](third_party/nova/LICENSE). Fonts include Noto Sans SC and Barlow Condensed. Preview photos come from Unsplash and [Wikimedia Commons](https://github.com/ZiyuZ/Prismanta/blob/main/studio/assets/samples/CREDITS.md).
+**GR series** — Thanks to [bastibe for the GR III color chart photos](https://github.com/bastibe/Darktable-Film-Simulation-Panel/tree/d6effd55cf37ce208c24cf8d072ac14028ca289b/styles_source). Prismanta fitted GR Positive to the Standard and Positive Film renderings of the same exposure. GR Negative uses the [ColorReps negative film LUT](https://colorreps.com/lut/ricoh-gr-negative-film). GR Hi-Contrast B&W uses a monochrome curve developed for Prismanta. All three are independent simulations.
+
+Prismanta's own code is licensed under the [MIT License](LICENSE). NOVA components are subject to the [MIT license with the Commons Clause](third_party/nova/LICENSE). Fonts include Noto Sans SC and Barlow Condensed. Preview photos come from Unsplash and [Wikimedia Commons](https://github.com/ZiyuZ/Prismanta/blob/main/studio/assets/samples/CREDITS.md).
 
 Special thanks to [frxncyyy/nova](https://github.com/frxncyyy/nova) for the original NOVA firmware and to [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) for bringing NOVA to the LUMIX G100D.

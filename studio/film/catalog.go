@@ -43,7 +43,7 @@ var catalog = [...]stock{
 	{"Acros 100", "FUJIFILM", "100", 4, 0, 0, 1, 4},
 	{"Tri-X 400", "KODAK", "400", 4, 0, 0, 3, 5},
 	{"HP5 Plus 400", "ILFORD", "400", 4, 0, 0, 2, 4},
-	{"GR Positive", "RICOH", "", 2, 1, 0, 0, 0},
+	{"GR Positive", "RICOH", "", 2, 0, 0, 0, 0},
 	{"GR Negative", "RICOH", "", 1, 1, -1, 0, 0},
 	{"GR Hi-Contrast B&W", "RICOH", "", 4, 0, 0, 0, 0},
 	{"Kodak Portra 160 NC", "KODAK", "160", 1, 2, -1, 1, 4},

@@ -29,14 +29,40 @@ var stocksByName = sync.OnceValues(func() (map[string]film.Film, error) {
 	return idx, err
 })
 
+// Film IDs hash the full NLUT. Recognize the previous release on read,
+// but always publish the current table on the next confirmed sync.
+var previousFilmIDs = map[string]uint32{"GR Positive": 0x09a90f83} // v0.4.1
+
 var stocksByID = sync.OnceValues(func() (map[uint32]film.Film, error) {
 	films, err := stocksByName()
 	idx := make(map[uint32]film.Film, len(films))
 	for _, f := range films {
 		idx[resourceID(f.Versions[0].Pack(), true)] = f
+		if id, ok := previousFilmIDs[f.Name]; ok {
+			idx[id] = f
+		}
 	}
 	return idx, err
 })
+
+func (p *Plan) HasFilmUpdate(name string) bool {
+	if id, ok := previousFilmIDs[name]; ok {
+		for _, r := range p.before.layout.rows[:p.before.layout.films] {
+			if r.id() == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (l *layout) remapSelection(before, after uint32) {
+	for _, id := range []*uint32{&l.active, &l.last, &l.videoActive, &l.videoLast} {
+		if *id == before {
+			*id = after
+		}
+	}
+}
 
 func (r *row) applyPhoto(p film.Tune, grain int) {
 	r[4] = byte(p.Strength)
@@ -95,6 +121,12 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 		}
 		// Preserve camera texture settings and any grain that was not overridden.
 		r, exists := previous[id]
+		if before, ok := previousFilmIDs[f.Name]; ok && !exists {
+			r, exists = previous[before]
+			if exists {
+				l.remapSelection(before, id)
+			}
+		}
 		if !exists {
 			r[8] = f.Grain
 		}
@@ -132,18 +164,7 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 			other, _ := otherInput.CameraRecord()
 			before := resourceID(other.Pack(), false)
 			r = previous[before]
-			if l.active == before {
-				l.active = id
-			}
-			if l.last == before {
-				l.last = id
-			}
-			if l.videoActive == before {
-				l.videoActive = id
-			}
-			if l.videoLast == before {
-				l.videoLast = id
-			}
+			l.remapSelection(before, id)
 		}
 		newGrade := r.id() == 0 || !old.prefs.SeparateVideo
 		le.PutUint32(r[:], id)
@@ -243,7 +264,7 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 			continue
 		}
 		f, ok := stocks[r.id()]
-		if !ok || m[7] != f.Family || m[5] == 0 {
+		if !ok || m[7] != f.Family || m[5] == 0 || selected[f.Name] {
 			return s, ErrInvalid
 		}
 		e := f.Initial()

@@ -85,6 +85,8 @@
 
 Studio 内置 101 款胶片模拟，默认勾选 47 款。在「胶片模拟」中，可以按名称、缩写或品牌搜索。试试输入 `NC`（胶卷上的标记）或 `CN`（名称首字母）查找 Classic Neg，也可以输入 `柯达 400` 组合搜索。
 
+**GR Positive** 使用理光 GR III 实拍色卡重新拟合，修正了旧版中间调亮度反转的问题。如果卡上已有旧版，点击「与相机同步」，核对「胶片色表 · GR Positive」后选择「写入相机」。无需重装固件。
+
 **Fortia SP 50** 已加入精选，适合拍花卉和蓝天。它和富士 X-T6 的 [FORTE CHROME](https://www.fujifilm-x.com/global/products/film-simulation/forte-chrome/) 都以 Fortia SP 反转片为原型。Prismanta 使用第三方模拟，效果与富士机内模式会有差异。想要更暖的日常色调可以试试 **ColorPlus 200**，偏好自然肤色可以试试 **Kodak E100G**。
 
 ### 浏览和整理 LUT
@@ -159,6 +161,8 @@ Studio 默认在启动时检查更新，也可以在「偏好」中选择「检�
 
 感谢 João Almeida 和 [t3mujinpack](https://github.com/t3mujinpack/t3mujinpack) 贡献者以 [MIT 许可](third_party/t3mujinpack/LICENSE) 开放胶片模拟色表。Prismanta 将其中的 Fortia SP 50、ColorPlus 200 和 Ektachrome 100 G 等色表转换为 G100D 使用的格式。部分胶片数据也来自 NOVA。
 
-Prismanta 自有代码采用 [MIT 许可](LICENSE)。感谢 ColorReps 提供 [GR 正片](https://colorreps.com/lut/ricoh-gr-positive-film)和 [GR 负片](https://colorreps.com/lut/ricoh-gr-negative-film)的 LUT，Prismanta 已将其转换为 G100D 使用的色表。GR 高反差黑白采用 Prismanta 独立设计的黑白曲线。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考照片来自 Unsplash 和 [Wikimedia Commons](https://github.com/ZiyuZ/Prismanta/blob/main/studio/assets/samples/CREDITS.md)。
+**GR 系列**　感谢 [bastibe 提供的 GR III 色卡照片](https://github.com/bastibe/Darktable-Film-Simulation-Panel/tree/d6effd55cf37ce208c24cf8d072ac14028ca289b/styles_source)。Prismanta 对比同一次曝光的标准和正片模式，拟合出 GR Positive 色表。GR Negative 使用 [ColorReps 的负片 LUT](https://colorreps.com/lut/ricoh-gr-negative-film)，GR 高反差黑白使用 Prismanta 自行设计的曲线。三款均为第三方模拟。
+
+Prismanta 自有代码采用 [MIT 许可](LICENSE)。NOVA 的相关代码和资源适用 [MIT 与 Commons Clause 附加条款](third_party/nova/LICENSE)。字体使用 Noto Sans SC 和 Barlow Condensed，参考照片来自 Unsplash 和 [Wikimedia Commons](https://github.com/ZiyuZ/Prismanta/blob/main/studio/assets/samples/CREDITS.md)。
 
 特别感谢 [frxncyyy/nova](https://github.com/frxncyyy/nova) 和 [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) 两个项目的贡献者，前者开发了 NOVA 固件，后者将它移植到了 LUMIX G100D。
