@@ -245,7 +245,8 @@ static int pm_stamp_gain(int value, unsigned dose, bool diffuse) {
 typedef struct { unsigned left, top, w, h; } pm_stamp_rect_t;
 static pm_stamp_rect_t pm_stamp_rect(pm_stamp_t s, unsigned w, unsigned h) {
     /* Size relative to the short edge. Align the crop to whole chroma samples. */
-    static const unsigned scale[2][3] = {{46,32,56},{36,28,44}};
+    /* Thousandths of the short edge. Card values 0/1/2 mean Medium/Large/Small. */
+    static const uint8_t scale[2][3] = {{50,64,38},{40,50,32}};
     const unsigned inset = s.font == PM_STAMP_WIDE ? 8u : s.font == PM_STAMP_THIN ? 11u : 15u;
     const unsigned width = (unsigned)pm_stamp_width(s.font);
     const unsigned height = scale[pm_stamp_wide(s.font)][s.size];
