@@ -79,7 +79,7 @@ type layout struct {
 	prefs                  film.Preferences
 	accent                 byte
 	stamp                  uint16 // Camera-only date imprint. Preserve on sync.
-	frame                  byte   // JPEG aspect, border and width.
+	frame                  byte   // JPEG aspect and white fill flag.
 	films                  int
 	rows                   []row
 }
@@ -149,8 +149,8 @@ func decodeLayout(b []byte, file int) (layout, error) {
 		return l, ErrInvalid
 	}
 	l.accent = b[20] & 3
-	l.frame = (b[20]>>2)&15 | (b[21]>>1)<<4
-	if l.frame&15 >= 10 || l.frame>>4&3 == 3 || l.frame>>6&3 == 3 {
+	l.frame = (b[20]>>2)&15 | (b[21]&2)<<3
+	if l.frame&15 >= 10 {
 		return layout{}, ErrInvalid
 	}
 	l.prefs = film.Preferences{

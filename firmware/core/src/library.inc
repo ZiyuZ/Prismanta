@@ -332,7 +332,7 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_works
     l->editing = l->video;
     l->stamp = pm_stamp_unpack(extended ? p[25] | ((unsigned)(p[20] >> 6) << 8) : 0u);
     l->editing_stamp = l->stamp;
-    l->frame = pm_frame_unpack(((p[20] >> 2) & 15u) | ((unsigned)(p[21] >> 1) << 4));
+    l->frame = pm_frame_unpack(((p[20] >> 2) & 15u) | ((unsigned)(p[21] & 2u) << 3));
     l->editing_frame = l->frame;
     l->picture_row = l->picture_focus = 0u;
     l->movie = false;

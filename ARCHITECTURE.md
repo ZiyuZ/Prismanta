@@ -25,17 +25,17 @@ Measured with ARM GCC on the v0.5.0 G100D V1.5 release build with a 1,024-entry 
 | Region | Address Range | Limit | Usage | Remaining Headroom |
 | :--- | :--- | ---: | ---: | ---: |
 | `FARPOOL` data below the UI stack | `0x05340000..0x0537AFFF` | 241,664 B | 73,472 B | **168,192 B** |
-| `LDR` image, alignment and OSD workspace | `0x05380000..0x053E50BF` | 413,888 B | 368,320 B | **45,568 B** |
+| `LDR` image, alignment and OSD workspace | `0x05380000..0x053E50BF` | 413,888 B | 367,872 B | **46,016 B** |
 | `LDR` (`.bss` + `g_state`) | `0x053E50C0..0x053EFFFF` | 44,864 B | 11,904 B | **32,960 B** |
 | `ui_task` RTOS Stack | ThreadX task stack | 12 KiB | — | Monitor via `-fstack-usage` |
 
-The 178,176-byte OSD workspace includes a 47,104-byte buffer shared by the LCD and card operations. Normal and fallback reloads borrow the space from `__osd_start` up to `__bss_start` (223,744 bytes in this build). The linker requires at least 192 KiB of staging capacity and checks that the image including its 16-byte PMFT footer fits with room to detect truncation. The resident color strips live in `.bss` and the glyph rasterizer in `.far`. The stack and reload stub remain at fixed addresses.
+The 178,176-byte OSD workspace includes a 47,104-byte buffer shared by the LCD and card operations. Normal and fallback reloads borrow the space from `__osd_start` up to `__bss_start` (224,192 bytes in this build). The linker requires at least 192 KiB of staging capacity and checks that the image including its 16-byte PMFT footer fits with room to detect truncation. The resident color strips live in `.bss` and the glyph rasterizer in `.far`. The stack and reload stub remain at fixed addresses.
 
-Date imprint settings use byte 25 and the top two bits of byte 20 in the extended PMS2 header. Both PMS2 layouts store the aspect in bits 2–5 of byte 20 and the border and width in bits 1–4 of byte 21. Studio preserves these fields when rebuilding the library.
+Date imprint settings use byte 25 and the top two bits of byte 20 in the extended PMS2 header. Both PMS2 layouts store the aspect in bits 2–5 of byte 20 and the white fill flag in bit 1 of byte 21. Studio preserves these fields when rebuilding the library.
 
 The JPEG selector snapshots the effects, date settings and frame settings in one 32-bit job. Still submission reads the camera date once. Direct and DMA-backed planes share the same renderer. After optical effects, the renderer masks chroma-aligned edges in place and stamps the remaining opening with the original plane pitches. JPEG geometry always comes from the submitted planes.
 
-The G100D preview starts at 4:3 and tracks the aspect of the last validated still job in RAM. Full mattes are rendered on the held menu surface. During shooting, only four small corner marks are drawn over transparent stock pixels. The date is rendered exclusively in the JPEG pipeline.
+The G100D preview starts at 4:3 and tracks the aspect of the last validated still job in RAM. The menu, live view and simulator share two translucent masks and a thin outline. The live overlay only fills transparent stock pixels and checks each region for stock redraws without holding display swaps. The chosen fill color and date stamp apply only to JPEGs.
 
 ### Non-Negotiable Camera Safety Invariants
 - **Original-byte verification**: Every runtime RAM hook must verify expected original instructions before patching; refuse and roll back on mismatch.

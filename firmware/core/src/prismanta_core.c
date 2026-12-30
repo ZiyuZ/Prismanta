@@ -79,7 +79,7 @@ enum { PREF_KEY, PREF_PRESS, PREF_SHUTTER, PREF_TUNE,
        PREF_TRANSPARENCY, PREF_HIDE, PREF_INFO, PREF_SIZE,
        PREF_OPEN, PREF_RESTORE, PREF_BOOT, PREF_SEPARATE, PREF_LIMIT, PREF_GATE, PREF_SCAN,
        PREF_HZ, PREF_UPDATE, PREF_RELOAD,
-       PREF_RATIO, PREF_BORDER, PREF_WIDTH,
+       PREF_RATIO, PREF_FILL,
        PREF_STAMP, PREF_FONT, PREF_ORDER, PREF_STAMP_SIZE, PREF_CORNER, PREFS_ROWS };
 _Static_assert(PREFS_ROWS <= 31, "Settings position must fit pref_row");
 
@@ -1967,7 +1967,6 @@ static void pm_frequency(prismanta_app_t *a, int delta) {
 static int pm_pref_count(int row) {
     switch (row) {
         case PREF_RATIO: return PM_RATIO_COUNT;
-        case PREF_BORDER: case PREF_WIDTH: return 3;
         case PREF_KEY: return PRISMANTA_TRIGGER_KEYS;
         case PREF_HIDE: case PREF_OPEN: case PREF_STAMP: case PREF_CORNER: return 4;
         case PREF_ORDER: case PREF_STAMP_SIZE: return 3;
@@ -1985,11 +1984,7 @@ static int pm_pref_index(const prismanta_app_t *a, int row) {
     if (row >= PREF_RATIO && row < PREF_STAMP) {
         if (!pm_lib(a)) return 0;
         const pm_frame_t f = pm_lib(a)->editing_frame;
-        switch (row) {
-            case PREF_RATIO: return f.ratio;
-            case PREF_BORDER: return f.border;
-            default: return (f.width+1)%3;
-        }
+        return row == PREF_RATIO ? f.ratio : f.white;
     }
     if (row >= PREF_STAMP) {
         if (!pm_lib(a)) return 0;
@@ -2029,11 +2024,8 @@ static void pm_set_pref(prismanta_app_t *a, int row, unsigned i) {
                               a->grain_unavailable || a->texture_unavailable)) return;
     if (row >= PREF_RATIO && row < PREF_STAMP) {
         pm_frame_t *f = &pm_lib(a)->editing_frame;
-        switch (row) {
-            case PREF_RATIO: f->ratio = (uint8_t)i; break;
-            case PREF_BORDER: f->border = (uint8_t)i; break;
-            default: f->width = (uint8_t)((i+2u)%3u); break;
-        }
+        if (row == PREF_RATIO) f->ratio = (uint8_t)i;
+        else f->white = (uint8_t)i;
         return;
     }
     if (row >= PREF_STAMP) {
@@ -2077,8 +2069,6 @@ static const char *pm_pref_value(const prismanta_app_t *a, int row, int i) {
     static const char *const pages[][2] = {{"上次位置","Last position"},{"主菜单","Home"},{"胶片模拟","Film"},{"LUT","LUT"}};
     static const char *const delay[] = {"", "1 s", "2 s", "3 s"};
     static const char *const ratios[PM_RATIO_COUNT] = {"","1:1","4:5","9:16","3:2","16:9","1.85:1","2:1","2.39:1","65:24"};
-    static const char *const borders[][2] = {{"关","Off"},{"黑框","Black"},{"白框","White"}};
-    static const char *const widths[][2] = {{"细","Thin"},{"标准","Medium"},{"宽","Wide"}};
     const uint8_t lang = a->lang_id;
     static const char *const colors[][2] = {{"关","Off"},{"经典橙","Classic orange"},{"柔红","Soft red"},{"暖黄","Warm yellow"}};
     static const char *const fonts[PM_STAMP_FONTS][2] = {
@@ -2092,8 +2082,7 @@ static const char *pm_pref_value(const prismanta_app_t *a, int row, int i) {
     switch (row) {
         case PREF_KEY: return keys[i];
         case PREF_RATIO: return i ? ratios[i] : pm_tr(lang,"原比例","Original");
-        case PREF_BORDER: return borders[i][lang != 0u];
-        case PREF_WIDTH: return widths[i][lang != 0u];
+        case PREF_FILL: return i ? pm_tr(lang,"白色","White") : pm_tr(lang,"黑色","Black");
         case PREF_STAMP: return colors[i][lang != 0u];
         case PREF_FONT: return fonts[i][lang != 0u];
         case PREF_ORDER: return orders[i][lang != 0u];
@@ -2127,13 +2116,12 @@ static const char *pm_pref_value(const prismanta_app_t *a, int row, int i) {
 
 static const char *const pm_pref_help[PREFS_ROWS][2] = {
     [PREF_RATIO] = {"画框外的部分会被覆盖  JPEG 尺寸不变","Masks the edges without resizing the JPEG"},
-    [PREF_BORDER] = {"在照片四周加上黑框或白框","Add a black or white border on all sides"},
-    [PREF_WIDTH] = {"边框越宽  保留的画面越小","Wider borders cover more of the photo"},
+    [PREF_FILL] = {"取景框外的颜色只在 JPEG 上生效","Fill applies outside the frame on JPEGs only"},
     [PREF_STAMP] = {"日期取自相机时钟","The date comes from the camera clock"},
     [PREF_FONT] = {"选择日期印记的字体","Choose the date stamp font"},
     [PREF_ORDER] = {"选择年月日的顺序","Choose the date format"},
     [PREF_STAMP_SIZE] = {"调整日期数字的大小","Set the size of the digits"},
-    [PREF_CORNER] = {"日期印在相框内侧  竖拍时随照片转动","Inside the border, rotating with the photo"},
+    [PREF_CORNER] = {"日期印在画面内  竖拍时随照片转动","Inside the frame, rotating with the photo"},
     [PREF_KEY] = {"取景时打开菜单的按键","Key to open Prismanta in live view"},
     [PREF_PRESS] = {"短按或长按打开菜单","Tap or hold to open the menu"},
     [PREF_SHUTTER] = {"半按退出时确认设置","A half-press applies changes on exit"},
@@ -2171,14 +2159,8 @@ static void pm_draw_pref_help(const prismanta_app_t *a, pm_layer_t *fb, int row,
     const char *title = pm_pref_hint[row][lang];
     if (row >= PREF_RATIO) {
         const prismanta_library_t *l = pm_lib(a);
-        const pm_frame_t f = l->editing_frame;
-        if (row == PREF_BORDER && !f.border && f.ratio) {
-            const pm_window_t v = pm_frame_view(f.body), r = pm_frame_preview(f);
-            if (v.w != r.w || v.h != r.h)
-                title = pm_tr(lang,"关闭相框仍保留画幅黑边","Aspect bars remain when the border is off");
-        }
-        if (row == PREF_WIDTH && !f.border)
-            title = pm_tr(lang,"选择黑框或白框后生效","Choose a border to use this setting");
+        if (row == PREF_FILL && !l->editing_frame.ratio)
+            title = pm_tr(lang,"原比例不加边","No bars at the original ratio");
         if (row > PREF_STAMP && !l->editing_stamp.color)
             title = pm_tr(lang,"选择颜色后开启日期印记","Choose a color to turn on the date stamp");
     } else if (!a->pref_help && row != PREF_GATE && row != PREF_SCAN && row != PREF_HZ) return;
@@ -2202,7 +2184,7 @@ static void pm_draw_pref_help(const prismanta_app_t *a, pm_layer_t *fb, int row,
 static void pm_draw_tab_prefs(const prismanta_app_t *a, pm_layer_t *fb) {
     static const char *const groups[][2] = {
         {"操作","Controls"},{"显示","Display"},{"启动","Startup"},{"视频","Video"},{"固件","Firmware"},
-        {"画幅与相框","Aspect & border"},{"日期印记","Date stamp"}
+        {"画幅","Aspect"},{"日期印记","Date stamp"}
     };
     static const char *const items[PREFS_ROWS][2] = {
         {"菜单快捷键","Menu key"},{"按键方式","Press"},{"半按快门","Half-press"},{"微调","Tune"},
@@ -2210,7 +2192,7 @@ static void pm_draw_tab_prefs(const prismanta_app_t *a, pm_layer_t *fb) {
         {"菜单入口","Open to"},{"开机恢复","Restore"},{"启动提示","Notice"},
         {"色彩","Color"},{"录像时长","Rec. time"},{"Open Gate","Open Gate"},{"同步扫描","Sync scan"},{"快门频率","Shutter Hz"},
         {"加载新固件","Load new firmware"},{"重新加载固件","Reload firmware"},
-        {"画幅比例","Aspect ratio"},{"相框","Border"},{"边框宽度","Width"},
+        {"画面比例","Aspect ratio"},{"JPEG 边框颜色","JPEG bar color"},
         {"颜色","Color"},{"字体","Font"},{"日期格式","Date format"},{"字号","Size"},{"位置","Position"}
     };
     const int row = pm_clamp_i32((int)a->row_index-1, 0, PREFS_ROWS-1);

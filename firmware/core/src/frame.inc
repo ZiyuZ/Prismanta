@@ -10,28 +10,33 @@ static pm_window_t pm_frame_window(unsigned w, unsigned h, pm_frame_t f) {
     static const uint8_t ratios[PM_RATIO_COUNT][2] = {
         {0,0},{1,1},{4,5},{9,16},{3,2},{16,9},{185,100},{2,1},{239,100},{65,24}
     };
-    static const uint8_t widths[] = {3, 2, 4};
-    const unsigned edge = w < h ? w : h;
-    const unsigned d = f.border ? ((edge*widths[f.width]+100u)/200u)*2u : 0u;
-    pm_window_t r = {0,0,w-2u*d,h-2u*d};
-    if (f.ratio) r = pm_fit(r.w,r.h,ratios[f.ratio][0],ratios[f.ratio][1]);
-    r.x += d;
-    r.y += d;
-    return r;
+    if (!f.ratio || f.ratio >= PM_RATIO_COUNT) return (pm_window_t){0,0,w,h};
+    return pm_fit(w,h,ratios[f.ratio][0],ratios[f.ratio][1]);
 }
 
-pm_window_t pm_frame_view(unsigned body) {
+static pm_window_t pm_frame_view(unsigned body) {
     static const uint8_t aspects[PM_BODY_COUNT][2] = {{4,3},{3,2},{16,9},{1,1}};
     const uint8_t *p = aspects[body < PM_BODY_COUNT ? body : PM_BODY_43];
     return pm_fit(PRISMANTA_SIM_WIDTH,PRISMANTA_SIM_HEIGHT,p[0],p[1]);
 }
 
-pm_window_t pm_frame_preview(pm_frame_t f) {
+bool pm_frame_guides(pm_frame_t f, pm_window_t rects[PM_GUIDE_RECTS]) {
+    if (!f.ratio) return false;
     const pm_window_t v = pm_frame_view(f.body);
-    pm_window_t r = pm_frame_window(v.w,v.h,f);
-    r.x += v.x;
-    r.y += v.y;
-    return r;
+    const pm_window_t r = pm_frame_window(v.w,v.h,f);
+    const unsigned x = v.x+r.x, y = v.y+r.y, t = 2u;
+    if (r.x) {
+        rects[0] = (pm_window_t){v.x,v.y,r.x,v.h};
+        rects[1] = (pm_window_t){x+r.w,v.y,r.x,v.h};
+    } else if (r.y) {
+        rects[0] = (pm_window_t){v.x,v.y,v.w,r.y};
+        rects[1] = (pm_window_t){v.x,y+r.h,v.w,r.y};
+    } else return false;
+    rects[2] = (pm_window_t){x,y,r.w,t};
+    rects[3] = (pm_window_t){x,y+r.h-t,r.w,t};
+    rects[4] = (pm_window_t){x,y+t,t,r.h-2u*t};
+    rects[5] = (pm_window_t){x+r.w-t,y+t,t,r.h-2u*t};
+    return true;
 }
 
 /* Write only the masked spans. Never touch row padding or allocate another
@@ -53,11 +58,11 @@ void pm_frame_apply(uint8_t *y, int8_t *uv, unsigned w, unsigned h,
                     unsigned yp, unsigned cp, unsigned sub, pm_frame_t f, unsigned date) {
     if (!y || !uv || sub>1u || w<64u || h<64u || w>6144u || h>4608u ||
         ((w|h)&1u) || yp<w || cp<w || yp>16384u || cp>16384u ||
-        f.ratio>=PM_RATIO_COUNT || f.width>2u || f.border>PM_BORDER_WHITE) return;
+        f.ratio>=PM_RATIO_COUNT) return;
     const pm_window_t r = pm_frame_window(w,h,f);
     if (r.w < 64u || r.h < 64u) return;
     if (r.x || r.y) {
-        pm_mask_plane(y,yp,w,h,r,0u,f.border==PM_BORDER_WHITE ? 255u : 0u);
+        pm_mask_plane(y,yp,w,h,r,0u,f.white ? 255u : 0u);
         pm_mask_plane((uint8_t *)uv,cp,w,h,r,sub,0u);
     }
     if (date) (void)pm_stamp_apply(y+r.y*yp+r.x,uv+(r.y>>sub)*cp+r.x,
@@ -72,14 +77,12 @@ static pm_frame_t pm_current_frame(const prismanta_app_t *a) {
 }
 
 static void pm_draw_frame(const prismanta_app_t *a, pm_layer_t *fb) {
-    const pm_frame_t f = pm_current_frame(a);
-    if (!f.ratio && !f.border) return;
-    const pm_window_t view = pm_frame_view(f.body), r = pm_frame_preview(f);
-    const uint8_t c = f.border == PM_BORDER_WHITE ? 255u : 0u;
-    const int x=(int)view.x, y=(int)view.y, w=(int)view.w, h=(int)view.h;
-    const int dx=(int)r.x-x, dy=(int)r.y-y;
-    pm_fill_rect(fb,x,y,w,dy,c,c,c,255);
-    pm_fill_rect(fb,x,y+h-dy,w,dy,c,c,c,255);
-    pm_fill_rect(fb,x,y+dy,dx,h-2*dy,c,c,c,255);
-    pm_fill_rect(fb,x+w-dx,y+dy,dx,h-2*dy,c,c,c,255);
+    pm_window_t rects[PM_GUIDE_RECTS];
+    if (!pm_frame_guides(pm_current_frame(a),rects)) return;
+    for (unsigned i=0; i<PM_GUIDE_RECTS; ++i) {
+        const pm_window_t r = rects[i];
+        const uint8_t c = i < 2u ? 0u : 255u;
+        pm_fill_rect(fb,(int)r.x,(int)r.y,(int)r.w,(int)r.h,c,c,c,
+                     i < 2u ? PM_SHADE_ALPHA : PM_LINE_ALPHA);
+    }
 }

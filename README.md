@@ -73,14 +73,14 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 - Only one film simulation or LUT can be active at a time. Choose **No Film Simulation** or **No LUT** to turn it off.
 - **Settings** starts on the middle row on your first visit. Press up to choose a tab or down to edit a value. Press **MENU/SET** to enter the next row. On the value row, press **MENU/SET** to apply and exit or **Back** to cancel. Press **DISP** to show or hide help for the selected item. Open the **Firmware** tab to see the version.
 
-### Aspect ratio, border and date stamp
+### Aspect ratio and date stamp
 
-Open **Picture** and turn the front dial to switch between **Aspect & border** and **Date stamp**. Press **Fn1** to see the full border without the controls and **MENU/SET** to apply.
+Open **Picture** and turn the front dial to switch between **Aspect** and **Date stamp**. Press **Fn1** to hide the controls and **MENU/SET** to apply.
 
-- **Aspect & border** — Choose the aspect ratio you want to keep. The area outside it turns black. You can add a black or white border in three widths. A white border also turns the bars white.
+- **Aspect** — A thin outline marks the selected ratio in live view. The area outside it stays visible under a translucent shade. On the JPEG, this area turns black by default. Choose white under **JPEG bar color**, or select **Original** to keep the full image.
 - **Date stamp** — Choose Classic orange, Soft red or Warm yellow, then set the font, date format, size and corner. The stamp uses the camera clock and appears only on the JPEG.
 
-Four corner marks show the opening in live view. They assume a 4:3 source until the camera processes a photo and adjusts the preview to its actual aspect ratio. **JPEG dimensions stay the same. Bars and borders overwrite the edges of the photo.** Shoot RAW+JPEG to keep the full image. To restore the defaults, select **Original** and turn off the border and date stamp.
+The preview assumes a 4:3 source until the camera processes a photo and adjusts to its actual aspect ratio. **JPEG dimensions stay the same. Black or white bars overwrite the edges of the photo.** Shoot RAW+JPEG to keep the full image.
 
 ## Manage the camera in Studio
 

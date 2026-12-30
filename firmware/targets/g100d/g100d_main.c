@@ -1513,11 +1513,11 @@ static void ui_task(uint32_t argument) {
         stage_active_lut_if_changed();
         /* Grain can change without altering a single color-table node. */
         unsigned still = g100d_still_level(&g_app);
-        /* One immutable job: 6 look bits, 10 date settings, 8 frame bits. */
+        /* One immutable job: 6 look bits, 10 date settings, 5 frame bits. */
         if (!g_app.menu_open && !g_app.grain_unavailable && !g_app.texture_unavailable &&
             g_app.library && !g_library.movie) {
             if (g_library.stamp.color) still |= pm_stamp_pack(g_library.stamp) << 6;
-            if (g_library.frame.ratio || g_library.frame.border)
+            if (g_library.frame.ratio)
                 still |= pm_frame_pack(g_library.frame) << 16;
         }
         atomic_store(&g_jpeg_level, still);
@@ -1589,11 +1589,11 @@ static void ui_task(uint32_t argument) {
                     g100d_lcd_info(&view, &info, &g_app,
                                    workspace.pixels, sizeof(workspace.pixels));
                 const pm_frame_t f = still >> 16 ? g_library.frame : (pm_frame_t){0};
-                if (f.ratio || f.border || guides[0].front || guides[1].front)
+                if (f.ratio || guides[0].front || guides[1].front)
                     g100d_lcd_guides(&view, guides, f, now);
             }
         }
-        const uint32_t delay = g_app.menu_open ? 16u : 25u;
+        const uint32_t delay = g_app.menu_open || (shooting && (still >> 16)) ? 16u : 25u;
         (void)ui_delay(delay);
         now += delay;
     }

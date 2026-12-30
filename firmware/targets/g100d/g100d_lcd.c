@@ -200,33 +200,45 @@ bool g100d_lcd_menu(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t 
     return ok;
 }
 
-/* The stock UI swaps planes while shooting. Limit live marks to four
- * translucent corners. The menu owns a stable plane for the full matte. */
-#define GUIDE_BLACK 0x02010388u
-#define GUIDE_WHITE 0xfefdfcb0u
-static bool guide_corners(const g100d_lcd_t *lcd, pm_frame_t f, bool clear) {
-    const pm_window_t r = pm_frame_preview(f);
-    const unsigned arm = 24u;
-    for (unsigned corner=0; corner<4u; ++corner) {
-        for (unsigned j=0; j<arm; ++j) {
-            const unsigned n = j<2u ? arm : 2u;
-            const unsigned y = r.y + (corner&2u ? r.h-1u-j : j);
-            const unsigned x = r.x + (corner&1u ? r.w-n : 0u);
+/* Stock swaps remain enabled. Use distinctive neutral RGBA words so a
+ * change of aspect clears only our own marks, never a stock icon. */
+#define GUIDE_BLACK (0x02010300u | PM_SHADE_ALPHA)
+#define GUIDE_WHITE (0xfefdfc00u | PM_LINE_ALPHA)
+static bool guide_rects(const g100d_lcd_t *lcd, const pm_window_t *rects, bool clear) {
+    /* Draw the outline before the larger shaded areas, even if a stock
+     * buffer swap interrupts the rest of the pass. */
+    for (unsigned n=0; n<PM_GUIDE_RECTS; ++n) {
+        const unsigned i = (n+2u)%PM_GUIDE_RECTS;
+        const pm_window_t r = rects[i];
+        const uint32_t ink = i<2u ? GUIDE_BLACK : GUIDE_WHITE;
+        for (unsigned y=r.y; y<r.y+r.h; ++y) {
             if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
-            uint32_t *p = lcd->front+y*G100D_LCD_STRIDE+x;
-            if (lcd->prepare) lcd->prepare(p,n*4u);
+            uint32_t *p = lcd->front+y*G100D_LCD_STRIDE+r.x;
+            if (lcd->prepare) lcd->prepare(p,r.w*4u);
             if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
             bool dirty = false;
-            for (unsigned i=0; i<n; ++i) {
-                const bool edge = !j || i == (corner&1u ? n-1u : 0u);
-                const uint32_t ink = edge ? GUIDE_WHITE : GUIDE_BLACK;
-                if (clear ? p[i]==ink : !p[i]) {
-                    p[i] = clear ? 0u : ink;
+            for (unsigned x=0; x<r.w; ++x) {
+                if (clear ? p[x]==ink : !(p[x]&255u)) {
+                    p[x] = clear ? 0u : ink;
                     dirty = true;
                 }
             }
-            if (dirty && lcd->publish) lcd->publish(p,n*4u);
+            if (dirty && lcd->publish) lcd->publish(p,r.w*4u);
         }
+    }
+    return true;
+}
+
+/* A half-press can wipe the current surface without changing its address.
+ * Probe each span between periodic refreshes instead of invalidating the
+ * entire overlay on every buffer swap. Opaque stock pixels take priority. */
+static bool guides_present(const g100d_lcd_t *lcd, const pm_window_t *rects) {
+    for (unsigned i=0; i<PM_GUIDE_RECTS; ++i) {
+        const pm_window_t r = rects[i];
+        if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
+        const uint32_t *p = lcd->front+(r.y+r.h/2u)*G100D_LCD_STRIDE+r.x+r.w/2u;
+        if (lcd->prepare) lcd->prepare(p,4u);
+        if (!(*p&255u)) return false;
     }
     return true;
 }
@@ -235,20 +247,21 @@ void g100d_lcd_guides(const g100d_lcd_t *lcd, g100d_guide_t slots[2], pm_frame_t
     if (!valid_display(lcd)) return;
     const unsigned i = (uintptr_t)lcd->front > (uintptr_t)lcd->back ? 1u : 0u;
     g100d_guide_t *s = slots+i;
-    const pm_window_t view = pm_frame_view(f.body), r = pm_frame_preview(f);
-    const bool show = r.w != view.w || r.h != view.h;
-    if (s->front == lcd->front) {
-        if (!show || s->frame.body != f.body || pm_frame_pack(s->frame) != pm_frame_pack(f)) {
-            if (!guide_corners(lcd,s->frame,true)) return;
-        } else if (s->complete && now-s->checked_ms < 250u) return;
+    pm_window_t rects[PM_GUIDE_RECTS];
+    if (s->front == lcd->front && (s->frame.body != f.body || s->frame.ratio != f.ratio)) {
+        if (pm_frame_guides(s->frame,rects) && !guide_rects(lcd,rects,true)) return;
+        s->front = NULL;
     }
-    s->front = NULL;
-    if (!show) return;
-    slots[1u-i].complete = false;
+    if (!pm_frame_guides(f,rects)) {
+        s->front = NULL;
+        return;
+    }
+    if (s->front == lcd->front && s->complete && now-s->checked_ms < 500u &&
+        guides_present(lcd,rects)) return;
     s->front = lcd->front;
     s->frame = f;
     s->checked_ms = now;
-    s->complete = guide_corners(lcd,f,false);
+    s->complete = guide_rects(lcd,rects,false);
 }
 
 /* Reuse the idle menu buffer for one line of stock-style text. Only the
