@@ -3,6 +3,7 @@
 
 #include "g100d_hal.h"
 #include "prismanta_core.h"
+#include "prismanta_frame.h"
 
 #define G100D_LCD_STRIDE 1024u
 #define G100D_LCD_WORDS (G100D_LCD_STRIDE * PRISMANTA_SIM_HEIGHT)
@@ -28,6 +29,14 @@ bool g100d_lcd_menu(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t 
 bool g100d_lcd_ready(const g100d_lcd_t *lcd, uint8_t *scratch, size_t capacity, uint8_t lang);
 
 /* The live-view readout never owns stock display swaps. */
+typedef struct {
+    const uint32_t *front;
+    pm_frame_t frame;
+    uint32_t checked_ms;
+    bool complete;
+} g100d_guide_t;
+void g100d_lcd_guides(const g100d_lcd_t *lcd, g100d_guide_t slots[2], pm_frame_t frame, uint32_t now);
+
 typedef struct {
     const uint32_t *last, *painted[2];
     uint32_t checked_ms;

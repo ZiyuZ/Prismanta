@@ -78,6 +78,7 @@ type layout struct {
 	prefs                  film.Preferences
 	accent                 byte
 	stamp                  uint16 // Camera-only date imprint. Preserve on sync.
+	frame                  uint16 // Ratio, border, width and LCD aspect.
 	films                  int
 	rows                   []row
 }
@@ -97,6 +98,8 @@ func (l layout) encode() []byte {
 	b[19] = flag(p.RestoreLast) | flag(p.HalfExit)<<1 | byte(p.Transparency)<<2 |
 		flag(p.LargeText)<<5 | flag(p.TemporaryTune)<<6
 	b[20], b[21], b[22] = l.accent, flag(p.English), byte(p.UpdateMode)
+	b[20] |= byte(l.frame&15) << 2
+	b[21] |= byte(l.frame>>4) << 1
 	b[23] = byte(p.HideAfter | p.EffectInfo<<2 | p.OpenPage<<4 | p.BootNotice<<6)
 	if header == videoHeader {
 		b[19] |= 128
@@ -135,7 +138,7 @@ func decodeLayout(b []byte, file int) (layout, error) {
 		header, stride = videoHeader, videoRowSize
 	}
 	n := len(b) - header
-	if n < stride || n > stride*limit || n%stride != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 1 || b[22] > film.OnMenu || b[23]>>2&3 == 3 || b[23]>>6 == 3 {
+	if n < stride || n > stride*limit || n%stride != 0 || string(b[:4]) != "PMS2" || b[18] >= 12 || b[21] > 127 || b[22] > film.OnMenu || b[23]>>2&3 == 3 || b[23]>>6 == 3 {
 		return l, ErrInvalid
 	}
 	count := n / stride
@@ -145,11 +148,15 @@ func decodeLayout(b []byte, file int) (layout, error) {
 		return l, ErrInvalid
 	}
 	l.accent = b[20] & 3
+	l.frame = uint16(b[20]>>2&15) | uint16(b[21]>>1)<<4
+	if l.frame&15 >= 10 || l.frame>>4&3 == 3 || l.frame>>6&3 == 3 {
+		return layout{}, ErrInvalid
+	}
 	l.prefs = film.Preferences{
 		RestoreLast: b[19]&1 != 0, HalfExit: b[19]&2 != 0, Transparency: int(b[19] >> 2 & 3),
 		LargeText: b[19]&32 != 0, TemporaryTune: b[19]&64 != 0,
 		HideAfter: int(b[23] & 3), EffectInfo: int(b[23] >> 2 & 3), OpenPage: int(b[23] >> 4 & 3), BootNotice: int(b[23] >> 6),
-		English: b[21] != 0, UpdateMode: int(b[22]),
+		English: b[21]&1 != 0, UpdateMode: int(b[22]),
 		ShutterHz10: film.DefaultHz10,
 	}
 	if header == videoHeader {

@@ -602,12 +602,7 @@ static bool camera_date(uint8_t date[3]) {
 }
 
 int prismanta_jpeg_select(uint32_t *effects, uint32_t *out) {
-    unsigned level = atomic_load(&g_jpeg_level);
-    if (level >> 6) {
-        uint8_t date[3];
-        const unsigned stamp = camera_date(date) ? pm_stamp_request(pm_stamp_unpack(level >> 6), date) : 0u;
-        level = (level & 63u) | (stamp << 6);
-    }
+    const unsigned level = atomic_load(&g_jpeg_level);
     const unsigned grain = level & 3u;
     if (!level) {
         atomic_store(&photo_pending, 0u);
@@ -621,13 +616,13 @@ int prismanta_jpeg_select(uint32_t *effects, uint32_t *out) {
     return fw_jpeg_select(effects, out);
 }
 
-static void still_process(uint8_t *y, int8_t *uv, const uint32_t *q, unsigned level,
+static void still_process(uint8_t *y, int8_t *uv, const uint32_t *q, unsigned level, unsigned date,
                           uint8_t *scratch, uint32_t len) {
     if (scratch)
         (void)pm_photo_process(y, uv, q[8], q[9], q[10], q[11], q[0],
                                (level >> 2) & 3u, (level >> 4) & 3u, scratch, len);
     if (level >> 6)
-        (void)pm_stamp_apply(y, uv, q[8], q[9], q[10], q[11], q[0], level >> 6);
+        pm_frame_apply(y, uv, q[8], q[9], q[10], q[11], q[0], pm_frame_unpack(level >> 16), date);
 }
 
 static int still_submit(uint32_t *q, void (*complete)(void)) {
@@ -638,6 +633,9 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
     const bool direct = g100d_photo_planes(q, &p);
     const bool geom_ok = direct || g100d_photo_geom(q, &p.y_len, &p.uv_len);
     const bool valid = geom_ok && !movie_recording();
+    uint8_t ymd[3];
+    const unsigned date = valid && (level & (3u << 6)) && camera_date(ymd)
+        ? pm_stamp_request(pm_stamp_unpack(level >> 6), ymd) : 0u;
     int rc = 0;
     if (level & 3u) {
         rc = fw_still_submit(q, complete);
@@ -668,7 +666,7 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
                 int8_t *uv = (int8_t *)(uintptr_t)p.uv;
                 fw_still_flush(y, p.y_len);
                 fw_still_flush(uv, p.uv_len);
-                still_process(y, uv, q, level, sc_cpu, sc_len);
+                still_process(y, uv, q, level, date, sc_cpu, sc_len);
                 fw_still_flush(y, p.y_len);
                 fw_still_flush(uv, p.uv_len);
             }
@@ -694,7 +692,7 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
                     uint8_t *y = b_cpu;
                     int8_t *uv = (int8_t *)(b_cpu + p.y_len);
                     fw_still_flush(b_cpu, b_need);
-                    still_process(y, uv, q, level, sc_cpu, sc_len);
+                    still_process(y, uv, q, level, date, sc_cpu, sc_len);
                     fw_still_flush(b_cpu, b_need);
                     /* DMA edited YUV back to the camera destination buffer. */
                     for (unsigned i = 0u; i < 7u; ++i) bq[i] = q[7u + i];
@@ -1387,6 +1385,8 @@ static void ui_task(uint32_t argument) {
     bool check_on_idle = false, allow_auto = false;
     g100d_info_t info;
     zero_bytes(&info, sizeof(info));
+    g100d_guide_t guides[2];
+    zero_bytes(guides, sizeof(guides));
     bool pending = prismanta_ready_ms(&g_app) != 0u, showing = false, warm_fonts = true;
     bool ready = false, was_menu_open = false, boot_ok = false, overlay_hidden = false;
     unsigned interrupted = 0u, display_hook_misses = 0u;
@@ -1443,7 +1443,10 @@ static void ui_task(uint32_t argument) {
         const bool shooting = live_view();
         bool changed = g100d_dispatch(&g_events, &g_app, now, shooting);
         const bool opened = g_app.menu_open && !was_menu_open;
-        if (opened) zero_bytes(&info, sizeof(info));
+        if (opened) {
+            zero_bytes(&info, sizeof(info));
+            guides[0].complete = guides[1].complete = false;
+        }
         was_menu_open = g_app.menu_open != 0u;
 
         /* USB storage takes the camera out of live view. Check once after
@@ -1512,9 +1515,13 @@ static void ui_task(uint32_t argument) {
         stage_active_lut_if_changed();
         /* Grain can change without altering a single color-table node. */
         unsigned still = g100d_still_level(&g_app);
+        /* One immutable job: 6 look bits, 10 date settings, 10 frame bits. */
         if (!g_app.menu_open && !g_app.grain_unavailable && !g_app.texture_unavailable &&
-            g_app.library && g_library.stamp.color)
-            still |= pm_stamp_pack(g_library.stamp) << 6;
+            g_app.library && !g_library.movie) {
+            if (g_library.stamp.color) still |= pm_stamp_pack(g_library.stamp) << 6;
+            if (g_library.frame.ratio || g_library.frame.border)
+                still |= pm_frame_pack(g_library.frame) << 16;
+        }
         atomic_store(&g_jpeg_level, still);
         /* Only the running UI task can announce a successful load. Wait for
          * the stock display to settle. Never take key capture for the notice. */
@@ -1577,11 +1584,15 @@ static void ui_task(uint32_t argument) {
             painted = NULL;
             g100d_hold_display(&g_events, false);
             /* Live view must continue to swap stock frames normally. */
-            if (!pending && (info.cached || (shooting && prismanta_info_visible(&g_app)))) {
+            if (!pending) {
                 g100d_lcd_t view = lcd;
                 view.current = lcd_same_pair;
-                g100d_lcd_info(&view, &info, shooting ? &g_app : NULL,
-                               workspace.scratch, sizeof(workspace.scratch));
+                if (info.cached || (shooting && prismanta_info_visible(&g_app)))
+                    g100d_lcd_info(&view, &info, shooting ? &g_app : NULL,
+                                   workspace.scratch, sizeof(workspace.scratch));
+                const pm_frame_t f = shooting ? pm_frame_unpack(still >> 16) : (pm_frame_t){0};
+                if (f.ratio || f.border || guides[0].front || guides[1].front)
+                    g100d_lcd_guides(&view, guides, f, now);
             }
         }
         const uint32_t delay = g_app.menu_open ? 16u : 25u;

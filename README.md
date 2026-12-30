@@ -73,9 +73,15 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 - Only one film simulation or LUT can be active at a time. Choose **No Film Simulation** or **No LUT** to turn it off.
 - **Settings** starts on the middle row on your first visit. Press up to choose a tab or down to edit a value. Press **MENU/SET** to enter the next row. On the value row, press **MENU/SET** to apply and exit or **Back** to cancel. Press **DISP** to show or hide help for the selected item. Open the **Firmware** tab to see the version.
 
-### Date stamp
+### Aspect ratio, border and date stamp
 
-Open **Picture → Color** and choose **Classic orange**, **Soft red** or **Warm yellow** to print the camera date on JPEG photos. The stamp is off by default. Choose a font, date format, size and corner. Press **Fn1** to preview the position without the controls and **MENU/SET** to apply. The stamp rotates with the photo in portrait orientation.
+Open **Picture** and turn the front dial to switch categories. Use any combination of the three settings. Press **Fn1** to preview without the controls and **MENU/SET** to apply.
+
+- **Aspect** — Choose 1:1, 4:5, 9:16, 3:2, 16:9, 1.85:1, 2:1, 2.39:1 or 65:24. Areas outside the chosen ratio are filled with black. For an accurate preview, match **Body ratio** to the camera’s photo aspect ratio (default 4:3). This setting only affects live view.
+- **Border** — Choose a black or white border in one of three widths. A white border also fills the area outside the chosen ratio with white.
+- **Date stamp** — Choose Classic orange, Soft red or Warm yellow, then set the font, format, size and corner. The stamp uses the camera clock, stays inside the border and rotates with the photo in portrait orientation.
+
+**JPEG dimensions stay the same. Bars and borders overwrite the edges of the photo.** Shoot RAW+JPEG to keep the full image. To restore the defaults, select **Original** and turn off the border and date stamp.
 
 ## Manage the camera in Studio
 

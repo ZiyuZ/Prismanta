@@ -200,6 +200,54 @@ bool g100d_lcd_menu(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8_t 
     return ok;
 }
 
+/* Distinctive near-neutral marks can be removed without restoring an old
+ * copy of the stock overlay. Always give Panasonic icons priority. */
+#define GUIDE_BLACK 0x020103efu
+#define GUIDE_WHITE 0xfefdfcefu
+static bool guide_edges(const g100d_lcd_t *lcd, pm_frame_t f, bool clear) {
+    const pm_window_t view = pm_frame_view(f.body), r = pm_frame_preview(f);
+    const uint32_t shade = f.border == PM_BORDER_WHITE ? GUIDE_WHITE : GUIDE_BLACK;
+    for (unsigned y=view.y; y<view.y+view.h; ++y) {
+        const bool full = y<r.y || y>=r.y+r.h;
+        const unsigned n = full ? view.w : r.x-view.x;
+        if (!n) continue;
+        for (unsigned side=0; side<(full ? 1u : 2u); ++side) {
+            if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
+            uint32_t *p = lcd->front+y*G100D_LCD_STRIDE+(side ? r.x+r.w : view.x);
+            if (lcd->prepare) lcd->prepare(p,n*4u);
+            if (lcd->current && !lcd->current(lcd->front,lcd->back)) return false;
+            bool dirty = false;
+            for (unsigned i=0; i<n; ++i) {
+                if (clear ? p[i]==shade : !p[i]) {
+                    p[i] = clear ? 0u : shade;
+                    dirty = true;
+                }
+            }
+            if (dirty && lcd->publish) lcd->publish(p,n*4u);
+        }
+    }
+    return true;
+}
+
+void g100d_lcd_guides(const g100d_lcd_t *lcd, g100d_guide_t slots[2], pm_frame_t f, uint32_t now) {
+    if (!valid_display(lcd)) return;
+    const unsigned i = (uintptr_t)lcd->front > (uintptr_t)lcd->back ? 1u : 0u;
+    g100d_guide_t *s = slots+i;
+    const bool show = f.ratio || f.border;
+    if (s->front == lcd->front) {
+        if (!show || pm_frame_pack(s->frame) != pm_frame_pack(f)) {
+            if (!guide_edges(lcd,s->frame,true)) return;
+        } else if (s->complete && now-s->checked_ms < 250u) return;
+    }
+    s->front = NULL;
+    if (!show) return;
+    slots[1u-i].complete = false;
+    s->front = lcd->front;
+    s->frame = f;
+    s->checked_ms = now;
+    s->complete = guide_edges(lcd,f,false);
+}
+
 /* Reuse the idle menu buffer for one line of stock-style text. Only the
  * currently visible plane may be touched. Yield the entire line to Panasonic
  * if any stock icon appears there. Never restore from a stale screen copy. */
@@ -232,7 +280,8 @@ void g100d_lcd_info(const g100d_lcd_t *lcd, g100d_info_t *info, const prismanta_
     for (unsigned y=0; clear && y<h; ++y) {
         for (unsigned x=0; x<info->width; ++x) {
             const uint32_t p = base[y*G100D_LCD_STRIDE+x];
-            if ((p & 255u) && !(ours && p == mask[y*w+x])) { clear = false; break; }
+            if ((p & 255u) && p != GUIDE_BLACK && p != GUIDE_WHITE &&
+                !(ours && p == mask[y*w+x])) { clear = false; break; }
         }
     }
     if (lcd->current && !lcd->current(lcd->front,lcd->back)) return;
@@ -245,7 +294,7 @@ void g100d_lcd_info(const g100d_lcd_t *lcd, g100d_info_t *info, const prismanta_
             const uint32_t ink = mask[y*w+x];
             if (!ink) continue;
             uint32_t *p = base + y*G100D_LCD_STRIDE+x;
-            if (clear && !(*p & 255u)) { *p = ink; changed = true; }
+            if (clear && (!(*p & 255u) || *p == GUIDE_BLACK || *p == GUIDE_WHITE)) { *p = ink; changed = true; }
             else if (!clear && *p == ink) { *p = 0; changed = true; }
         }
     }

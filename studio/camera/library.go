@@ -85,7 +85,7 @@ func override(n byte) int {
 }
 func build(s film.Shelf, old layout) (catalog, layout, error) {
 	c := catalog{make([]byte, 12), make([]byte, 12), map[uint32][]byte{}}
-	l := layout{revision: old.revision + 1, prefs: s.Preferences, accent: old.accent, stamp: old.stamp, active: old.active, last: old.last}
+	l := layout{revision: old.revision + 1, prefs: s.Preferences, accent: old.accent, stamp: old.stamp, frame: old.frame, active: old.active, last: old.last}
 	l.videoActive, l.videoLast = old.videoActive, old.videoLast
 	if !old.prefs.SeparateVideo {
 		l.videoActive, l.videoLast = old.active, old.last

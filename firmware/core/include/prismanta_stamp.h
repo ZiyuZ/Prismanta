@@ -9,8 +9,8 @@ typedef struct {
 enum { PM_STAMP_CLASSIC, PM_STAMP_SHORT, PM_STAMP_SOFT, PM_STAMP_WIDE,
        PM_STAMP_THIN, PM_STAMP_SLANT, PM_STAMP_DOTS, PM_STAMP_FONTS };
 
-/* 1008 combinations. The upper 16 bits of a shot request freeze YY/MM/DD,
- * leaving six bits in the JPEG job for grain, diffusion and halation. */
+/* The job holds 10 bits of settings. At submission the renderer receives
+ * a separate request with YY/MM/DD in the next 16 bits. */
 enum { PM_STAMP_YEAR_SHIFT = 10, PM_STAMP_MONTH_SHIFT = 17, PM_STAMP_DAY_SHIFT = 21 };
 static inline unsigned pm_stamp_pack(pm_stamp_t s) {
     return s.color + 4u*(s.corner + 4u*(s.size + 3u*(s.order + 3u*s.font)));

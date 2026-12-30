@@ -2,6 +2,7 @@
 #define PRISMANTA_LIBRARY_H
 #include "prismanta_core.h"
 #include "prismanta_stamp.h"
+#include "prismanta_frame.h"
 
 /* Mirrors studio/camera/format.go. All reads are relative to PRISM/. */
 #define PM_LIB_ITEMS 4096u
@@ -35,6 +36,7 @@ typedef struct prismanta_library {
     pm_workspace_t *work;
     pm_video_t video, editing;
     pm_stamp_t stamp, editing_stamp;
+    pm_frame_t frame, editing_frame;
     uint8_t picture_row, picture_focus;
     uint16_t other_active, other_last;
     bool movie;
