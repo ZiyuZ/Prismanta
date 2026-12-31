@@ -122,6 +122,7 @@ static inline bool g100d_movie_busy(uint32_t status, uint8_t flag_a,
  * In menus the Q.MENU button is Delete/Back. */
 #define G100D_REC_FN2    G100D_KEY_DEL
 #define G100D_REC_FN3    0x00004000u
+#define G100D_FN3_MASK   (G100D_REC_FN3 | G100D_KEY_FN3)
 #define G100D_FN_AF_AE_LOCK 0x1fu
 
 static inline bool g100d_viewfinder(uint32_t app, uint16_t screen, bool recording) {

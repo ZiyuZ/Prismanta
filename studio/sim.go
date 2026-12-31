@@ -268,7 +268,27 @@ func (a *studio) simView(v *simWindow, l lang) {
 		}
 	})
 	key := func(k int) { v.engine.Key(k); v.paint(true, false) }
-	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(s.Hex("#111214"))).Children(func() {
+	held := false
+	compare := func(down bool) {
+		if held == down || v.closed {
+			return
+		}
+		held = down
+		if down {
+			key(18)
+		} else {
+			key(23)
+		}
+	}
+	root := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch), s.Background(s.Hex("#111214")))
+	root.OnKeyUp(func(e ui.KeyEvent) bool {
+		if e.Key != ui.Key3 {
+			return false
+		}
+		compare(false)
+		return true
+	})
+	root.Children(func() {
 		screen := ui.Box().Style(grow)
 		size := screen.Size()
 		screen.OnPointer(func(p ui.PointerEvent) {
@@ -332,6 +352,17 @@ func (a *studio) simView(v *simWindow, l lang) {
 			} {
 				ui.Row().Style(row).Children(func() {
 					for _, b := range pair {
+						if b.id == 18 {
+							btn := ui.Button("Fn3").Style(grow, s.Height(30), s.Padding(0, 4)).Tooltip(t("按住 3 暂时关闭效果", "Hold 3 to preview without the effect"))
+							btn.OnPress(compare)
+							ui.Shortcut(0, b.k, func() {
+								if !held {
+									btn.Focus()
+									compare(true)
+								}
+							})
+							continue
+						}
 						press := func() { key(b.id) }
 						ui.Shortcut(0, b.k, press)
 						ui.Button(b.label).Style(grow, s.Height(30), s.Padding(0, 4)).Tooltip(b.shortcut).OnClick(press)

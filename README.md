@@ -63,6 +63,7 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 - **Settings → Startup → Open to** defaults to **Last position**. Reopening the menu restores the last page and highlighted row. Restarting the camera or reloading the firmware resets the menu to Home.
 - In Film Simulation and LUT, press up to browse categories and down to return to the list.
 - Hold **MENU/SET** on a film or LUT to add or remove a favorite. Press briefly to confirm. Look for the yellow bookmark and the **Favorites** category at the start of each list.
+- Hold **Fn3** in the menu to see the current Photo Style without the Prismanta look. Release to return to your preview. In the simulator, hold **3**.
 - Press **Fn1** to fine-tune the current look. For films with multiple scans, choose **Version** to switch between them. Press **MENU/SET** or half-press the shutter to apply and exit. Press **Back** to cancel the current change.
 - Only one film simulation or LUT can be active at a time. Choose **No Film Simulation** or **No LUT** to turn it off.
 - **Settings** starts on the middle row on your first visit. Press up to choose a tab or down to edit a value. Press **MENU/SET** to enter the next row. On the value row, press **MENU/SET** to apply and exit or **Back** to cancel. Press **DISP** to show or hide help for the selected item. Open the **Firmware** tab to see the version.

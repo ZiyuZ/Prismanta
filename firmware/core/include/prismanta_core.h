@@ -202,6 +202,7 @@ typedef struct {
     bool pref_help : 1;         /* DISP, only while browsing camera settings. */
     bool film_top : 1;
     bool lut_top : 1;
+    bool comparing : 1;         /* Fn3 held, never persisted. */
 } prismanta_app_t;
 
 /* Small read-only overlay shared by the LCD task and the simulator. */

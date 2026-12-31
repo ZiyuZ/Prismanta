@@ -11,6 +11,7 @@ void g100d_events_enable(g100d_events_t *events, bool enabled) {
         g100d_hold_display(events, false);
         atomic_store(&events->ready, 0u);
         atomic_store(&events->capture, 0u);
+        atomic_store(&events->compare, 0u);
         atomic_store(&events->tail, atomic_load(&events->head));
         atomic_store(&events->reset_scan, 1u);
         atomic_store(&events->gesture, IDLE);
@@ -65,6 +66,7 @@ static bool scan_ready(g100d_events_t *q) {
     if (atomic_fetch_add(&q->missed, 1u) >= G100D_MAX_MISSED_SCANS) {
         g100d_hold_display(q, false);
         atomic_store(&q->capture, 0u);
+        atomic_store(&q->compare, 0u);
         atomic_store(&q->gesture, IDLE);
         atomic_store(&q->overflow, 1u);
         return false;
@@ -96,6 +98,7 @@ void g100d_scan_keys(g100d_events_t *q, uint32_t p[6], bool live,
     if (!scan_ready(q) || !live) {
         atomic_store(&q->gesture, IDLE);
         atomic_store(&q->capture, 0u);
+        atomic_store(&q->compare, 0u);
         q->blocked = q->released_key = 0u;
         return;
     }
@@ -137,13 +140,20 @@ void g100d_scan_keys(g100d_events_t *q, uint32_t p[6], bool live,
             atomic_store(&q->gesture, hold ? WAIT_HOLD : shared ? SHARE_LOCK : OPEN_MENU);
         }
     }
+    /* A shutter or Back press ends comparison until Fn3 is released. */
+    if (capture && !q->blocked && (held & (G100D_KEY_S1 | G100D_KEY_DEL)))
+        q->blocked = held & G100D_FN3_MASK;
     const uint32_t blocked = q->blocked;
     if (shared_release || (blocked && !(blocked & held))) {
         q->released_ms = now;
         q->released_key = shared_release ? key : blocked;
         q->blocked = 0u;
     }
-    post_keys(q, held & ~blocked, dial);
+    /* Gate the ISP at scan time, before the UI task can run. Never reuse
+     * the opening press. S1 restores the look even with half-press exit off. */
+    const uint32_t menu = held & ~blocked;
+    atomic_store(&q->compare, capture && (menu & G100D_FN3_MASK));
+    post_keys(q, menu, dial);
     const uint32_t mask = capture ? UINT32_MAX : blocked;
     for (unsigned j = 0; j < 4u; ++j) p[j] &= ~mask;
     if (capture) p[5] &= ~dial;
@@ -170,6 +180,7 @@ bool g100d_dispatch(g100d_events_t *q, prismanta_app_t *app, uint32_t now, bool 
         atomic_store(&q->reset_scan, 1u);
         atomic_store(&q->tail, atomic_load(&q->head));
         atomic_store(&q->capture, 0u);
+        atomic_store(&q->compare, 0u);
         g100d_ui_close(&q->input, app);
         q->input.held = 0u;
         q->input.wait_release = 1u;

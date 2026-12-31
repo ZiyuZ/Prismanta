@@ -43,6 +43,10 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
         return false;
     }
     if (!app->menu_open) return false;
+    if (app->comparing && !(held & G100D_FN3_MASK)) {
+        send(input, app, PRISMANTA_KEY_FN3_UP);
+        if (!edges || (edges == G100D_KEY_S1 && !app->half_shutter_exit)) return true;
+    }
     if ((edges & G100D_KEY_S1) && app->half_shutter_exit) {
         return send(input, app, PRISMANTA_KEY_HALF_PRESS);
     }
@@ -50,6 +54,10 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
     if (edges & G100D_KEY_DEL) {
         input->pending_set = 0u;
         return send(input, app, PRISMANTA_KEY_BACK);
+    }
+    if (held & G100D_FN3_MASK) {
+        input->pending_set = 0u;
+        return (edges & G100D_FN3_MASK) && send(input, app, PRISMANTA_KEY_FN3);
     }
     /* SET commits on release, so holding it never toggles the current film first. */
     if (edges & G100D_KEY_CENTER) {

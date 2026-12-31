@@ -15,7 +15,7 @@ typedef struct {
 typedef struct {
     g100d_event_t items[G100D_EVENT_COUNT];
     atomic_uint head, tail, writing, overflow;
-    atomic_uint ready, capture, missed;
+    atomic_uint ready, capture, missed, compare;
     atomic_uint display_budget;
     atomic_uint mode, clock_ms, gesture, since_ms, reset_scan;
     /* Only the scan callback updates the physical key history. */

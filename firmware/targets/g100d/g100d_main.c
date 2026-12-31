@@ -1077,6 +1077,9 @@ void prismanta_lut_hook_pre(uint8_t *sec) {
         return;
     }
 
+    /* Leave the stock color table intact without changing the staged look,
+     * its Photo Style or any JPEG controls. */
+    if (atomic_load(&g_events.compare) && atomic_load(&g_events.capture) && !movie_recording()) return;
     const uint16_t *src = g_packed_lut[g_packed_front];
     volatile uint32_t *dst = (volatile uint32_t *)(sec + G100D_LUT_SEC_NODES);
     for (uint32_t i = 0u; i < G100D_LUT3D_NODES; ++i) {
