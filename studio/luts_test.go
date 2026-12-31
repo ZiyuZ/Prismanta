@@ -77,11 +77,11 @@ func TestManageLUTs(t *testing.T) {
 	if v := a.luts[a.lutIndex.Peek()].entry(); v.VLog || v.Strength != 100 {
 		t.Fatal("LUTs share controls")
 	}
-	click("切换快捷列表 · Everything Golden")
+	click("切换收藏 · Everything Golden")
 	if a.luts[1].quick.Peek() {
 		t.Fatal("unpin failed")
 	}
-	click("快捷")
+	click("收藏")
 	if a.lutIndex.Peek() != 0 {
 		t.Fatal("filtered out item selected")
 	}
@@ -99,7 +99,7 @@ func TestManageLUTs(t *testing.T) {
 		t.Fatal(a.lutOrder.Peek())
 	}
 	click("自定义")
-	if tt.HasText("加入快捷列表") {
+	if tt.HasText("收藏") {
 		t.Fatal("stale controls when filtered list is empty")
 	}
 	a.appendLUTs([]film.LUT{{Name: "Ocean", Quick: true, Strength: 80, Custom: &film.Source{Table: make([]byte, 2187)}}})
@@ -128,7 +128,7 @@ func TestManageLUTs(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 	click("设备主页")
-	click("选择快捷 LUT")
+	click("选择收藏的 LUT")
 	if a.page.Peek() != 2 {
 		t.Fatal("no return to LUTs")
 	}

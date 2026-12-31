@@ -86,7 +86,7 @@ func (a *studio) exportLUTs(l lang) {
 				c.Toast(l.t("导出失败", "Export failed") + " · " + err.Error())
 				return
 			}
-			c.Toast(l.t("已导出快捷 LUT", "Quick LUTs exported"))
+			c.Toast(l.t("已导出收藏的 LUT", "Favorite LUTs exported"))
 		})
 	}()
 }

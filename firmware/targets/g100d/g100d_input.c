@@ -59,8 +59,9 @@ bool g100d_input_keys(g100d_input_t *input, prismanta_app_t *app, uint32_t held,
     if ((held & G100D_KEY_CENTER) && (edges & (G100D_KEY_DIAL_L | G100D_KEY_DIAL_R)))
         return turn(input, app, g100d_translate_keys(edges & (G100D_KEY_DIAL_L | G100D_KEY_DIAL_R)));
     if (input->pending_set) {
-        const bool manage = !app->home && app->lut_cursor && !app->peek_mode &&
-                            app->tab_index == PRISMANTA_TAB_LUTS && app->focus == PM_FOCUS_VALUE;
+        const bool manage = !app->home && !app->peek_mode && app->focus == PM_FOCUS_VALUE &&
+            ((app->tab_index == PRISMANTA_TAB_LUTS && app->lut_cursor) ||
+             (app->tab_index == PRISMANTA_TAB_FILMS && app->film_cursor));
         if (manage && now - input->since_ms >= MANAGE_MS) {
             input->pending_set = 0u;
             return send(input, app, PRISMANTA_KEY_MANAGE);

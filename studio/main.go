@@ -24,11 +24,11 @@ var studioIcon []byte
 type slot struct {
 	diffusion, halation *ui.Signal[int]
 	film.Film
-	grain    *ui.Signal[int]
-	icon     *ui.Bitmap
-	version  *ui.Signal[string]
-	included *ui.Signal[bool]
-	scans    []string
+	grain              *ui.Signal[int]
+	icon               *ui.Bitmap
+	version            *ui.Signal[string]
+	included, favorite *ui.Signal[bool]
+	scans              []string
 
 	strength, contrast  *ui.Signal[float64]
 	warm, tint          *ui.Signal[float64]
@@ -45,7 +45,7 @@ func makeSlot(f film.Film, e film.Entry) *slot {
 	return &slot{
 		Film: f, diffusion: ui.NewSignal(p.Diffusion), halation: ui.NewSignal(p.Halation), grain: ui.NewSignal(e.Grain), icon: ui.NewBitmap(native.Canister(f.Versions[0].Name)),
 		scans: names, version: ui.NewSignal(names[e.Version]),
-		included: ui.NewSignal(!e.Excluded),
+		included: ui.NewSignal(!e.Excluded), favorite: ui.NewSignal(e.Favorite && !e.Excluded),
 		strength: n(p.Strength), contrast: n(p.Contrast),
 		warm: n(p.Warm), tint: n(p.Tint),
 		shadows: n(p.Shadows), highlights: n(p.Highlights),
@@ -54,7 +54,7 @@ func makeSlot(f film.Film, e film.Entry) *slot {
 
 func (f *slot) entry() film.Entry {
 	return film.Entry{
-		Excluded: !f.included.Get(), Grain: f.grain.Get(),
+		Excluded: !f.included.Get(), Favorite: f.included.Get() && f.favorite.Get(), Grain: f.grain.Get(),
 		Name: f.Name, Version: slices.Index(f.scans, f.version.Get()),
 		Tune: film.Tune{Diffusion: f.diffusion.Get(), Halation: f.halation.Get(),
 			Strength: int(f.strength.Get()), Contrast: int(f.contrast.Get()),

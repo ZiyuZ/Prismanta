@@ -225,7 +225,7 @@ typedef struct {
 typedef struct {
     prismanta_film_card_t cards[PRISMANTA_FILM_COLUMNS];
     uint16_t first, y, width, height;
-    uint8_t count, thickness, accent, lang, guide, dim, safe, group, opacity;
+    uint8_t count, thickness, accent, lang, guide, dim, safe, group, opacity, favorites;
 } prismanta_film_strip_t;
 
 bool prismanta_film_strip(const prismanta_app_t *app, prismanta_film_strip_t *strip);

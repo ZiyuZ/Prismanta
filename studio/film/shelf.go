@@ -14,6 +14,7 @@ import (
 type Entry struct {
 	Name     string
 	Excluded bool
+	Favorite bool `json:",omitempty"`
 	Version  int
 	Grain    int // 0 keeps the camera value, 1..4 specify off through strong.
 	Tune     Tune

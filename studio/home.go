@@ -166,7 +166,7 @@ func (a *studio) shortcuts(l lang) {
 				})
 				ui.Row().Style(grow, s.Align(s.Stretch), s.Gap(5)).Children(func() {
 					if n == 0 {
-						ui.Button(t("选择快捷 LUT", "Choose quick LUTs")).Style(s.AlignSelf(s.Center)).OnClick(func() { a.openMyLUT(-1) })
+						ui.Button(t("选择收藏的 LUT", "Choose favorite LUTs")).Style(s.AlignSelf(s.Center)).OnClick(func() { a.openMyLUT(-1) })
 						return
 					}
 					ui.DynamicOn(func() int { return min(4, max(2, int((room.Get().Width-60)/196))) }, func(count int) {
@@ -193,7 +193,7 @@ func (a *studio) shortcuts(l lang) {
 			})
 		})
 		ui.Box().Style(s.Width(1), s.Background(s.Palette.Border))
-		shelf(cubeIcon, t("快捷 LUT", "Quick LUTs"), 2, len(quick), len(a.lutOrder.Get()), func(pos int) {
+		shelf(cubeIcon, t("收藏的 LUT", "Favorite LUTs"), 2, len(quick), len(a.lutOrder.Get()), func(pos int) {
 			id := quick[pos]
 			homeTile(a.luts[id].source.Name, func() { a.openMyLUT(id) }, func() {
 				ui.Box().Style(grow, tileLift, s.Width(s.Fill), s.Radius(3), s.Overflow(s.Clip)).Children(func() {

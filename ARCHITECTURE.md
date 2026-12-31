@@ -33,6 +33,8 @@ Measured with ARM GCC on the G100D V1.5 development build with hardware JPEG cro
 
 The 178,176-byte OSD workspace includes a 47,104-byte buffer shared by the LCD and card operations. Normal and fallback reloads borrow the space from `__osd_start` up to `__bss_start` (230,720 bytes in this build). The linker requires at least 192 KiB of staging capacity and checks that the image including its 16-byte PMFT footer fits with room to detect truncation. The resident color strips live in `.bss` and the glyph rasterizer in `.far`. The stack and reload stub remain at fixed addresses.
 
+PMS2 row byte 9 stores film favorites in bit 0 and unpinned LUTs in bit 2. The camera normalizes both to bit 2 in RAM and uses bit 0 for pending toggles until confirmation. Photo and video share favorites.
+
 Date imprint settings use byte 25 and the top two bits of byte 20 in the extended PMS2 header. Both PMS2 layouts store the aspect in bits 2–5 of byte 20. Studio preserves the ratio on sync and clears the retired fill bit.
 
 The JPEG selector snapshots the effects, date settings and frame settings in one 32-bit job. Still submission reads the camera date once. Direct and DMA-backed planes share the same renderer. Crop uses a centered, 16-pixel-aligned window derived from the submitted planes. Both paths stamp the date inside the retained area after optical effects.

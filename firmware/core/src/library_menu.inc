@@ -32,16 +32,18 @@ static int pm_heading_index(const prismanta_library_t *l) {
 static int pm_group_id(const prismanta_app_t *a, int group) {
     const prismanta_library_t *l = pm_lib(a);
     if (!l || !l->heading_count) return 0;
-    return l->headings[group] + (a->tab_index == PRISMANTA_TAB_FILMS ? 0 : (int)PM_FILM_GROUPS);
+    const int id = l->headings[group];
+    if (a->tab_index == PRISMANTA_TAB_FILMS && id) return id - 1;
+    return id + (int)PM_FILM_GROUPS;
 }
 static const char *pm_group_label(const prismanta_app_t *a, int id) {
     static const char *const zh[] = {
         "全部","负片","反转片","电影","黑白","即时成像","数码风格","特殊胶片",
-        "快捷","全部","日常","人像","风景","夜景","电影感","创意","黑白","自定义"
+        "收藏","全部","日常","人像","风景","夜景","电影感","创意","黑白","自定义"
     };
     static const char *const en[] = {
         "All","Negative","Slide","Cinema","Mono","Instant","Digital","Special",
-        "Quick","All","Everyday","Portrait","Landscape","Night","Cinematic","Creative","Mono","Custom"
+        "Favorites","All","Everyday","Portrait","Landscape","Night","Cinematic","Creative","Mono","Custom"
     };
     return pm_tr(a->lang_id, zh[id], en[id]);
 }
@@ -49,16 +51,12 @@ static int32_t pm_group_start(const prismanta_app_t *a) {
     return pm_group_count(a) > 5u ? pm_clamp_i32(pm_heading_index(pm_lib(a)) - 2, 0, pm_group_count(a) - 5) : 0;
 }
 
-static bool pm_listed(const uint8_t *s) {
-    return ((s[9] & PM_UNLISTED) != 0u) == ((s[9] & PM_TOGGLE) != 0u);
-}
-
 /* The heading strip and the shelf must agree on group membership. */
 static unsigned pm_row_groups(prismanta_library_t *l, uint16_t pos) {
     const uint8_t *row = lib_row(l, pos);
     const uint8_t type = lib_item(l, pm_read_le16(row + 10))[5];
     if (pos <= l->films)
-        return 1u | (type < PM_FILM_GROUPS ? 1u << type : 0u);
+        return (pm_listed(row) ? 3u : 2u) | (type < PM_FILM_GROUPS ? 2u << type : 0u);
     if (type == 255u) return 0u;
     return (pm_listed(row) ? 3u : 2u) | (1u << pm_group_for_lut(type));
 }
@@ -67,7 +65,7 @@ static void pm_headings(prismanta_app_t *a) {
     prismanta_library_t *l = pm_lib(a);
     const bool films = a->tab_index == PRISMANTA_TAB_FILMS;
     const uint16_t end = films ? l->films : a->lut_count;
-    unsigned mask = films ? 1u : 2u;
+    unsigned mask = 2u;
     for (uint16_t i = films ? 1u : (uint16_t)(l->films + 1u); i <= end; ++i)
         mask |= pm_row_groups(l, i);
     l->heading_count = 0;
@@ -78,7 +76,7 @@ static void pm_filter(prismanta_app_t *a, uint8_t group) {
     prismanta_library_t *l = pm_lib(a);
     if (!l) return;
     const bool films = a->tab_index == PRISMANTA_TAB_FILMS;
-    /* Quick disappears when its last LUT is unpinned. Fall back to All. */
+    /* Favorites disappears when empty. Fall back to All. */
     if (group < l->headings[0]) group = l->headings[0];
     l->groups[a->tab_index] = l->filter = group;
     l->visible = l->cursor = 0;
@@ -112,7 +110,7 @@ static void pm_change_group(prismanta_app_t *a, int dir, int requested) {
     const uint8_t old = l->filter;
     const uint8_t group = l->headings[index];
     /* Resolve the displayed heading before a pin change can shift its column. */
-    if (a->tab_index == PRISMANTA_TAB_LUTS) pm_headings(a);
+    pm_headings(a);
     pm_filter(a, group);
     const uint16_t remembered = l->remembered[a->tab_index][l->filter];
     uint16_t target = l->cursor ? l->cursor : 1u;

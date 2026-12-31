@@ -89,7 +89,7 @@ func (s Shelf) syncItems(lut bool) ([]string, map[string]SyncItem) {
 		for _, e := range s.Films {
 			if !e.Excluded {
 				order = append(order, e.Name)
-				items[e.Name] = SyncItem{Name: e.Name, Position: len(order), Version: e.Version, Grain: e.Grain, Tune: e.Tune}
+				items[e.Name] = SyncItem{Name: e.Name, Position: len(order), Quick: e.Favorite, Version: e.Version, Grain: e.Grain, Tune: e.Tune}
 			}
 		}
 	}

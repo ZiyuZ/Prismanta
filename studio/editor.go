@@ -123,7 +123,7 @@ func (a *studio) emptyLibrary(l lang, isLUT bool) {
 				ui.Text(t("还没有添加 LUT", "No LUTs yet")).Style(title)
 				ui.Button(t("浏览 LUT", "Discover LUTs")).OnClick(func() { a.look.Set(nil); a.lutTab.Set(discoverTab) })
 			} else if f.scope.Get() == 1 && len(a.quickIDs()) == 0 {
-				ui.Text(t("还没有快捷 LUT", "No pinned LUTs yet")).Style(title)
+				ui.Text(t("还没有收藏的 LUT", "No favorite LUTs yet")).Style(title)
 				ui.Button(t("查看全部 LUT", "View all LUTs")).OnClick(func() { f.clear(); a.paneHidden.Set(false) })
 			} else {
 				clearFilters()
@@ -419,7 +419,7 @@ func (a *studio) filmList(l lang) func() bool {
 		var out []string
 		for _, name := range a.order.Get() {
 			f := a.slots[name]
-			if set == 1 && !f.included.Get() || set == 2 && f.included.Get() {
+			if set == 1 && !f.included.Get() || set == 2 && f.included.Get() || set == 3 && !f.favorite.Get() {
 				continue
 			}
 			if (group == 0 || group == f.Category) && f.Matches(q) {
@@ -436,7 +436,7 @@ func (a *studio) filmList(l lang) func() bool {
 		})
 		ui.SearchField(filter.query).Placeholder(t("搜索胶片、缩写或品牌", "Film, initials or brand")).Label(t("搜索", "Search"))
 		indexSelect(filter.category, options, t("分类", "Category"))
-		ui.Segmented(filter.scope, t("全部", "All"), t("已选", "Selected"), t("未选", "Unused")).FillEqually().Label(t("胶片筛选", "Film filter"))
+		ui.Segmented(filter.scope, t("全部", "All"), t("已选", "Selected"), t("未选", "Unused"), t("收藏", "Favorites")).FillEqually().Label(t("胶片筛选", "Film filter"))
 		identity := func(name string) string { return name }
 		move := moveVisible(a.order, shown)
 		list := ui.List(shown, identity, func(name string, r ui.ListRow) {
@@ -449,6 +449,7 @@ func (a *studio) filmList(l lang) func() bool {
 					ui.Text(name).Tooltip(name).Style(s.FontSize(14), s.FontWeight(s.Bold), s.MaxLines(1))
 					ui.Text(cats[f.Category]).Style(s.FontSize(12), s.Opacity(0.72))
 				})
+				favoriteButton(l, name, f.favorite, f.included)
 				ui.ButtonBase().Label(t("切换胶片选择", "Toggle film")+" · "+name).Style(flatButton, s.Width(26), s.Height(28), s.Radius(5), s.Dynamic(func() s.Attr {
 					if f.included.Get() {
 						return s.TextColor(marker)
@@ -465,6 +466,9 @@ func (a *studio) filmList(l lang) func() bool {
 						return
 					}
 					f.included.Set(!f.included.Peek())
+					if !f.included.Peek() {
+						f.favorite.Set(false)
+					}
 				}).Children(func() {
 					ui.Icon(func() *ui.SVG {
 						if f.included.Get() {

@@ -21,7 +21,7 @@ Prismanta is third-party firmware for the Panasonic LUMIX G100D. Choose your loo
 </div>
 
 <p align="center">
-  <img src="docs/assets/g100d-en.gif" alt="The G100D simulator previews Velvia 50 and Fortia SP 50, then switches between the Daydream and Everything Golden Quick LUTs" width="720" /><br />
+  <img src="docs/assets/g100d-en.gif" alt="The G100D simulator previews Velvia 50 and Fortia SP 50, then switches between the Daydream and Everything Golden Favorite LUTs" width="720" /><br />
   <em>Simulator preview. Daydream switches to V-Log L and Everything Golden switches back to Standard. Results on the camera may vary.</em>
 </p>
 
@@ -30,7 +30,7 @@ Prismanta is third-party firmware for the Panasonic LUMIX G100D. Choose your loo
 - **Film simulations** — Preview films in live view, compare scans and adjust strength and color.
 - **LUTs** — Browse LUMIX Lab charts or import your own LUTs. The camera can switch Photo Style to match a LUT.
 - **In-camera JPEGs** — Crop JPEGs to the framing guides. Add grain, diffusion, halation or a date stamp.
-- **Camera management** — Preview looks, arrange Quick LUTs, sync camera settings and update the SD card in Studio.
+- **Camera management** — Preview looks, organize favorite films and LUTs, sync camera settings and update the SD card in Studio.
 
 ## First installation
 
@@ -62,6 +62,7 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 - **The front dial changes the top tab without moving the yellow frame.** Press up/down to move the frame. Use the rear dial or left/right to change the highlighted option. When only one row is adjustable, either dial works. You can also tap the screen.
 - **Settings → Startup → Open to** defaults to **Last position**. Reopening the menu restores the last page and highlighted row. Restarting the camera or reloading the firmware resets the menu to Home.
 - In Film Simulation and LUT, press up to browse categories and down to return to the list.
+- Hold **MENU/SET** on a film or LUT to add or remove a favorite. Press briefly to confirm. Look for the yellow bookmark and the **Favorites** category at the start of each list.
 - Press **Fn1** to fine-tune the current look. For films with multiple scans, choose **Version** to switch between them. Press **MENU/SET** or half-press the shutter to apply and exit. Press **Back** to cancel the current change.
 - Only one film simulation or LUT can be active at a time. Choose **No Film Simulation** or **No LUT** to turn it off.
 - **Settings** starts on the middle row on your first visit. Press up to choose a tab or down to edit a value. Press **MENU/SET** to enter the next row. On the value row, press **MENU/SET** to apply and exit or **Back** to cancel. Press **DISP** to show or hide help for the selected item. Open the **Firmware** tab to see the version.
@@ -75,15 +76,15 @@ Choose a ratio in **Picture → Aspect** to crop JPEGs to the guides. Select **O
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-en-dark.png" />
-    <img src="docs/assets/studio-en-light.png" alt="Studio home screen with a before-and-after slider, film simulations and Quick LUTs" width="900" />
+    <img src="docs/assets/studio-en-light.png" alt="Studio home screen with a before-and-after slider, film simulations and Favorite LUTs" width="900" />
   </picture>
 </p>
 
 - **Films** — Search by name, brand or initials. Both `NC` and `CN` find Classic Neg.
 - **Find LUTs** — Browse weekly and monthly LUMIX Lab charts for all looks, photos or videos in **Discover**. Filter by category in **All LUTs**. Click the toolbar thumbnail to compare looks on the same photo.
-- **Organize LUTs** — Click **+** to add a look to **My LUTs**, or import `.cube` files and ZIP archives there. Check the LUTs to sync, drag to reorder them and pin favorites to Quick. The G100D uses a 9³ grid, so results may differ from creator samples.
+- **Organize LUTs** — Click **+** to add a look to **My LUTs**, or import `.cube` files and ZIP archives there. Check the LUTs to sync, drag to reorder them and click the bookmark to add favorites. The G100D uses a 9³ grid, so results may differ from creator samples.
 
-Connect the camera via USB and select **PC (Storage)**. If camera settings have changed since the last sync, the sync icon in the title bar lights up. Click it to review the differences. Select **Use camera settings** to bring changes into Studio or **Write to camera** to apply Studio’s films, Quick LUTs and preferences to the camera.
+Connect the camera via USB and select **PC (Storage)**. If camera settings have changed since the last sync, the sync icon in the title bar lights up. Click it to review the differences. Select **Use camera settings** to bring changes into Studio or **Write to camera** to apply Studio’s films, LUTs, favorites and preferences to the camera.
 
 The camera library holds 1,024 entries. Each film scan and LUT uses one entry.
 

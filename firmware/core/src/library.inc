@@ -1,6 +1,10 @@
 /* Storage for card-backed menus. Raw NLUT previews still use the memory-pack path. */
 /* A library-only LUT can be applied and tuned without pinning it to Quick. */
-enum { PM_UNLISTED = 4, PM_TOGGLE = 1 };
+enum { PM_UNLISTED = 4, PM_TOGGLE = 1, PM_FILM_FAVORITE = 1 };
+
+static bool pm_listed(const uint8_t *s) {
+    return ((s[9] & PM_UNLISTED) != 0u) == ((s[9] & PM_TOGGLE) != 0u);
+}
 /* PMS2 byte 9, bits 3..7: film scan or LUT body style (studio/film.BodyStyle).
  * Zero follows the author's NLUT tag; one leaves the body style untouched. */
 static const uint8_t pm_body_choices[] = {
@@ -353,6 +357,8 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_works
             (int8_t)row[7] > 20 || row[8] >= PRISMANTA_GRAIN_COUNT)
             return -4;
         if (i > l->films && (row[9] >> 3) >= sizeof(pm_body_choices)) return -4;
+        /* Film bit 0 is a favorite on disk. Normalize to the LUT flags in RAM. */
+        if (i <= l->films && !(row[9] & PM_FILM_FAVORITE)) row[9] |= PM_UNLISTED;
         row[9] &= (uint8_t)~PM_TOGGLE;
         const unsigned bits = pm_read_le16(row + 10);
         if (bits > 1023u || lib_tone(bits) == -4 || lib_tone(bits >> 3) == -4) return -4;
@@ -461,7 +467,7 @@ int prismanta_library_save(prismanta_app_t *a) {
     for (uint16_t i = 1; i <= a->lut_count; ++i) {
         const uint8_t *row = lib_row(l,i);
         const uint8_t *active = i == l->temporary_pos ? l->saved_row : row;
-        if (active[9] == PM_UNLISTED && i != a->lut_index && i != a->last_lut_index &&
+        if (i > l->films && active[9] == PM_UNLISTED && i != a->lut_index && i != a->last_lut_index &&
             !(separate && (row[16] || i == l->other_active || i == l->other_last))) continue;
         uint8_t *dest = out + header + (size_t)count * stride;
         lib_copy(dest, active, 12u);
@@ -471,6 +477,8 @@ int prismanta_library_save(prismanta_app_t *a) {
             if (l->movie) lib_swap_grade(dest);
         }
         lib_put(dest + 10, lib_row_photo(dest), 2u);
+        if (i <= l->films)
+            dest[9] = (uint8_t)((dest[9] & 0xfau) | ((active[9] & PM_UNLISTED) ? 0u : PM_FILM_FAVORITE));
         dest[8] &= 3u;
         ++count;
         if (i == a->lut_index) lib_put(out + (l->movie ? 28 : 14), count, 2u);

@@ -1598,9 +1598,11 @@ bool prismanta_film_strip(const prismanta_app_t *app, prismanta_film_strip_t *st
     strip->guide = app->guide_mode;
     strip->dim = app->guide_dim;
     strip->safe = app->guide_safe;
+    strip->favorites = 0u;
     strip->group = lib ? lib->filter : 0u;
     for (uint8_t i = 0; i < strip->count; ++i) {
         const uint16_t idx = pm_position(app, pm_shelf_at(strip->first, i));
+        if (lib && idx && pm_listed(lib_row(lib,idx))) strip->favorites |= (uint8_t)(1u << i);
         strip->cards[i].id = lib && idx ? lib_u32(lib_row(lib, idx)) : idx;
         strip->cards[i].x = (uint16_t)(FILM_SHELF_X + i * (pm_card_w(app) + FILM_CARD_GAP));
         strip->cards[i].rgb = pm_border_rgb(app, &th, pm_shelf_at(strip->first, i));
@@ -1612,6 +1614,15 @@ static void pm_page_arrows(pm_layer_t *fb, int height) {
     const int y = FILM_SHELF_Y + height/2;
     pm_chevron(fb, FILM_SHELF_X-11, y, -1, true);
     pm_chevron(fb, FILM_SHELF_X+FILM_SHELF_W+11, y, 1, true);
+}
+
+static void pm_favorite_mark(const prismanta_app_t *a, pm_layer_t *fb, uint16_t pos, int x, int y) {
+    if (!pos || !pm_lib(a) || !pm_listed(lib_row(pm_lib(a),pos))) return;
+    pm_fill_rect(fb,x,y,12,12,255,191,2,255);
+    for (int i=0; i<5; ++i) {
+        pm_fill_rect(fb,x,y+12+i,6-i,1,255,191,2,255);
+        pm_fill_rect(fb,x+6+i,y+12+i,6-i,1,255,191,2,255);
+    }
 }
 
 static void pm_draw_tab_films(const prismanta_app_t *app, const pm_theme_t *th, pm_layer_t *fb) {
@@ -1647,6 +1658,7 @@ static void pm_draw_tab_films(const prismanta_app_t *app, const pm_theme_t *th, 
         pm_layer_t inner = *fb;
         inner.text_shadow = false;
         pm_stock_icon(&inner, center, cy + 6, idx ? model : NULL, stock);
+        pm_favorite_mark(app,fb,idx,cx+9,cy+8);
         inner.text_shadow = fb->text_shadow;
         const int32_t bottom = cy + FILM_CARD_H - FILM_BORDER;
         if (inner.end > bottom) inner.end = bottom;
@@ -1741,6 +1753,7 @@ static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, p
         char name[24];
         if (row) {
             const uint16_t idx = pm_position(app, row);
+            pm_favorite_mark(app,fb,idx,x+9,FILM_SHELF_Y+8);
             pm_lut_strip(app, fb, idx, x + pm_card_w(app)/2, FILM_SHELF_Y+12);
             pm_lut_name_at(app, idx, name, sizeof(name));
         } else {
@@ -1751,8 +1764,8 @@ static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, p
     }
     if (pm_lib(app) && pm_cursor(app)) {
         const uint8_t *s = lib_row(pm_lib(app), pm_position(app, pm_cursor(app)));
-        const char *hint = pm_listed(s) ? pm_tr(lang, "长按 SET 移出快捷列表", "Hold SET to unpin")
-                                        : pm_tr(lang, "长按 SET 添加到快捷列表", "Hold SET to pin");
+        const char *hint = pm_listed(s) ? pm_tr(lang, "长按 SET 取消收藏", "Hold SET to unfavorite")
+                                        : pm_tr(lang, "长按 SET 收藏", "Hold SET to favorite");
         pm_draw_text_center(fb, CONTENT_X, LUT_HINT_Y, CONTENT_W, CONTENT_Y + CONTENT_H - LUT_HINT_Y,
                             hint, 0, 242, 242, 242, 255);
     }
@@ -2749,7 +2762,7 @@ static void pm_enter(prismanta_app_t *a) {
         pm_headings(a);
         pm_filter(a, l->groups[a->tab_index]);
         if (!l->visible || (a->lut_index && !pm_other_category_active(a) && !l->cursor)) {
-            pm_filter(a, (uint8_t)(a->tab_index != PRISMANTA_TAB_FILMS));
+            pm_filter(a, 1u);
         }
     }
     pm_restore_picker_focus(a);
@@ -2781,7 +2794,7 @@ static void pm_tune(prismanta_app_t *a) {
 static void pm_finish_pins(prismanta_app_t *a, bool apply) {
     prismanta_library_t *l = pm_lib(a);
     if (!l) return;
-    for (uint16_t i = (uint16_t)(l->films + 1u); i <= a->lut_count; ++i) {
+    for (uint16_t i = 1u; i <= a->lut_count; ++i) {
         uint8_t *s = lib_row(l, i);
         if (s[9] & PM_TOGGLE) {
             s[9] &= (uint8_t)~PM_TOGGLE;
@@ -2790,7 +2803,7 @@ static void pm_finish_pins(prismanta_app_t *a, bool apply) {
     }
     /* Pinning survives a temporary tuning change, even when switching away
      * and removing the current LUT in the same operation. */
-    if (l->temporary_pos > l->films)
+    if (l->temporary_pos)
         l->saved_row[9] = (uint8_t)((l->saved_row[9] & ~PM_UNLISTED) |
                                    (lib_row(l,l->temporary_pos)[9] & PM_UNLISTED));
     if (apply && l->temporary_pos && (l->temporary_pos != a->lut_index || !a->temporary_tune)) {
@@ -2803,11 +2816,12 @@ static void pm_finish_pins(prismanta_app_t *a, bool apply) {
     if (apply && l->tune_pin < PM_CACHE_SIZE && a->temporary_tune && !l->temporary_pos && a->lut_index) {
         l->temporary_pos = a->lut_index;
         lib_copy(l->saved_row, lib_row(l,a->lut_index), sizeof(l->saved_row));
-        if (a->lut_index <= l->films) l->saved_row[9] = l->original_variant;
+        if (a->lut_index <= l->films) l->saved_row[9] = (uint8_t)((l->original_variant & 0xfau) |
+            (l->saved_row[9] & PM_UNLISTED));
     }
     if (apply && l->tune_pin < PM_CACHE_SIZE && a->lut_index && a->lut_index <= l->films) {
         uint8_t *flags = lib_row(l, a->lut_index) + 9;
-        if (*flags != l->original_variant) *flags |= 2u;
+        if ((*flags >> 3) != (l->original_variant >> 3)) *flags |= 2u;
     }
     l->tune_pin = l->pinned = PM_CACHE_SIZE;
 }
@@ -3006,10 +3020,11 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
         pm_tune(a);
     } else if (pm_picker(a) && (key == PRISMANTA_KEY_FN2 || key == PRISMANTA_KEY_FN3)) {
         pm_page(a, key == PRISMANTA_KEY_FN3);
-    } else if (key == PRISMANTA_KEY_MANAGE && pm_lib(a) && a->tab_index == PRISMANTA_TAB_LUTS &&
-               pm_lib(a)->cursor && a->lut_index > pm_lib(a)->films) {
+    } else if (key == PRISMANTA_KEY_MANAGE && pm_picker(a) && pm_lib(a) &&
+               pm_lib(a)->cursor && a->lut_index) {
         a->focus = PM_FOCUS_VALUE;
         lib_row(pm_lib(a), a->lut_index)[9] ^= PM_TOGGLE;
+        if (pm_lib(a)->filter) pm_headings(a);
     } else if (key == PRISMANTA_KEY_PLAY && a->tab_index == PRISMANTA_TAB_TUNE) {
         if (pm_q_modified(a,Q_SCAN,0u) && !pm_quick_active(a)) {
             lib_step_scan(a, 0);

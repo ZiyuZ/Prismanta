@@ -33,6 +33,7 @@ func (l lang) updateMode(mode int) string {
 		return l.t("关", "Off")
 	}
 }
+
 var transparencyValues = []int{film.TransparencyLow, film.TransparencyMedium, film.TransparencyHigh}
 
 func (l lang) shortcut(p film.Preferences) string {
@@ -214,6 +215,9 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 				set(t("胶片模拟", "Film simulations"), func() (int, int) { return len(a.selectedFilms()), len(a.slots) }, func(all bool) {
 					for _, f := range a.slots {
 						f.included.Set(all || f.Featured)
+						if !f.included.Peek() {
+							f.favorite.Set(false)
+						}
 					}
 				}, false)
 				set(t("同步到相机的 LUT", "LUTs to sync"), func() (int, int) { return a.includedLUTs(), len(a.lutOrder.Get()) }, func(all bool) {
@@ -225,7 +229,7 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 						v.included.Set(true)
 					}
 				}, true)
-				set(t("快捷 LUT", "Quick LUTs"), func() (int, int) { return len(a.quickIDs()), a.includedLUTs() }, func(all bool) {
+				set(t("收藏的 LUT", "Favorite LUTs"), func() (int, int) { return len(a.quickIDs()), a.includedLUTs() }, func(all bool) {
 					for _, v := range a.luts {
 						v.quick.Set(v.included.Peek() && (all || v.source.DefaultQuick()))
 					}

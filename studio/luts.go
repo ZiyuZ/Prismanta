@@ -98,7 +98,30 @@ func (a *studio) lutThumbnail(i int) {
 }
 
 var trashIcon = glyph("M2 4H14 M6 4V2H10V4 M4 4L4.6 14H11.4L12 4 M6.8 7V11 M9.2 7V11")
-var pinIcon = glyph("M5 2H11 M6 2L5.5 7L3 9V10H13V9L10.5 7L10 2 M8 10V14")
+var favoriteIcon = glyph("M3 2H13V14L8 11L3 14Z")
+
+func favoriteButton(l lang, name string, favorite, included *ui.Signal[bool]) {
+	t := l.t
+	ui.ButtonBase().Label(t("切换收藏", "Toggle favorite")+" · "+name).Style(flatButton, s.Width(26), s.Height(28), s.Radius(5), s.Dynamic(func() s.Attr {
+		if favorite.Get() {
+			return s.TextColor(marker)
+		}
+		return s.Of(muted, s.Opacity(0), s.GroupHover(s.Opacity(1)), s.FocusVisible(s.Opacity(1)))
+	})).Tooltip(func() string {
+		if favorite.Get() {
+			return t("取消收藏", "Remove from favorites")
+		}
+		if !included.Get() {
+			return t("收藏并勾选同步", "Favorite and select for sync")
+		}
+		return t("收藏", "Favorite")
+	}).OnClick(func() {
+		if !favorite.Peek() {
+			included.Set(true)
+		}
+		favorite.Set(!favorite.Peek())
+	}).Children(func() { ui.Icon(favoriteIcon) })
+}
 
 func (a *studio) lutList(l lang) func() bool {
 	t := l.t
@@ -135,7 +158,7 @@ func (a *studio) lutList(l lang) func() bool {
 		})
 		ui.SearchField(filter.query).Placeholder(t("搜索 LUT 或作者", "Search LUTs or creators")).Label(t("搜索", "Search"))
 		indexSelect(filter.category, lutCategories(l), t("分类", "Category")).Disabled(func() bool { return filter.scope.Get() == 2 })
-		ui.Segmented(filter.scope, t("全部", "All"), t("快捷", "Quick"), t("自定义", "Custom")).FillEqually().Label(t("筛选", "Filter")).OnChange(func() {
+		ui.Segmented(filter.scope, t("全部", "All"), t("收藏", "Favorites"), t("自定义", "Custom")).FillEqually().Label(t("筛选", "Filter")).OnChange(func() {
 			if filter.scope.Peek() == 2 {
 				filter.category.Set(0)
 			}
@@ -160,20 +183,7 @@ func (a *studio) lutList(l lang) func() bool {
 						return by
 					}).Tooltip(by).Style(s.FontSize(12), s.Opacity(.72), s.MaxLines(1))
 				})
-				ui.ButtonBase().Label(t("切换快捷列表", "Toggle quick access")+" · "+v.source.Name).Style(flatButton, s.Width(26), s.Height(28), s.Radius(5), s.Dynamic(func() s.Attr {
-					if v.quick.Get() {
-						return s.TextColor(marker)
-					}
-					return s.Of(muted, s.Opacity(0), s.GroupHover(s.Opacity(1)), s.FocusVisible(s.Opacity(1)))
-				})).Tooltip(func() string {
-					if v.quick.Get() {
-						return t("从快捷列表移除", "Unpin from Quick")
-					}
-					if !v.included.Get() {
-						return t("加入快捷列表并勾选同步", "Pin to Quick and select for sync")
-					}
-					return t("加入快捷列表", "Pin to Quick")
-				}).OnClick(func() { v.pin(!v.quick.Peek()) }).Children(func() { ui.Icon(pinIcon) })
+				favoriteButton(l, v.source.Name, v.quick, v.included)
 				ui.Checkbox(v.included, "").Label(t("同步", "Sync") + " · " + v.source.Name).Tooltip(t("同步到相机", "Sync to camera")).OnChange(func() {
 					if !v.included.Peek() {
 						v.pin(false)
@@ -246,7 +256,7 @@ func (a *studio) lutControls(l lang, i int) {
 					creatorOverview(l, item)
 				})
 			}
-			ui.Switch(v.quick, t("加入快捷列表", "Pin to Quick")).OnChange(func() { v.pin(v.quick.Peek()) })
+			ui.Switch(v.quick, t("收藏", "Favorite")).OnChange(func() { v.pin(v.quick.Peek()) })
 			remove := t("从库中移除", "Remove from library")
 			ui.ButtonBase().Label(remove).Tooltip(remove).Style(flatButton, s.Width(30), s.Height(30), s.Radius(6)).OnClick(func() { a.removeLUT(i, l) }).Children(func() { ui.Icon(trashIcon) })
 			command(resetIcon, t("重置", "Reset"), func() {

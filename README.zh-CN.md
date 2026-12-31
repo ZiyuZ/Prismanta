@@ -21,7 +21,7 @@ Prismanta 是适用于 Panasonic LUMIX G100D 的第三方固件。用相机选�
 </div>
 
 <p align="center">
-  <img src="docs/assets/g100d-zh.gif" alt="在 G100D 模拟器中预览 Velvia 50 和 Fortia SP 50，再切换 Daydream 和 Everything Golden 两款快捷 LUT" width="720" /><br />
+  <img src="docs/assets/g100d-zh.gif" alt="在 G100D 模拟器中预览 Velvia 50 和 Fortia SP 50，再切换 Daydream 和 Everything Golden 两款收藏的 LUT" width="720" /><br />
   <em>模拟器演示。选择 Daydream 时切换到 V-Log L，选择 Everything Golden 时切回标准。实机效果可能有所不同。</em>
 </p>
 
@@ -30,7 +30,7 @@ Prismanta 是适用于 Panasonic LUMIX G100D 的第三方固件。用相机选�
 - **胶片模拟**　取景时切换胶片、比较扫描版本，调整强度和色调。
 - **LUT**　浏览 LUMIX Lab 榜单或导入自己的 LUT。机身可根据 LUT 自动切换照片格调。
 - **照片直出**　按取景框直接裁切 JPEG。支持颗粒、黑柔、光晕和日期印记。
-- **相机管理**　在 Studio 里预览效果、排列快捷 LUT、同步机身设置和更新存储卡。
+- **相机管理**　在 Studio 里预览效果、整理收藏的胶片和 LUT、同步机身设置和更新存储卡。
 
 ## 首次安装
 
@@ -62,6 +62,7 @@ Prismanta 是适用于 Panasonic LUMIX G100D 的第三方固件。用相机选�
 - **前拨轮切换顶部分类，黄框留在当前行。** 上下键移动黄框，左右键或后拨轮调整框内的选项。只有一行可调时，两个拨轮都控制这一行。也可以直接点按屏幕。
 - 「设置 → 启动 → 菜单入口」默认为「上次位置」。重新打开菜单时会回到上次的页面和黄框位置。关机或重新加载固件后，从主菜单开始。
 - 选择「胶片模拟」或「LUT」，按 **MENU/SET** 进入。按上切换到分类，按下回到列表。
+- 选中胶片或 LUT 后，长按 **MENU/SET** 收藏或取消收藏，短按确认。收藏的项目带有黄色书签，可在对应列表最前面的「收藏」分类中找到。
 - 按 **Fn1** 微调当前效果。支持多种扫描版本的胶片可在「版本」中切换。按 **MENU/SET** 或半按快门应用并退出，按返回键撤销当前操作。
 - 胶片和 LUT 每次只启用一种。选择「无胶片模拟」或「无 LUT」即可关闭对应效果。
 - 首次进入「设置」时选中中间一行。按上选分类，按下改数值。按 **MENU/SET** 进入下一行，在数值行按 **MENU/SET** 应用并退出。按返回键撤销。按 **DISP** 展开或收起当前选项的说明。版本号在「固件」分类下查看。
@@ -75,15 +76,15 @@ Prismanta 是适用于 Panasonic LUMIX G100D 的第三方固件。用相机选�
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-zh-dark.png" />
-    <img src="docs/assets/studio-zh-light.png" alt="Studio 主页，显示原图与胶片效果的对比滑块、胶片模拟和快捷 LUT" width="900" />
+    <img src="docs/assets/studio-zh-light.png" alt="Studio 主页，显示原图与胶片效果的对比滑块、胶片模拟和收藏的 LUT" width="900" />
   </picture>
 </p>
 
 - **胶片模拟**　按名称、品牌或缩写搜索。例如输入 `NC` 或 `CN` 就能找到 Classic Neg。
 - **查找 LUT**　在「发现」浏览 LUMIX Lab 的综合、照片和视频周榜或月榜。切换到「全部 LUT」可按分类筛选。点击工具栏的照片缩略图，用同一张照片比较不同效果。
-- **整理 LUT**　点击 **＋** 添加到「我的 LUT」，也可以在该页导入 `.cube` 或包含它们的 ZIP 文件。勾选要同步到相机的 LUT，拖动调整顺序，点击图钉加入快捷列表。G100D 使用 9³ 色表，实际效果可能与作者样片不同。
+- **整理 LUT**　点击 **＋** 添加到「我的 LUT」，也可以在该页导入 `.cube` 或包含它们的 ZIP 文件。勾选要同步到相机的 LUT，拖动调整顺序，点击书签图标收藏。G100D 使用 9³ 色表，实际效果可能与作者样片不同。
 
-用 USB 连接相机并选择 **PC (Storage)**。如果机身设置与上次同步时不同，标题栏的同步图标会亮起。点击图标查看差异，选择「采用相机设置」可将机身上的修改带回 Studio。要把 Studio 中的胶片、快捷 LUT 和偏好同步到机身，请选择「写入相机」。
+用 USB 连接相机并选择 **PC (Storage)**。如果机身设置与上次同步时不同，标题栏的同步图标会亮起。点击图标查看差异，选择「采用相机设置」可将机身上的修改带回 Studio。要把 Studio 中的胶片、LUT、收藏和偏好同步到机身，请选择「写入相机」。
 
 存储卡上的资源库最多容纳 1,024 项，每个胶片扫描版本和每款 LUT 各占一项。
 

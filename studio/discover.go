@@ -156,7 +156,7 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 			ui.DynamicOn(a.lutTab.Get, func(tab int) {
 				if tab == myLUTsTab {
 					ui.Box().Style(grow)
-					command(installIcon, t("导出快捷 LUT", "Export quick LUTs"), func() { a.exportLUTs(l) }).Disabled(func() bool { return len(a.quickIDs()) == 0 })
+					command(installIcon, t("导出收藏的 LUT", "Export favorite LUTs"), func() { a.exportLUTs(l) }).Disabled(func() bool { return len(a.quickIDs()) == 0 })
 					return
 				}
 				ui.DynamicOn(a.look.Get, func(item *film.CreatorLook) {

@@ -226,7 +226,7 @@ func selectionCounts(s film.Shelf) (films, quick int) {
 
 func summary(s film.Shelf, totalLUTs int, l lang) string {
 	films, quick := selectionCounts(s)
-	return fmt.Sprintf(l.t("%d 款胶片  ·  %d 个 LUT（%d 个快捷）", "%d films  ·  %d LUTs (%d pinned)"), films, totalLUTs, quick)
+	return fmt.Sprintf(l.t("%d 款胶片  ·  %d 个 LUT（%d 个收藏）", "%d films  ·  %d LUTs (%d favorites)"), films, totalLUTs, quick)
 }
 
 type syncRow struct{ field, camera, local string }
@@ -268,7 +268,7 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 	lFilms, lQuick := selectionCounts(p.Local)
 	number(t("胶片数量", "Films"), cFilms, lFilms)
 	number(t("LUT 数量", "LUTs"), film.Included(p.Camera.LUTs), film.Included(p.Local.LUTs))
-	number(t("快捷 LUT 数量", "Pinned LUTs"), cQuick, lQuick)
+	number(t("收藏的 LUT 数量", "Favorite LUTs"), cQuick, lQuick)
 	for _, e := range p.Local.Films {
 		if !e.Excluded && p.HasFilmUpdate(e.Name) {
 			add(t("胶片色表", "Film table")+" · "+e.Name, t("旧版", "Previous"), t("新版", "Updated"))
@@ -280,7 +280,7 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 			return "—"
 		}
 		if v.Quick {
-			return fmt.Sprintf(t("#%d · 快捷", "#%d · Pinned"), v.Position)
+			return fmt.Sprintf(t("#%d · 收藏", "#%d · Favorite"), v.Position)
 		}
 		return fmt.Sprintf("#%d", v.Position)
 	}
@@ -309,7 +309,7 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 			scans := a.slots[x.Name].scans
 			add(t("扫描版本", "Scan")+name, scans[x.Version], scans[y.Version])
 		}
-		add(t("快捷 LUT", "Pinned")+name, toggle(x.Quick), toggle(y.Quick))
+		add(t("收藏", "Favorite")+name, toggle(x.Quick), toggle(y.Quick))
 		add(t("输入色彩", "Input")+name, input(x.Tune.VLog), input(y.Tune.VLog))
 		add(t("机身格调", "Photo Style")+name, styles[x.BodyStyle], styles[y.BodyStyle])
 		add(t("强度", "Strength")+name, fmt.Sprint(x.Tune.Strength)+"%", fmt.Sprint(y.Tune.Strength)+"%")
@@ -451,6 +451,7 @@ func (a *studio) useCamera(s film.Shelf) {
 	for _, e := range s.Films {
 		f := a.slots[e.Name]
 		f.included.Set(!e.Excluded)
+		f.favorite.Set(e.Favorite && !e.Excluded)
 		f.apply(e)
 		names = append(names, e.Name)
 	}

@@ -146,7 +146,7 @@ bool g100d_lcd_present(const g100d_lcd_t *lcd, const prismanta_app_t *app, uint8
 static bool same_page(const prismanta_film_strip_t *a, const prismanta_film_strip_t *b) {
     if (!a->count || a->count != b->count || a->first != b->first || a->width != b->width ||
         a->opacity != b->opacity || a->accent != b->accent || a->lang != b->lang || a->guide != b->guide ||
-        a->group != b->group || a->dim != b->dim || a->safe != b->safe) return false;
+        a->group != b->group || a->favorites != b->favorites || a->dim != b->dim || a->safe != b->safe) return false;
     for (uint8_t i = 0; i < b->count; ++i)
         if (a->cards[i].id != b->cards[i].id) return false;
     return true;
