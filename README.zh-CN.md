@@ -21,7 +21,7 @@ Prismanta 是适用于 Panasonic LUMIX G100D 的第三方固件。用相机选�
 </div>
 
 <p align="center">
-  <img src="docs/assets/g100d-zh.gif" alt="在 G100D 模拟器中预览 Velvia 50 和 Fortia SP 50，再切换 Daydream 和 Everything Golden 两款收藏的 LUT" width="720" /><br />
+  <img src="docs/assets/g100d-zh.gif" alt="在 G100D 模拟器中预览收藏的胶片，按住 Fn3 对比 Acros 100 的效果，再切换 Daydream 和 Everything Golden" width="720" /><br />
   <em>模拟器演示。选择 Daydream 时切换到 V-Log L，选择 Everything Golden 时切回标准。实机效果可能有所不同。</em>
 </p>
 

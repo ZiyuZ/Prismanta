@@ -77,6 +77,11 @@ func captureReadme(t *testing.T) {
 			dark := i == 1
 			a.settings.Dark = &dark
 			tt := ui.NewTester(a.view, 1220, 760)
+			// Allow the sample thumbnails to finish rendering before capture.
+			for range 12 {
+				time.Sleep(25 * time.Millisecond)
+				tt.Frame()
+			}
 			saveView(t, tt, "studio-"+code+"-"+theme)
 			a.page.Set(2)
 			tt.Resize(1220, 940)
@@ -115,9 +120,9 @@ func captureReadmeCamera(t *testing.T, a *studio, dir, code string) {
 		t.Fatal(err)
 	}
 	// Follow the camera's own picker and return to Films for the loop.
-	const set, back, frontPrev, frontNext, rearNext = 5, 7, 11, 12, 14
+	const set, back, frontPrev, frontNext, rearNext, fn3Down, fn3Up = 5, 7, 11, 12, 14, 18, 23
 	// Browse the default favorites, then switch from V-Log L to Standard.
-	keys := []int{rearNext, rearNext, rearNext, rearNext, rearNext,
+	keys := []int{rearNext, rearNext, rearNext, rearNext, rearNext, fn3Down, fn3Up,
 		back, frontNext, set, rearNext, rearNext, back, frontPrev}
 	for i := 0; i <= len(keys); i++ {
 		if i > 0 {

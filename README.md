@@ -21,7 +21,7 @@ Prismanta is third-party firmware for the Panasonic LUMIX G100D. Choose your loo
 </div>
 
 <p align="center">
-  <img src="docs/assets/g100d-en.gif" alt="The G100D simulator previews Velvia 50 and Fortia SP 50, then switches between the Daydream and Everything Golden Favorite LUTs" width="720" /><br />
+  <img src="docs/assets/g100d-en.gif" alt="The G100D simulator previews favorite films, compares Acros 100 with Fn3, then switches between Daydream and Everything Golden" width="720" /><br />
   <em>Simulator preview. Daydream switches to V-Log L and Everything Golden switches back to Standard. Results on the camera may vary.</em>
 </p>
 
