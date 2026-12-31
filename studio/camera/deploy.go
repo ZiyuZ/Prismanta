@@ -253,6 +253,9 @@ func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Pr
 		saved.CameraStamp = stamp(d.Target, c.index, settings)
 		saved.Pending = false
 	}
+	if local.HasFilmFavorites() && !supportsFavorites(d.image) {
+		return saved, ErrFavorites
+	}
 	if p.VideoSettings() && !supportsVideo(d.image) || d.Disabled && !supportsPause(d.image) {
 		return saved, ErrInstall
 	}

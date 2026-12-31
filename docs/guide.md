@@ -79,6 +79,14 @@ To use the featured LUTs, go to **Preferences → Library**, select **Featured**
 
 To start over, choose **Preferences → Clear local settings**. After confirmation, Studio clears import and sync history, discards unsynced changes, resets all preferences and returns to Welcome. If a damaged configuration prevents startup, run `prismanta-studio.exe --reset`. To try the defaults temporarily, use `prismanta-studio.exe --fresh`.
 
+## Favorites, sync and eject
+
+Use matching versions of Studio and the Prismanta camera firmware. Older versions can clear film favorites when saving. After updating Studio, choose **Update & manage SD card → Update and keep settings**.
+
+Hold MENU/SET on a film or LUT to toggle its bookmark. Press briefly to confirm or press Back to cancel. Removing a favorite hides the bookmark immediately. The Favorites list refreshes when you switch categories.
+
+Reconnect the same card to load camera settings automatically when Studio has no pending changes. If both sides changed, select Sync to compare. After updating the firmware, choose **Continue editing** to stay connected. When finished, click the eject icon in the title bar. If prompted, choose **Sync and eject** or **Eject without syncing**. Wait for confirmation before unplugging USB.
+
 <a id="downloads"></a>
 
 ## Download sources and verification

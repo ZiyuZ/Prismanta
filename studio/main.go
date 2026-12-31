@@ -82,55 +82,56 @@ func (f *slot) apply(e film.Entry) {
 
 type studio struct {
 	simulatorSupport
-	dryRun           bool
-	lastLUT          bool
-	paneWidth        *ui.Signal[float32]
-	paneHidden       *ui.Signal[bool]
-	dialog           *ui.Signal[*dialog]
-	reload           *ui.Signal[int]
-	detect           camera.Detector
-	connection       *ui.Signal[camera.Connection]
-	probeID          int
-	flow             *ui.Signal[step]
-	setup            *installation
-	device           camera.Device
-	folder           string
-	settings         settings
-	firmware         *ui.Signal[string]
-	checking         *ui.Signal[bool]
-	checker          release.Checker
-	closing          bool
-	writing          bool
-	window           *mygo.Window
-	path             string
-	slots            map[string]*slot
-	order            *ui.Signal[[]string]
-	saved            *ui.Signal[film.Shelf]
-	prefs            preferences
-	page, sample     *ui.Signal[int]
-	selected         *ui.Signal[string]
-	english, compare *ui.Signal[bool]
-	wipe             *ui.Signal[float64]
-	photos           [len(samplePhotos)]*photo
-	samples          *ui.Signal[samplePair]
-	loadingSample    *ui.Signal[bool]
-	local            *ui.Signal[*photo]
-	camera           *ui.Bitmap
-	logo             *ui.Bitmap
-	maximized        *ui.Signal[bool]
-	luts             map[int]*lutSlot
-	lutOrder         *ui.Signal[[]int]
-	nextID           int
-	importing        *ui.Signal[bool]
-	lutIndex         *ui.Signal[int]
-	lutTab           *ui.Signal[int]
-	filmFilter       *libraryFilter
-	lutFilter        *libraryFilter
-	gallery          *galleryState
-	look             *ui.Signal[*film.CreatorLook]
-	refreshing       *ui.Signal[bool]
-	downloads        *ui.Signal[map[string]int]
-	community        []film.CreatorLook
+	dryRun                        bool
+	lastLUT                       bool
+	paneWidth                     *ui.Signal[float32]
+	paneHidden                    *ui.Signal[bool]
+	dialog                        *ui.Signal[*dialog]
+	reload                        *ui.Signal[int]
+	detect                        camera.Detector
+	connection                    *ui.Signal[camera.Connection]
+	probeID                       int
+	deferredRead, localSaveFailed bool
+	flow                          *ui.Signal[step]
+	setup                         *installation
+	device                        camera.Device
+	folder                        string
+	settings                      settings
+	firmware                      *ui.Signal[string]
+	checking                      *ui.Signal[bool]
+	checker                       release.Checker
+	closing                       bool
+	writing                       bool
+	window                        *mygo.Window
+	path                          string
+	slots                         map[string]*slot
+	order                         *ui.Signal[[]string]
+	saved                         *ui.Signal[film.Shelf]
+	prefs                         preferences
+	page, sample                  *ui.Signal[int]
+	selected                      *ui.Signal[string]
+	english, compare              *ui.Signal[bool]
+	wipe                          *ui.Signal[float64]
+	photos                        [len(samplePhotos)]*photo
+	samples                       *ui.Signal[samplePair]
+	loadingSample                 *ui.Signal[bool]
+	local                         *ui.Signal[*photo]
+	camera                        *ui.Bitmap
+	logo                          *ui.Bitmap
+	maximized                     *ui.Signal[bool]
+	luts                          map[int]*lutSlot
+	lutOrder                      *ui.Signal[[]int]
+	nextID                        int
+	importing                     *ui.Signal[bool]
+	lutIndex                      *ui.Signal[int]
+	lutTab                        *ui.Signal[int]
+	filmFilter                    *libraryFilter
+	lutFilter                     *libraryFilter
+	gallery                       *galleryState
+	look                          *ui.Signal[*film.CreatorLook]
+	refreshing                    *ui.Signal[bool]
+	downloads                     *ui.Signal[map[string]int]
+	community                     []film.CreatorLook
 }
 
 func newStudio(path string) (*studio, error) {

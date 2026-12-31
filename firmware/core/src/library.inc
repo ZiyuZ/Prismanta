@@ -1,8 +1,9 @@
 /* Storage for card-backed menus. Raw NLUT previews still use the memory-pack path. */
-/* A library-only LUT can be applied and tuned without pinning it to Quick. */
+/* Disk film: bit 0 = favorite. Disk LUT and both RAM rows: bit 2 = unlisted.
+ * In RAM bit 0 is a pending change, discarded on Back and committed on SET. */
 enum { PM_UNLISTED = 4, PM_TOGGLE = 1, PM_FILM_FAVORITE = 1 };
 
-static bool pm_listed(const uint8_t *s) {
+static bool pm_favorite(const uint8_t *s) {
     return ((s[9] & PM_UNLISTED) != 0u) == ((s[9] & PM_TOGGLE) != 0u);
 }
 /* PMS2 byte 9, bits 3..7: film scan or LUT body style (studio/film.BodyStyle).

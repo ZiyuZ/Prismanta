@@ -55,6 +55,9 @@ func loadLUTs(saved []LUT) ([]LUT, error) {
 	}
 	out := make([]LUT, 0, len(saved))
 	for _, v := range saved {
+		if v.Excluded {
+			v.Quick = false
+		}
 		if v.Custom == nil {
 			c := lookup[v.Code]
 			if c == nil {

@@ -1425,7 +1425,7 @@ static prismanta_key_t pm_view_key(const prismanta_app_t *a) {
 }
 
 /* Keep the original numeric version and feature tags readable by older Studio. */
-#define PM_IMAGE_LABEL "Prismanta v" PRISMANTA_FIRMWARE_VERSION "\0PRISM:LIB3\0PRISM:VIDEO1\0PRISM:BOOT1"
+#define PM_IMAGE_LABEL "Prismanta v" PRISMANTA_FIRMWARE_VERSION "\0PRISM:LIB3\0PRISM:VIDEO1\0PRISM:BOOT1\0PRISM:FAV1"
 #ifdef PRISMANTA_BUILD_ID
 #define PM_VERSION_LABEL "v" PRISMANTA_BUILD_VERSION "\0" PM_IMAGE_LABEL "\0PRISM:DEV1:" PRISMANTA_BUILD_ID
 #else
@@ -1602,7 +1602,7 @@ bool prismanta_film_strip(const prismanta_app_t *app, prismanta_film_strip_t *st
     strip->group = lib ? lib->filter : 0u;
     for (uint8_t i = 0; i < strip->count; ++i) {
         const uint16_t idx = pm_position(app, pm_shelf_at(strip->first, i));
-        if (lib && idx && pm_listed(lib_row(lib,idx))) strip->favorites |= (uint8_t)(1u << i);
+        if (lib && idx && pm_favorite(lib_row(lib,idx))) strip->favorites |= (uint8_t)(1u << i);
         strip->cards[i].id = lib && idx ? lib_u32(lib_row(lib, idx)) : idx;
         strip->cards[i].x = (uint16_t)(FILM_SHELF_X + i * (pm_card_w(app) + FILM_CARD_GAP));
         strip->cards[i].rgb = pm_border_rgb(app, &th, pm_shelf_at(strip->first, i));
@@ -1617,7 +1617,7 @@ static void pm_page_arrows(pm_layer_t *fb, int height) {
 }
 
 static void pm_favorite_mark(const prismanta_app_t *a, pm_layer_t *fb, uint16_t pos, int x, int y) {
-    if (!pos || !pm_lib(a) || !pm_listed(lib_row(pm_lib(a),pos))) return;
+    if (!pos || !pm_lib(a) || !pm_favorite(lib_row(pm_lib(a),pos))) return;
     pm_fill_rect(fb,x,y,12,12,255,191,2,255);
     for (int i=0; i<5; ++i) {
         pm_fill_rect(fb,x,y+12+i,6-i,1,255,191,2,255);
@@ -1764,7 +1764,7 @@ static void pm_draw_tab_luts(const prismanta_app_t *app, const pm_theme_t *th, p
     }
     if (pm_lib(app) && pm_cursor(app)) {
         const uint8_t *s = lib_row(pm_lib(app), pm_position(app, pm_cursor(app)));
-        const char *hint = pm_listed(s) ? pm_tr(lang, "长按 SET 取消收藏", "Hold SET to unfavorite")
+        const char *hint = pm_favorite(s) ? pm_tr(lang, "长按 SET 取消收藏", "Hold SET to unfavorite")
                                         : pm_tr(lang, "长按 SET 收藏", "Hold SET to favorite");
         pm_draw_text_center(fb, CONTENT_X, LUT_HINT_Y, CONTENT_W, CONTENT_Y + CONTENT_H - LUT_HINT_Y,
                             hint, 0, 242, 242, 242, 255);
@@ -3023,7 +3023,8 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
     } else if (key == PRISMANTA_KEY_MANAGE && pm_picker(a) && pm_lib(a) &&
                pm_lib(a)->cursor && a->lut_index) {
         a->focus = PM_FOCUS_VALUE;
-        lib_row(pm_lib(a), a->lut_index)[9] ^= PM_TOGGLE;
+        /* Keep the current card under the cursor until the category changes. */
+        lib_row(pm_lib(a), pm_position(a, pm_cursor(a)))[9] ^= PM_TOGGLE;
         if (pm_lib(a)->filter) pm_headings(a);
     } else if (key == PRISMANTA_KEY_PLAY && a->tab_index == PRISMANTA_TAB_TUNE) {
         if (pm_q_modified(a,Q_SCAN,0u) && !pm_quick_active(a)) {

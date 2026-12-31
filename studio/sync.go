@@ -15,11 +15,12 @@ import (
 )
 
 func (a *studio) unsaved() bool {
-	return !a.saved.Get().Equal(a.entries())
+	return a.localSaveFailed || !a.saved.Get().Equal(a.entries())
 }
 
 func (a *studio) pending() bool {
-	return a.saved.Get().Pending || a.unsaved()
+	saved := a.saved.Get()
+	return saved.Pending || !saved.Equal(a.entries())
 }
 
 func (a *studio) cameraChanged() bool {
@@ -53,7 +54,15 @@ func (a *studio) checkConnection() {
 			}
 			prev := a.connection.Peek()
 			a.connection.Set(next)
-			if next.Drive == "" || prev == next || a.dialog.Peek() != nil {
+			if next.Drive == "" {
+				a.deferredRead = false
+				return
+			}
+			if prev == next && !a.deferredRead {
+				return
+			}
+			a.deferredRead = a.cameraChanged()
+			if a.dialog.Peek() != nil || a.importing.Peek() || a.writing {
 				return
 			}
 			t := lang(a.english.Peek()).t
@@ -68,12 +77,14 @@ func (a *studio) checkConnection() {
 				return
 			}
 			if a.cameraChanged() {
+				a.deferredRead = false
 				saved := a.saved.Peek()
 				if next.SameCard(saved.CameraStamp) && a.pending() {
 					c.Toast(t("相机和 Studio 都有修改，点击同步查看差异。", "Changes on both sides. Select Sync to compare."))
 					return
 				}
 				if next.SameCard(saved.CameraStamp) && !a.writing && !a.importing.Peek() {
+					a.deferredRead = true
 					a.readOnConnect(id, next, saved)
 					return
 				}
@@ -97,8 +108,11 @@ func (a *studio) readOnConnect(id int, conn camera.Connection, saved film.Shelf)
 		}
 		c.Post(func() {
 			if id != a.probeID || a.closing || a.flow.Peek() != desktop ||
-				a.writing || a.importing.Peek() || a.dialog.Peek() != nil ||
-				a.saved.Peek().CameraStamp != saved.CameraStamp || !a.cameraChanged() {
+				a.writing || a.importing.Peek() || a.dialog.Peek() != nil {
+				return
+			}
+			a.deferredRead = false
+			if a.saved.Peek().CameraStamp != saved.CameraStamp || !a.cameraChanged() {
 				return
 			}
 			t := lang(a.english.Peek()).t
@@ -106,11 +120,16 @@ func (a *studio) readOnConnect(id int, conn camera.Connection, saved film.Shelf)
 				c.Toast(t("相机和 Studio 都有修改，点击同步查看差异。", "Changes on both sides. Select Sync to compare."))
 				return
 			}
+			if errors.Is(err, camera.ErrFavorites) {
+				c.Toast(t("请先更新存储卡固件，再同步胶片收藏。", "Update the card firmware before syncing film favorites."))
+				return
+			}
 			if err != nil || incoming.CameraStamp != conn.Stamp || a.saveLocal(incoming) != nil {
 				c.Toast(t("未能自动读取相机设置，点击同步重试。", "Could not load camera settings. Select Sync to retry."))
 				return
 			}
 			a.useCamera(incoming)
+			a.localSaveFailed = false
 			a.saved.Set(incoming)
 			c.Toast(t("已自动读取相机设置", "Camera settings loaded automatically"))
 		})
@@ -159,6 +178,7 @@ func (a *studio) ejectStorage(target camera.Volume, synced bool) {
 					a.cancel(), action{t("重试弹出", "Retry eject"), func() { a.ejectStorage(target, synced) }})
 				return
 			}
+			a.probeID++
 			if a.connection.Peek().Volume == target {
 				a.connection.Set(camera.Connection{})
 			}
@@ -204,12 +224,17 @@ func (a *studio) saveDraft(exit bool) {
 		a.notice(t("无法保存更改", "Could not save changes"), err.Error())
 		return
 	}
+	a.localSaveFailed = false
 	a.saved.Set(shelf)
 	if exit {
 		a.finishClose()
 		return
 	}
-	ui.Current().Toast(t("已保存在本机，尚未同步", "Saved locally. Sync pending."))
+	if shelf.Pending {
+		ui.Current().Toast(t("已保存在本机，尚未同步", "Saved locally. Sync pending."))
+	} else {
+		ui.Current().Toast(t("已保存到电脑", "Saved locally"))
+	}
 }
 
 type syncRequest struct {
@@ -296,6 +321,9 @@ func (a *studio) syncError(err error, req syncRequest) {
 		detail = t("存储卡处于只读状态。请解除写保护后重试。", "Unlock the SD card and retry.")
 	case errors.Is(err, camera.ErrTarget), errors.Is(err, camera.ErrChanged):
 		detail = t("连接或相机设置已变化。请重新读取后确认。", "The connection or settings changed. Read the camera again before confirming.")
+	case errors.Is(err, camera.ErrFavorites):
+		detail = t("请先更新存储卡固件，再同步胶片收藏。", "Update the card firmware before syncing film favorites.")
+		next = action{t("更新固件", "Update firmware"), func() { a.beginIntent(intentManageCard) }}
 	case errors.Is(err, camera.ErrInstall):
 		detail = t("请先安装支持当前资源库的 Prismanta 固件。", "Install compatible Prismanta firmware first.")
 		next = action{t("安装向导", "Install"), a.openInstaller}
@@ -322,6 +350,9 @@ func (a *studio) syncError(err error, req syncRequest) {
 func selectionCounts(s film.Shelf) (films, quick int) {
 	for _, e := range s.Films {
 		if !e.Excluded {
+			if e.Favorite {
+				quick++
+			}
 			films++
 		}
 	}
@@ -335,7 +366,7 @@ func selectionCounts(s film.Shelf) (films, quick int) {
 
 func summary(s film.Shelf, totalLUTs int, l lang) string {
 	films, quick := selectionCounts(s)
-	return fmt.Sprintf(l.t("%d 款胶片  ·  %d 个 LUT（%d 个收藏）", "%d films  ·  %d LUTs (%d favorites)"), films, totalLUTs, quick)
+	return fmt.Sprintf(l.t("%d 款胶片  ·  %d 个 LUT  ·  收藏 %d 项", "%d films  ·  %d LUTs  ·  %d favorites"), films, totalLUTs, quick)
 }
 
 type syncRow struct{ field, camera, local string }
@@ -377,7 +408,7 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 	lFilms, lQuick := selectionCounts(p.Local)
 	number(t("胶片数量", "Films"), cFilms, lFilms)
 	number(t("LUT 数量", "LUTs"), film.Included(p.Camera.LUTs), film.Included(p.Local.LUTs))
-	number(t("收藏的 LUT 数量", "Favorite LUTs"), cQuick, lQuick)
+	number(t("收藏总数", "Favorites"), cQuick, lQuick)
 	for _, e := range p.Local.Films {
 		if !e.Excluded && p.HasFilmUpdate(e.Name) {
 			add(t("胶片色表", "Film table")+" · "+e.Name, t("旧版", "Previous"), t("新版", "Updated"))
@@ -516,15 +547,7 @@ func (a *studio) applyPlan(p *camera.Plan, write bool, req syncRequest) {
 			}
 			return func() { a.syncError(err, req) }
 		}
-		if err := a.saveLocal(result); err != nil {
-			return func() {
-				title := t("无法保存本机配置", "Could not save local settings")
-				if write {
-					title = t("相机已更新，本机保存失败", "Camera updated, local save failed")
-				}
-				a.notice(title, err.Error())
-			}
-		}
+		saveErr := a.saveLocal(result)
 		return func() {
 			if probe == a.probeID {
 				a.probeID++
@@ -536,6 +559,18 @@ func (a *studio) applyPlan(p *camera.Plan, write bool, req syncRequest) {
 				a.useCamera(result)
 			}
 			a.saved.Set(result)
+			a.localSaveFailed = saveErr != nil
+			if saveErr != nil {
+				a.ask(t("同步成功，电脑上的配置未保存", "Synced, but local settings were not saved"),
+					t("更改已保留在 Studio 中。重试只会保存到电脑。", "Changes remain in Studio. Retrying only saves to this computer.")+"\n"+saveErr.Error(),
+					a.cancel(), action{t("重试保存", "Retry save"), func() {
+						a.saveDraft(req.exit)
+						if !a.localSaveFailed && req.eject.Root != "" {
+							a.ejectStorage(p.Target, true)
+						}
+					}})
+				return
+			}
 			if req.exit {
 				a.finishClose()
 				return

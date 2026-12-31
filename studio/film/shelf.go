@@ -88,6 +88,10 @@ type Shelf struct {
 	CameraStamp string `json:",omitempty"`
 }
 
+func (s Shelf) HasFilmFavorites() bool {
+	return slices.ContainsFunc(s.Films, func(e Entry) bool { return !e.Excluded && e.Favorite })
+}
+
 func (s Shelf) Equal(other Shelf) bool {
 	return s.Preferences == other.Preferences && slices.Equal(s.Films, other.Films) && slices.Equal(s.LUTs, other.LUTs)
 }
@@ -119,7 +123,10 @@ func Load(path string, films []Film, english bool) (Shelf, error) {
 	for _, f := range films {
 		byName[f.Name] = f
 	}
-	for _, e := range shelf.Films {
+	for i, e := range shelf.Films {
+		if e.Excluded {
+			shelf.Films[i].Favorite = false
+		}
 		if f, ok := byName[e.Name]; !ok || !f.Valid(e) {
 			return Shelf{}, fmt.Errorf("invalid shelf entry %q", e.Name)
 		}

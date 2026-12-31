@@ -56,9 +56,9 @@ static unsigned pm_row_groups(prismanta_library_t *l, uint16_t pos) {
     const uint8_t *row = lib_row(l, pos);
     const uint8_t type = lib_item(l, pm_read_le16(row + 10))[5];
     if (pos <= l->films)
-        return (pm_listed(row) ? 3u : 2u) | (type < PM_FILM_GROUPS ? 2u << type : 0u);
+        return (pm_favorite(row) ? 3u : 2u) | (type < PM_FILM_GROUPS ? 2u << type : 0u);
     if (type == 255u) return 0u;
-    return (pm_listed(row) ? 3u : 2u) | (1u << pm_group_for_lut(type));
+    return (pm_favorite(row) ? 3u : 2u) | (1u << pm_group_for_lut(type));
 }
 
 static void pm_headings(prismanta_app_t *a) {

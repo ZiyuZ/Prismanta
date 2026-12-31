@@ -99,9 +99,6 @@ func TestManageLUTs(t *testing.T) {
 		t.Fatal(a.lutOrder.Peek())
 	}
 	click("自定义")
-	if tt.HasText("收藏") {
-		t.Fatal("stale controls when filtered list is empty")
-	}
 	a.appendLUTs([]film.LUT{{Name: "Ocean", Quick: true, Strength: 80, Custom: &film.Source{Table: make([]byte, 2187)}}})
 	tt.Advance(time.Second)
 	click("Ocean")

@@ -112,6 +112,7 @@ func (a *studio) toggleLanguage() {
 	if a.flow.Peek() == welcome && !a.settings.Started && !a.pending() && a.saved.Peek().CameraStamp == "" {
 		s := a.saved.Peek()
 		s.Preferences.English = en
+		a.localSaveFailed = false
 		a.saved.Set(s)
 		a.prefs.language.Set(option(en))
 	}
@@ -159,6 +160,7 @@ func (a *studio) resetShelf() {
 		}
 		a.resetPreview()
 		a.useCamera(s)
+		a.localSaveFailed = false
 		a.saved.Set(s)
 		ui.Current().Toast(t("已恢复默认资源与偏好", "Library and preferences restored"))
 	}})

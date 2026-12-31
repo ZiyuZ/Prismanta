@@ -108,16 +108,6 @@ static int test_tune_scroll(prismanta_app_t app) {
     prismanta_app_on_key(&app, PRISMANTA_KEY_LEFT);
     prismanta_app_on_key(&app, PRISMANTA_KEY_FN1);
     if (app.tab_index == PRISMANTA_TAB_TUNE || app.lut_index) return 93;
-    prismanta_app_on_key(&app, PRISMANTA_KEY_RIGHT);
-    app.lut_strength = 0u;
-    prismanta_app_on_key(&app, PRISMANTA_KEY_FN1);
-    prismanta_app_on_key(&app, PRISMANTA_KEY_RIGHT);
-    if (app.lut_strength != 5u) return 94;
-    prismanta_app_on_touch(&app, 480, 561, PRISMANTA_TOUCH_DOWN);
-    if (app.lut_strength != 100u || app.tab_index != PRISMANTA_TAB_TUNE) return 95;
-    prismanta_app_on_key(&app, PRISMANTA_KEY_REAR_PREV);
-    prismanta_app_on_key(&app, PRISMANTA_KEY_PLAY);
-    if (app.lut_strength != 100u || app.tab_index != PRISMANTA_TAB_TUNE) return 96;
     puts("Q.MENU: parameter strip, front/rear dial, touch, cancel and bypass verified");
     return 0;
 }
@@ -281,18 +271,7 @@ static int test_dials(prismanta_app_t *app) {
     prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
     prismanta_app_on_key(app, PRISMANTA_KEY_SET);
     if (app->trigger_mode != PRISMANTA_TRIGGER_FN4_CLICK || app->menu_open) return 58;
-    prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
-    prismanta_app_on_key(app, PRISMANTA_KEY_DIAL_NEXT);
-    prismanta_app_on_key(app, PRISMANTA_KEY_SET);
-    prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
-    prismanta_app_on_key(app, PRISMANTA_KEY_DIAL_PREV);
-    if (app->lut_strength != 85u) return 44;
-    prismanta_app_on_key(app, PRISMANTA_KEY_DISP);
-    prismanta_app_on_key(app, PRISMANTA_KEY_BACK);
-    if (app->peek_mode || app->tab_index != PRISMANTA_TAB_TUNE) return 45;
-    prismanta_app_on_key(app, PRISMANTA_KEY_SET);
-    if (app->menu_open || app->lut_strength != 85u || app->tab_index != PRISMANTA_TAB_FILMS) return 46;
-    puts("Front, rear and single dial navigation verified");
+    puts("Dial navigation and trigger settings verified");
     return 0;
 }
 

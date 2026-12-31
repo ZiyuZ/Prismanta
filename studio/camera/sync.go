@@ -109,7 +109,13 @@ func openLibrary(v Volume) (*os.Root, error) {
 	return dir, err
 }
 
-func open(v Volume, video bool) (*os.Root, error) {
+var ErrFavorites = errors.New("firmware does not support film favorites")
+
+func supportsFavorites(image []byte) bool {
+	return bytes.Contains(image, []byte("\x00PRISM:FAV1\x00"))
+}
+
+func open(v Volume, video, favorites bool) (*os.Root, error) {
 	dir, err := openLibrary(v)
 	if err != nil {
 		return nil, err
@@ -118,6 +124,10 @@ func open(v Volume, video bool) (*os.Root, error) {
 	if err != nil || !bytes.HasPrefix(fw, []byte("G100")) || !bytes.Contains(fw, []byte("\x00PRISM:LIB3\x00")) || video && !supportsVideo(fw) {
 		dir.Close()
 		return nil, ErrInstall
+	}
+	if favorites && !supportsFavorites(fw) {
+		dir.Close()
+		return nil, ErrFavorites
 	}
 	return dir, nil
 }
@@ -156,7 +166,7 @@ func Inspect(detect Detector, local film.Shelf) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := open(v, false)
+	dir, err := open(v, false, local.HasFilmFavorites())
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +297,7 @@ func (p *Plan) Commit() (film.Shelf, error) {
 	if err = p.detect.check(p.Target); err != nil {
 		return empty, err
 	}
-	dir, err := open(p.Target, l.prefs.VideoSettings())
+	dir, err := open(p.Target, l.prefs.VideoSettings(), p.Local.HasFilmFavorites())
 	if err != nil {
 		return empty, err
 	}
@@ -295,7 +305,6 @@ func (p *Plan) Commit() (film.Shelf, error) {
 	if err = checkSnapshot(dir, p.before.index, p.before.settings); err != nil {
 		return empty, err
 	}
-	changed := false
 	for id, data := range next.resources {
 		name := lutName(id)
 		old, err := read(dir, name, len(data))
@@ -308,13 +317,10 @@ func (p *Plan) Commit() (film.Shelf, error) {
 		if err = fileio.Publish(dir, name, data); err != nil {
 			return empty, err
 		}
-		changed = true
 	}
-	// A long resource upload can span a camera-side settings change.
-	if changed {
-		if err = checkSnapshot(dir, p.before.index, p.before.settings); err != nil {
-			return empty, err
-		}
+	// Even comparing unchanged resources can span a settings change.
+	if err = checkSnapshot(dir, p.before.index, p.before.settings); err != nil {
+		return empty, err
 	}
 	writer := cardWriter{dir: dir}
 	if err = writer.publish(files...); err != nil {

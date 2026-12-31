@@ -308,6 +308,8 @@ func (a *studio) installError(err error) {
 		msg = t("设备或机身设置已变化，请重新连接。", "The camera or its settings changed. Reconnect and retry.")
 	case errors.Is(err, camera.ErrLibraryFull):
 		msg = lang(a.english.Peek()).libraryLimitMessage()
+	case errors.Is(err, camera.ErrFavorites):
+		msg = t("所选固件不支持胶片收藏，请使用 Studio 随附的固件。", "Film favorites require the firmware bundled with Studio.")
 	case errors.Is(err, camera.ErrInstall), errors.Is(err, camera.ErrInvalid):
 		msg = t("无法识别存储卡上的固件、更新包或资源库，未覆盖现有配置。", "Unrecognized firmware, update package or library. Existing settings were preserved.")
 	}
@@ -708,6 +710,9 @@ func (a *studio) installShelf() film.Shelf {
 	if choice != a.setup.initialPreset {
 		for i, e := range s.Films {
 			s.Films[i].Excluded = choice != allPreset && !a.slots[e.Name].Featured
+			if s.Films[i].Excluded {
+				s.Films[i].Favorite = false
+			}
 		}
 		s.LUTs = film.LUTPreset(choice).Select(s.LUTs)
 	}
@@ -767,9 +772,9 @@ func (a *studio) deployCard(pkgs *camera.LocalPackages) {
 					a.resetPreview()
 				}
 				a.useCamera(saved)
-				if saveErr == nil {
-					a.saved.Set(saved)
-				} else {
+				a.saved.Set(saved)
+				a.localSaveFailed = saveErr != nil
+				if saveErr != nil {
 					a.notice(t("无法保存本机配置", "Could not save local settings"), saveErr.Error())
 				}
 			}
@@ -815,6 +820,12 @@ func (a *studio) startFactoryRestore() {
 			archive, err := camera.StageFactoryRestore(detect, target, pkgs.RestorePath, pkgs.RestoreSpec, report)
 			return func() {
 				w.archive = archive
+				if err != nil && archive != "" {
+					t := lang(a.english.Peek()).t
+					a.openInstaller()
+					a.notice(t("恢复文件写入失败", "Could not stage restore files"), t("请勿继续机身升级。原配置和资源保留在存储卡目录 ", "Do not start the camera update. Settings and resources are in the card folder ")+archive+"\n"+err.Error())
+					return
+				}
 				if err == nil {
 					w.plan.StagedPackage = true
 				}

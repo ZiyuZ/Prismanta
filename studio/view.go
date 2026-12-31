@@ -35,6 +35,13 @@ func (a *studio) view() {
 		ui.Current().SetTheme(studioTheme(*a.settings.Dark))
 	}
 	if !a.dryRun {
+		ui.Watch(func() bool {
+			return a.flow.Get() == desktop && a.dialog.Get() == nil && !a.importing.Get()
+		}, func(idle, _ bool) {
+			if idle && a.deferredRead && !a.writing {
+				a.checkConnection()
+			}
+		})
 		a.workspaceKeys()
 		a.watchSamples()
 	}
