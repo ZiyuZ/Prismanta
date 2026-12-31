@@ -63,6 +63,8 @@ Both RAM and persistent installation require a **USB data cable**.
   </picture>
 </p>
 
+Click Refresh in **Discover** to update the charts for the selected region and download counts. In **All LUTs**, Refresh updates only download counts. Studio stores the results and update times locally. Opening a page or switching regions uses the saved or built-in data.
+
 Open a LUT to see its base Photo Style and creator notes offline in English or Chinese. Select **Creator sample** in the photo picker to download and cache the original and graded photos. **Auto photo** uses the creator’s cached original when available and otherwise picks a built-in photo for the LUT. **Discover** compares the creator’s original and graded photos. **My LUTs** previews your edits on the original.
 
 Enable **Auto-switch only** to limit results to LUTs with automatic Photo Style switching. In **My LUTs**, choose a **Photo Style** for each LUT and sync to apply. **Approx.** indicates a similar style. **Unassigned** leaves the current camera style in place until you choose one.

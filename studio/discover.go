@@ -31,38 +31,24 @@ func styleBadge(l lang, v film.LUT) string {
 
 func (g *galleryState) key() string { return film.RankingKey(g.region.Get()) }
 
-func (a *studio) refreshGallery(manual bool) {
+func (a *studio) refreshGallery() {
 	g := a.gallery
 	if a.closing || a.dryRun || a.refreshing.Peek() || g == nil {
 		return
 	}
 	official := a.lutTab.Peek() == discoverTab
 	key := film.RankingKey(g.region.Peek())
-	if !manual {
-		if !official || a.window == nil || time.Since(time.Unix(g.tops.Peek().Updated, 0)) < 6*time.Hour || time.Since(g.attempts[key]) < 5*time.Minute {
-			return
-		}
-	}
-	if official {
-		g.attempts[key] = time.Now()
-	}
-	countsDue := manual || time.Since(time.Unix(a.settings.DownloadsUpdated, 0)) >= 6*time.Hour
 	c := ui.Current()
 	a.refreshing.Set(true)
 	go func() {
 		ctx := context.Background()
 		var top film.Rankings
-		var counts map[string]int
-		var topErr, countErr error
+		var topErr error
 		if official {
 			top, topErr = film.RefreshRankings(ctx, key)
+			time.Sleep(time.Second)
 		}
-		if countsDue && (manual || topErr == nil) {
-			if official {
-				time.Sleep(time.Second)
-			}
-			counts, countErr = film.RefreshDownloads(ctx)
-		}
+		counts, countErr := film.RefreshDownloads(ctx)
 		c.Post(func() {
 			a.refreshing.Set(false)
 			if a.closing || a.gallery != g {
@@ -85,24 +71,20 @@ func (a *studio) refreshGallery(manual bool) {
 			if counts != nil || official && topErr == nil {
 				a.storeSettings()
 			}
-			if manual {
-				t := lang(a.english.Peek()).t
-				switch {
-				case topErr != nil && countErr != nil:
-					c.Toast(t("刷新失败，已保留上次数据", "Refresh failed. Previous data kept."))
-				case topErr != nil:
-					c.Toast(t("下载量已更新，热榜仍使用上次数据", "Downloads updated. Previous charts kept."))
-				case countErr != nil:
-					c.Toast(t("未能更新累计下载量", "Could not refresh download counts."))
-				case official:
-					c.Toast(t("热榜和下载量已刷新", "Charts and downloads updated"))
-				default:
-					c.Toast(t("下载量已刷新", "Download counts updated"))
-				}
-			}
-			// A busy request never replaces a different region.
-			if selected != key || !official {
-				a.refreshGallery(false)
+			t := lang(a.english.Peek()).t
+			switch {
+			case topErr != nil && countErr != nil:
+				c.Toast(t("刷新失败，已保留上次数据", "Refresh failed. Previous data kept."))
+			case topErr != nil:
+				c.Toast(t("下载量已更新，热榜仍使用上次数据", "Downloads updated. Previous charts kept."))
+			case countErr != nil && official:
+				c.Toast(t("热榜已更新，下载量仍使用上次数据", "Charts updated. Previous download counts kept."))
+			case countErr != nil:
+				c.Toast(t("下载量刷新失败，已保留上次数据", "Refresh failed. Previous download counts kept."))
+			case official:
+				c.Toast(t("热榜和下载量已刷新", "Charts and downloads updated"))
+			default:
+				c.Toast(t("下载量已刷新", "Download counts updated"))
 			}
 		})
 	}()
@@ -122,7 +104,6 @@ type galleryState struct {
 	category, order, chart    *ui.Signal[int]
 	region                    *ui.Signal[int]
 	tops                      *ui.Signal[*film.Rankings]
-	attempts                  map[string]time.Time
 	scroll, overview, listing *ui.ScrollState
 }
 
@@ -136,7 +117,7 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 	if a.gallery == nil {
 		initial := film.CachedRankings(film.RankingKey(0), a.settings.Rankings)
 		a.gallery = &galleryState{
-			region: ui.NewSignal(0), tops: ui.NewSignal(&initial), attempts: make(map[string]time.Time),
+			region: ui.NewSignal(0), tops: ui.NewSignal(&initial),
 			query: ui.NewSignal(""), search: ui.NewSignal(""), adapted: ui.NewSignal(false),
 			category: ui.NewSignal(0), order: ui.NewSignal(0), chart: ui.NewSignal(chartHome),
 			scroll: ui.NewScrollState(), overview: ui.NewScrollState(), listing: ui.NewScrollState(),
@@ -177,7 +158,15 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 					if tab == discoverTab {
 						label = t("刷新热榜和下载量", "Refresh charts and downloads")
 					}
-					ui.ButtonBase().Label(label).Tooltip(label).Style(tool).Disabled(func() bool { return a.dryRun || a.refreshing.Get() }).OnClick(func() { a.refreshGallery(true) }).Children(func() {
+					ui.ButtonBase().Label(label).Tooltip(func() string {
+						if a.refreshing.Get() {
+							return t("正在刷新…", "Refreshing…")
+						}
+						if updated := a.settings.DownloadsUpdated; updated != 0 {
+							return label + t(" · 下载量更新于 ", " · Counts updated ") + time.Unix(updated, 0).Format("01/02 15:04")
+						}
+						return label
+					}).Style(tool).Disabled(func() bool { return a.dryRun || a.refreshing.Get() }).OnClick(a.refreshGallery).Children(func() {
 						ui.DynamicOn(a.refreshing.Get, func(busy bool) {
 							if busy {
 								ui.Spinner()
@@ -199,7 +188,6 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 				ui.Watch(g.key, func(key, _ string) {
 					current := film.CachedRankings(key, a.settings.Rankings)
 					g.tops.Set(&current)
-					ui.Current().Post(func() { a.refreshGallery(false) })
 				})
 			}
 			shown := ui.NewMemoFunc(func() []*film.CreatorLook {
