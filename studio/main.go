@@ -83,7 +83,7 @@ func (f *slot) apply(e film.Entry) {
 type studio struct {
 	simulatorSupport
 	dryRun                        bool
-	lastLUT                       bool
+	lastLUT                       *ui.Signal[bool]
 	paneWidth                     *ui.Signal[float32]
 	paneHidden                    *ui.Signal[bool]
 	dialog                        *ui.Signal[*dialog]
@@ -174,7 +174,7 @@ func openStudio(path string, english bool) (*studio, error) {
 		selected: ui.NewSignal(names[0]), page: ui.NewSignal(0), sample: ui.NewSignal(autoSample), english: ui.NewSignal(english),
 		compare: ui.NewSignal(false), wipe: ui.NewSignal(50.0), local: ui.NewSignal[*photo](nil), camera: body,
 		logo: logo, maximized: ui.NewSignal(false), community: community, lutTab: ui.NewSignal(discoverTab), refreshing: ui.NewSignal(false),
-		luts: map[int]*lutSlot{}, lutOrder: ui.NewSignalFunc([]int{}, slices.Equal), lutIndex: ui.NewSignal(0), importing: ui.NewSignal(false)}
+		luts: map[int]*lutSlot{}, lutOrder: ui.NewSignalFunc([]int{}, slices.Equal), lutIndex: ui.NewSignal(0), lastLUT: ui.NewSignal(false), importing: ui.NewSignal(false)}
 	a.downloads = ui.NewSignalFunc[map[string]int](nil, maps.Equal)
 	a.filmFilter, a.lutFilter = newLibraryFilter(), newLibraryFilter()
 	a.look = ui.NewSignal[*film.CreatorLook](nil)

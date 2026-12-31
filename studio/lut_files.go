@@ -66,7 +66,7 @@ func (a *studio) addLUTs(l lang, batch []film.LUT) int {
 	a.appendLUTs(added)
 	a.lutFilter.clear()
 	a.lutIndex.Set(first)
-	a.lastLUT = true
+	a.lastLUT.Set(true)
 	return len(added)
 }
 

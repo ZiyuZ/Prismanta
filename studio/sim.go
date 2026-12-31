@@ -84,7 +84,7 @@ func (a *studio) simPreview(linked bool) simPreview {
 		discover := page == 2 && a.lutTab.Get() != myLUTsTab
 		showLUT := page == 2
 		if page == 0 || page == 3 || discover && a.look.Get() == nil {
-			showLUT = a.lastLUT
+			showLUT = a.lastLUT.Peek()
 		}
 		if showLUT {
 			p.lut = slices.Index(a.lutOrder.Get(), a.lutIndex.Get())

@@ -309,7 +309,7 @@ func (a *studio) addGalleryButton(l lang, shown *ui.Memo[[]*film.CreatorLook]) {
 }
 
 func (a *studio) addGalleryLUTs(l lang, batch []film.LUT) {
-	previous, wasLUT, first := a.lutIndex.Peek(), a.lastLUT, a.nextID
+	previous, wasLUT, first := a.lutIndex.Peek(), a.lastLUT.Peek(), a.nextID
 	n := a.addLUTs(l, batch)
 	if n == 0 {
 		return
@@ -333,10 +333,10 @@ func (a *studio) addGalleryLUTs(l lang, batch []film.LUT) {
 		if added[a.lutIndex.Peek()] != nil {
 			switch {
 			case len(order) == 0:
-				a.lastLUT = false
+				a.lastLUT.Set(false)
 				a.lutIndex.Set(-1)
 			case slices.Contains(order, previous):
-				a.lastLUT = a.lastLUT && wasLUT
+				a.lastLUT.Set(a.lastLUT.Peek() && wasLUT)
 				a.lutIndex.Set(previous)
 			default:
 				a.lutIndex.Set(order[0])
@@ -452,7 +452,7 @@ func (a *studio) creatorDetail(l lang, item *film.CreatorLook, byAuthor func()) 
 						ui.Image(after).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
 						return
 					}
-					preview(func() request { return request{a.currentPhoto().pixels, &record, v.Tune()} }, ui.Contain)
+					a.photoPreview(func() request { return request{a.currentPhoto().pixels, &record, v.Tune()} })
 				})
 			})
 			ui.Row().Style(footer, s.Padding(0, 12), s.Gap(7)).Children(func() {

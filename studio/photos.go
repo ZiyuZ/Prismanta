@@ -234,7 +234,7 @@ func (a *studio) currentLUT() film.LUT {
 		if look := a.look.Get(); look != nil {
 			return look.LUT()
 		}
-	} else if page == 2 || page == 0 && a.lastLUT {
+	} else if page == 2 || page == 0 && a.lastLUT.Get() {
 		if v := a.luts[a.lutIndex.Get()]; v != nil {
 			return v.source
 		}

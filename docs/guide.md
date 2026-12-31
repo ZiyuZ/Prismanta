@@ -83,7 +83,9 @@ To start over, choose **Preferences → Clear local settings**. After confirmati
 
 Use matching versions of Studio and the Prismanta camera firmware. Older versions can clear film favorites when saving. After updating Studio, choose **Update & manage SD card → Update and keep settings**.
 
-Hold MENU/SET on a film or LUT to toggle its bookmark. Press briefly to confirm or press Back to cancel. Removing a favorite hides the bookmark immediately. The Favorites list refreshes when you switch categories.
+Select a film or LUT, then hold MENU/SET or tap the favorite action in the bottom bar. Press briefly to confirm or press Back to cancel. Removing a favorite hides the bookmark immediately. Confirm the change and reopen the menu to refresh the Favorites list.
+
+The Studio home page shows favorites first, or selected items if there are no favorites. Click a thumbnail to preview it or a section heading to manage the library.
 
 Reconnect the same card to load camera settings automatically when Studio has no pending changes. If both sides changed, select Sync to compare. After updating the firmware, choose **Continue editing** to stay connected. When finished, click the eject icon in the title bar. If prompted, choose **Sync and eject** or **Eject without syncing**. Wait for confirmation before unplugging USB.
 

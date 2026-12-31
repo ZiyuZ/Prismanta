@@ -88,17 +88,29 @@ func (a *studio) filmRequest(src *image.RGBA) request {
 }
 
 func preview(source func() request, fit ui.Fit) {
-	ui.Loading(func() { ui.Spinner().Style(s.AlignSelf(s.Center)) }, func() {
-		result := ui.NewAsync(source, func(ctx context.Context, r request) (ui.ImageSource, error) {
-			img, err := r.record.Render(ctx, r.src, r.tune)
-			if err != nil {
-				return nil, err
-			}
-			if r.tune.Strength != 0 {
-				img = native.Texture(img, max(0, r.tune.Diffusion-1), max(0, r.tune.Halation-1))
-			}
-			return ui.NewBitmap(img), nil
-		})
-		ui.Image(result).Fit(fit).Style(s.Width(s.Fill), s.Height(s.Fill))
+	ui.Loading(func() { ui.Spinner().Style(s.AlignSelf(s.Center)) }, func() { renderPreview(source, fit) })
+}
+
+// A new photo starts with its own original. Tuning the same image keeps the last render.
+func (a *studio) photoPreview(source func() request) {
+	ui.DynamicOn(a.currentPhoto, func(p *photo) {
+		ui.Loading(func() {
+			ui.Image(p.original).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill))
+			ui.Spinner().Style(s.Position(s.Absolute), s.Top(12), s.Left(12), s.Width(18), s.Height(18))
+		}, func() { renderPreview(source, ui.Contain) })
 	})
+}
+
+func renderPreview(source func() request, fit ui.Fit) {
+	result := ui.NewAsync(source, func(ctx context.Context, r request) (ui.ImageSource, error) {
+		img, err := r.record.Render(ctx, r.src, r.tune)
+		if err != nil {
+			return nil, err
+		}
+		if r.tune.Strength != 0 {
+			img = native.Texture(img, max(0, r.tune.Diffusion-1), max(0, r.tune.Halation-1))
+		}
+		return ui.NewBitmap(img), nil
+	})
+	ui.Image(result).Fit(fit).Style(s.Width(s.Fill), s.Height(s.Fill))
 }

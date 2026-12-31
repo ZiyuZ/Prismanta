@@ -37,7 +37,7 @@ func clearStudioConfig(path string) error {
 }
 
 func resetPrompt(l lang) (string, string) {
-	return l.t("清空 Studio 本地配置？", "Clear local Studio settings?"),
+	return l.t("清空 Studio 数据？", "Clear Studio data?"),
 		l.t("将删除资源库配置、导入记录、同步记录和所有偏好，丢弃未同步的更改，并返回欢迎页。此操作无法撤销。原始文件和相机上的内容不受影响。",
 			"Clear the library, import and sync history, and all preferences, then return to Welcome. Unsynced changes will be lost. This cannot be undone. Original files and camera contents are unaffected.")
 }
@@ -145,7 +145,7 @@ func (a *studio) resetShelf() {
 	t := lang(a.english.Peek()).t
 	detail := t("恢复精选胶片、默认 LUT 和机身偏好。「我的 LUT」中额外添加和导入的项目将被移除，原始文件不变。相机仅在同步后更新。",
 		"Restore featured films, default LUTs and camera preferences. This removes added and imported entries from My LUTs. Original files are kept. The camera changes only after you sync.")
-	a.ask(t("恢复默认资源与偏好？", "Restore library and preferences?"), detail, a.cancel(), action{t("恢复默认", "Restore defaults"), func() {
+	a.ask(t("重置资源库与机身偏好？", "Reset library and camera settings?"), detail, a.cancel(), action{t("恢复默认", "Restore defaults"), func() {
 		s, err := film.Defaults(a.english.Peek())
 		if err != nil {
 			a.notice("Prismanta", err.Error())
@@ -169,7 +169,7 @@ func (a *studio) resetShelf() {
 func (a *studio) resetPreview() {
 	a.look.Set(nil)
 	a.gallery = nil
-	a.lastLUT = false
+	a.lastLUT.Set(false)
 	a.sample.Set(autoSample)
 	a.local.Set(nil)
 	a.compare.Set(false)

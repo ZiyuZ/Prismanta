@@ -95,7 +95,7 @@ func (a *studio) editor(l lang, enter s.Attr) {
 				})
 				return
 			}
-			a.lastLUT = isLUT
+			a.lastLUT.Set(isLUT)
 			a.previewPanel(l, isLUT)
 		})
 	})
@@ -140,7 +140,7 @@ func (a *studio) photoStage(l lang, isLUT bool) {
 	}
 	a.photoToolbar(l, isLUT)
 	a.comparison(l, effect, a.currentPhoto, func() {
-		preview(func() request {
+		a.photoPreview(func() request {
 			src := a.currentPhoto().pixels
 			if isLUT {
 				if v := a.luts[a.lutIndex.Get()]; v != nil {
@@ -148,7 +148,7 @@ func (a *studio) photoStage(l lang, isLUT bool) {
 				}
 			}
 			return a.filmRequest(src)
-		}, ui.Contain)
+		})
 	})
 }
 
@@ -197,11 +197,14 @@ func (a *studio) photoToolbar(l lang, isLUT bool) {
 		divider()
 		a.photoPicker(l, isLUT)
 		if a.page.Peek() == 0 {
-			name := a.selected.Peek()
-			if a.lastLUT && len(a.lutOrder.Peek()) > 0 {
-				name = a.luts[a.lutIndex.Peek()].source.Name
-			}
-			ui.Text(name).Style(grow, small, s.TextAlign(s.End), s.MaxLines(1), s.Padding(0, 5))
+			ui.Text(func() string {
+				if isLUT {
+					if v := a.luts[a.lutIndex.Get()]; v != nil {
+						return v.source.Name
+					}
+				}
+				return a.selected.Get()
+			}).Style(grow, small, s.TextAlign(s.End), s.MaxLines(1), s.Padding(0, 5))
 			divider()
 		} else {
 			ui.Box().Style(grow)

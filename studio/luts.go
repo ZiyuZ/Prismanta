@@ -100,13 +100,15 @@ func (a *studio) lutThumbnail(i int) {
 var trashIcon = glyph("M2 4H14 M6 4V2H10V4 M4 4L4.6 14H11.4L12 4 M6.8 7V11 M9.2 7V11")
 var favoriteIcon = glyph("M3 2H13V14L8 11L3 14Z")
 
+var savedIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path fill="currentColor" d="M3 2H13V14L8 11L3 14Z"/></svg>`))
+
 func favoriteButton(l lang, name string, favorite, included *ui.Signal[bool]) {
 	t := l.t
 	ui.ButtonBase().Label(t("切换收藏", "Toggle favorite")+" · "+name).Style(flatButton, s.Width(26), s.Height(28), s.Radius(5), s.Dynamic(func() s.Attr {
 		if favorite.Get() {
 			return s.TextColor(marker)
 		}
-		return s.Of(muted, s.Opacity(0), s.GroupHover(s.Opacity(1)), s.FocusVisible(s.Opacity(1)))
+		return muted
 	})).Tooltip(func() string {
 		if favorite.Get() {
 			return t("取消收藏", "Remove from favorites")
@@ -120,7 +122,14 @@ func favoriteButton(l lang, name string, favorite, included *ui.Signal[bool]) {
 			included.Set(true)
 		}
 		favorite.Set(!favorite.Peek())
-	}).Children(func() { ui.Icon(favoriteIcon) })
+	}).Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if favorite.Get() {
+				return savedIcon
+			}
+			return favoriteIcon
+		})
+	})
 }
 
 func (a *studio) lutList(l lang) func() bool {
@@ -306,7 +315,7 @@ func (a *studio) removeLUT(i int, l lang) {
 		a.lutIndex.Set(order[min(pos, len(order)-1)])
 	} else {
 		a.lutIndex.Set(-1)
-		a.lastLUT = false
+		a.lastLUT.Set(false)
 	}
 	a.lutOrder.Set(order)
 	delete(a.luts, i)

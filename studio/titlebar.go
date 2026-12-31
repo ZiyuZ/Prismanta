@@ -23,6 +23,7 @@ var (
 
 func (a *studio) titleBar(l lang) {
 	t := l.t
+	busy := func() bool { d := a.dialog.Get(); return a.importing.Get() || d != nil && d.busy }
 	pending := ui.NewMemo(func() bool { return a.cameraChanged() || a.pending() })
 	ui.Row().DragWindow().Style(s.Height(44), s.NoShrink(true), s.Align(s.Center), s.Padding(0, 0, 0, 12),
 		s.Background(s.Palette.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border)).Children(func() {
@@ -39,6 +40,9 @@ func (a *studio) titleBar(l lang) {
 		command(installIcon, t("安装向导", "Install"), a.openInstaller)
 		ui.Box().Style(s.Width(3))
 		ui.ButtonBase().Label(t("同步到相机", "Sync with camera")).Tooltip(func() string {
+			if a.cameraChanged() && a.pending() {
+				return t("相机和 Studio 都有修改，查看差异", "Changes on both sides. Compare settings")
+			}
 			if a.cameraChanged() {
 				return t("相机设置已变化，查看同步差异", "Camera settings changed. Review differences")
 			}
@@ -46,7 +50,7 @@ func (a *studio) titleBar(l lang) {
 				return t("有更改尚未同步到相机", "Changes waiting to sync")
 			}
 			return t("与相机同步", "Sync with camera")
-		}).Disabled(a.importing.Get).Style(flatButton, s.Width(34), s.Height(30), s.Radius(7), s.Dynamic(func() s.Attr {
+		}).Disabled(busy).Style(flatButton, s.Width(34), s.Height(30), s.Radius(7), s.Dynamic(func() s.Attr {
 			if pending.Get() {
 				return s.Of(s.Background(s.RGBA(242, 152, 28, .16)), s.TextColor(marker), s.Hover(s.Background(s.RGBA(242, 152, 28, .26))))
 			}
@@ -59,7 +63,7 @@ func (a *studio) titleBar(l lang) {
 		})
 		ui.Show(func() bool { return a.connection.Get().Root != "" }, func() {
 			ui.ButtonBase().Label(t("安全弹出相机", "Eject camera")).Tooltip(t("安全弹出相机", "Eject camera")).
-				Disabled(a.importing.Get).Style(flatButton, muted, s.Width(34), s.Height(30), s.Radius(7)).
+				Disabled(busy).Style(flatButton, muted, s.Width(34), s.Height(30), s.Radius(7)).
 				OnClick(a.requestEject).Children(func() {
 				ui.Icon(ejectIcon).Style(s.Width(18), s.Height(18))
 			})

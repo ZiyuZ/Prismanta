@@ -56,12 +56,7 @@ func (a *studio) watchFirmware() {
 func (a *studio) home(l lang, enter s.Attr) {
 	a.workspace(l, enter, func() { a.devicePane(l) }, func() {
 		ui.Column().Style(grow).Children(func() {
-			ui.DynamicOn(func() int {
-				if id := a.lutIndex.Get(); a.lastLUT && a.luts[id] != nil {
-					return id
-				}
-				return -1
-			}, func(id int) { a.photoStage(l, id >= 0) })
+			ui.DynamicOn(func() bool { return a.lastLUT.Get() && a.luts[a.lutIndex.Get()] != nil }, func(isLUT bool) { a.photoStage(l, isLUT) })
 			ui.Dynamic(func() { a.shortcuts(l) })
 		})
 	})
@@ -146,27 +141,57 @@ func (a *studio) devicePane(l lang) {
 func (a *studio) shortcuts(l lang) {
 	t := l.t
 	selected, quick := a.selectedFilms(), a.quickIDs()
+	var films []string
+	for _, name := range selected {
+		if a.slots[name].favorite.Get() {
+			films = append(films, name)
+		}
+	}
+	filmFav, lutFav := len(films) > 0, len(quick) > 0
+	filmTitle, lutTitle := t("收藏的胶片", "Favorite films"), t("收藏的 LUT", "Favorite LUTs")
+	if !filmFav {
+		films, filmTitle = selected, t("已选胶片", "Selected films")
+	}
+	if !lutFav {
+		lutTitle = t("已选 LUT", "Selected LUTs")
+		for _, id := range a.lutOrder.Get() {
+			if a.luts[id].included.Get() {
+				quick = append(quick, id)
+			}
+		}
+	}
 	strip := ui.Row().Style(s.Height(150), s.NoShrink(true), s.Align(s.Stretch), s.Background(s.Palette.Background))
 	room := strip.Size()
 	strip.Children(func() {
-		shelf := func(icon *ui.SVG, label string, page, n, total int, item func(int)) {
+		shelf := func(icon *ui.SVG, label string, page, n int, item func(int)) {
 			ui.Column().Style(grow, s.Padding(10, 15, 12), s.Gap(6)).Children(func() {
 				ui.ButtonBase().Style(tool, s.Justify(s.Start), s.Padding(0, 4)).Label(label).OnClick(func() {
 					if page == 2 {
 						a.openMyLUT(-1)
+						if lutFav {
+							a.lutFilter.scope.Set(1)
+						}
 						return
+					}
+					a.filmFilter.clear()
+					if filmFav {
+						a.filmFilter.scope.Set(3)
 					}
 					a.paneHidden.Set(false)
 					a.page.Set(page)
 				}).Children(func() {
 					ui.Icon(icon).Style(muted)
 					ui.Text(label).Style(s.FontWeight(s.Bold))
-					ui.Text(fmt.Sprintf("%d / %d", n, total)).Style(small, grow)
+					ui.Text(fmt.Sprint(n)).Style(small, grow)
 					ui.Icon(arrowIcon).Style(muted)
 				})
 				ui.Row().Style(grow, s.Align(s.Stretch), s.Gap(5)).Children(func() {
 					if n == 0 {
-						ui.Button(t("选择收藏的 LUT", "Choose favorite LUTs")).Style(s.AlignSelf(s.Center)).OnClick(func() { a.openMyLUT(-1) })
+						if page == 1 {
+							ui.Button(t("选择胶片", "Choose films")).OnClick(func() { a.filmFilter.clear(); a.paneHidden.Set(false); a.page.Set(1) })
+						} else {
+							ui.Button(t("选择 LUT", "Choose LUTs")).OnClick(func() { a.openMyLUT(-1) })
+						}
 						return
 					}
 					ui.DynamicOn(func() int { return min(4, max(2, int((room.Get().Width-60)/196))) }, func(count int) {
@@ -181,21 +206,19 @@ func (a *studio) shortcuts(l lang) {
 				})
 			})
 		}
-		shelf(filmIcon, t("胶片模拟", "Film simulations"), 1, len(selected), len(a.slots), func(i int) {
-			name := selected[i]
-			homeTile(name, func() {
-				a.filmFilter.clear()
-				a.paneHidden.Set(false)
+		shelf(filmIcon, filmTitle, 1, len(films), func(i int) {
+			name := films[i]
+			homeTile(name, func() bool { return !a.lastLUT.Get() && a.selected.Get() == name }, func() {
+				a.lastLUT.Set(false)
 				a.selected.Set(name)
-				a.page.Set(1)
 			}, func() {
 				ui.Image(a.slots[name].icon).Style(grow, tileLift, s.Width(s.Fill))
 			})
 		})
 		ui.Box().Style(s.Width(1), s.Background(s.Palette.Border))
-		shelf(cubeIcon, t("收藏的 LUT", "Favorite LUTs"), 2, len(quick), len(a.lutOrder.Get()), func(pos int) {
+		shelf(cubeIcon, lutTitle, 2, len(quick), func(pos int) {
 			id := quick[pos]
-			homeTile(a.luts[id].source.Name, func() { a.openMyLUT(id) }, func() {
+			homeTile(a.luts[id].source.Name, func() bool { return a.lastLUT.Get() && a.lutIndex.Get() == id }, func() { a.lastLUT.Set(true); a.lutIndex.Set(id) }, func() {
 				ui.Box().Style(grow, tileLift, s.Width(s.Fill), s.Radius(3), s.Overflow(s.Clip)).Children(func() {
 					a.lutThumbnail(id)
 				})
@@ -204,8 +227,13 @@ func (a *studio) shortcuts(l lang) {
 	})
 }
 
-func homeTile(name string, open, content func()) {
-	ui.ButtonBase().Group().Style(flatButton, grow, s.Padding(5, 3), s.Gap(5), s.Radius(4), s.Direction(s.Vertical)).Label(name).Tooltip(name).OnClick(open).Children(func() {
+func homeTile(name string, active func() bool, open, content func()) {
+	ui.ButtonBase().Group().Style(flatButton, grow, s.Padding(5, 3), s.Gap(5), s.Radius(4), s.Direction(s.Vertical), s.Dynamic(func() s.Attr {
+		if active() {
+			return s.Of(s.Background(s.RGBA(242, 152, 28, .15)), s.TextColor(marker))
+		}
+		return s.Of()
+	})).Label(name).Tooltip(name).OnClick(open).Children(func() {
 		content()
 		ui.Text(name).Style(s.MaxLines(1), s.FontSize(13))
 	})

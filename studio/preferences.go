@@ -156,7 +156,7 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 			ui.Row().Style(row).Children(func() {
 				ui.Text(t("偏好", "Preferences")).Style(title)
 				ui.Box().Style(grow)
-				ui.Button(t("恢复默认资源与偏好", "Restore library and preferences")).OnClick(a.resetShelf).Disabled(a.importing.Get)
+				ui.Button(t("重置资源库与机身偏好…", "Reset library and camera settings…")).OnClick(a.resetShelf).Disabled(a.importing.Get)
 				command(resetIcon, t("重置机身偏好", "Reset camera preferences"), func() { p.reset(bool(l)) }).Disabled(func() bool { return p.value() == film.DefaultPreferences(bool(l)) })
 			})
 			section := ui.NewSignal("controls")
@@ -200,6 +200,13 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 				})
 			})
 			group(filmIcon, t("资源选择", "Library"), func() {
+				apply := func(removes bool, change func()) {
+					if !removes {
+						change()
+						return
+					}
+					a.ask(t("替换当前选择？", "Replace selection?"), t("部分收藏将被取消。同步后才会更新相机。", "Some favorites will be removed. The camera changes only after you sync."), a.cancel(), action{t("仅选精选", "Featured only"), change})
+				}
 				set := func(label string, counts func() (int, int), selectItems func(bool), presets bool) {
 					ui.Row().Style(row).Children(func() {
 						ui.Text(label).Style(s.Width(144))
@@ -208,21 +215,34 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 							return fmt.Sprintf("%d / %d", selected, total)
 						}).Style(muted, grow)
 						empty := ui.NewMemo(func() bool { _, total := counts(); return total == 0 })
-						ui.Button(t("精选", "Featured")).Label(label + " · " + t("精选", "Featured")).Disabled(func() bool { return !presets && empty.Get() }).OnClick(func() { selectItems(false) })
+						ui.Button(t("仅选精选", "Featured only")).Label(label + " · " + t("仅选精选", "Featured only")).Disabled(func() bool { return !presets && empty.Get() }).OnClick(func() { selectItems(false) })
 						ui.Button(t("全选", "Select all")).Label(label + " · " + t("全部", "All")).Disabled(empty.Get).OnClick(func() { selectItems(true) })
 					})
 				}
 				set(t("胶片模拟", "Film simulations"), func() (int, int) { return len(a.selectedFilms()), len(a.slots) }, func(all bool) {
+					removes := false
 					for _, f := range a.slots {
-						f.included.Set(all || f.Featured)
-						if !f.included.Peek() {
-							f.favorite.Set(false)
+						if !all && !f.Featured && f.favorite.Peek() {
+							removes = true
+							break
 						}
 					}
+					apply(removes, func() {
+						for _, f := range a.slots {
+							f.included.Set(all || f.Featured)
+							if !f.included.Peek() {
+								f.favorite.Set(false)
+							}
+						}
+					})
 				}, false)
 				set(t("同步到相机的 LUT", "LUTs to sync"), func() (int, int) { return a.includedLUTs(), len(a.lutOrder.Get()) }, func(all bool) {
 					if !all {
-						a.selectLUTPreset(film.FeaturedLUTs)
+						next := film.FeaturedLUTs.Select(a.lutEntries())
+						removes := slices.ContainsFunc(a.quickIDs(), func(id int) bool {
+							return !slices.ContainsFunc(next, func(v film.LUT) bool { return v.Quick && v.SameLook(a.luts[id].source) })
+						})
+						apply(removes, func() { a.lutFilter.clear(); a.replaceLUTs(next) })
 						return
 					}
 					for _, v := range a.luts {
@@ -230,9 +250,12 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 					}
 				}, true)
 				set(t("收藏的 LUT", "Favorite LUTs"), func() (int, int) { return len(a.quickIDs()), a.includedLUTs() }, func(all bool) {
-					for _, v := range a.luts {
-						v.quick.Set(v.included.Peek() && (all || v.source.DefaultQuick()))
-					}
+					removes := !all && slices.ContainsFunc(a.quickIDs(), func(id int) bool { return !a.luts[id].source.DefaultQuick() })
+					apply(removes, func() {
+						for _, v := range a.luts {
+							v.quick.Set(v.included.Peek() && (all || v.source.DefaultQuick()))
+						}
+					})
 				}, false)
 			})
 			group(syncIcon, "Studio "+release.Version, func() {
@@ -241,16 +264,11 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 					a.invertedSetting(t("启动时检查更新", "Check for updates on startup"), &a.settings.ManualUpdates)
 					ui.Box().Style(grow)
 					if a.path != "" {
-						ui.Button(t("清空本地配置…", "Clear local settings…")).OnClick(a.resetStudio).Disabled(a.importing.Get)
+						ui.Button(t("清空 Studio 数据…", "Clear Studio data…")).OnClick(a.resetStudio).Disabled(a.importing.Get)
 					}
 					ui.Button(t("检查更新", "Check for updates")).Disabled(a.checking.Get).OnClick(func() { a.checkUpdates(true) })
 				})
 			})
 		})
 	})
-}
-
-func (a *studio) selectLUTPreset(p film.LUTPreset) {
-	a.lutFilter.clear()
-	a.replaceLUTs(p.Select(a.lutEntries()))
 }
