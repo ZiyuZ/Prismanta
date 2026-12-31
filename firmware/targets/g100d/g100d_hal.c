@@ -178,7 +178,8 @@ prismanta_key_t g100d_translate_keys(uint32_t pressed_mask) {
         return PRISMANTA_KEY_FN1;
     }
     if (pressed_mask & G100D_KEY_FN2) return PRISMANTA_KEY_FN2;
-    if (pressed_mask & G100D_KEY_FN3) return PRISMANTA_KEY_FN3;
+    /* Prismanta stays on the shooting screen, where Fn3 uses the REC mask. */
+    if (pressed_mask & (G100D_REC_FN3 | G100D_KEY_FN3)) return PRISMANTA_KEY_FN3;
     if (pressed_mask & G100D_KEY_FN4) return PRISMANTA_KEY_FN4;
 
     return PRISMANTA_KEY_NONE;
