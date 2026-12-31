@@ -22,22 +22,24 @@ On Windows x64, `studio/build.ps1` sets `CGO_ENABLED=1` and `CC=zig cc -target x
 
 ## 2. Target Hardware Constraints: LUMIX G100D (V1.5)
 
-Measured with ARM GCC on the v0.5.1 G100D V1.5 release build with a 1,024-entry catalog. Each film scan and LUT occupies one index entry. Recheck the ELF symbols after firmware or toolchain changes.
+Measured with ARM GCC on the G100D V1.5 development build with hardware JPEG cropping with a 1,024-entry catalog. Each film scan and LUT occupies one index entry. Recheck the ELF symbols after firmware or toolchain changes.
 
 | Region | Address Range | Limit | Usage | Remaining Headroom |
 | :--- | :--- | ---: | ---: | ---: |
 | `FARPOOL` data below the UI stack | `0x05340000..0x0537AFFF` | 241,664 B | 73,472 B | **168,192 B** |
-| `LDR` image, alignment and OSD workspace | `0x05380000..0x053E50BF` | 413,888 B | 368,256 B | **45,632 B** |
-| `LDR` (`.bss` + `g_state`) | `0x053E50C0..0x053EFFFF` | 44,864 B | 11,904 B | **32,960 B** |
+| `LDR` image, alignment and OSD workspace | `0x05380000..0x053E50BF` | 413,888 B | 361,344 B | **52,544 B** |
+| `LDR` (`.bss` + `g_state`) | `0x053E50C0..0x053EFFFF` | 44,864 B | 11,968 B | **32,896 B** |
 | `ui_task` RTOS Stack | ThreadX task stack | 12 KiB | — | Monitor via `-fstack-usage` |
 
-The 178,176-byte OSD workspace includes a 47,104-byte buffer shared by the LCD and card operations. Normal and fallback reloads borrow the space from `__osd_start` up to `__bss_start` (223,808 bytes in this build). The linker requires at least 192 KiB of staging capacity and checks that the image including its 16-byte PMFT footer fits with room to detect truncation. The resident color strips live in `.bss` and the glyph rasterizer in `.far`. The stack and reload stub remain at fixed addresses.
+The 178,176-byte OSD workspace includes a 47,104-byte buffer shared by the LCD and card operations. Normal and fallback reloads borrow the space from `__osd_start` up to `__bss_start` (230,720 bytes in this build). The linker requires at least 192 KiB of staging capacity and checks that the image including its 16-byte PMFT footer fits with room to detect truncation. The resident color strips live in `.bss` and the glyph rasterizer in `.far`. The stack and reload stub remain at fixed addresses.
 
-Date imprint settings use byte 25 and the top two bits of byte 20 in the extended PMS2 header. Both PMS2 layouts store the aspect in bits 2–5 of byte 20 and the white fill flag in bit 1 of byte 21. Studio preserves these fields when rebuilding the library.
+Date imprint settings use byte 25 and the top two bits of byte 20 in the extended PMS2 header. Both PMS2 layouts store the aspect in bits 2–5 of byte 20. Studio preserves the ratio on sync and clears the retired fill bit.
 
-The JPEG selector snapshots the effects, date settings and frame settings in one 32-bit job. Still submission reads the camera date once. Direct and DMA-backed planes share the same renderer. After optical effects, the renderer masks chroma-aligned edges in place and stamps the remaining opening with the original plane pitches. JPEG geometry always comes from the submitted planes.
+The JPEG selector snapshots the effects, date settings and frame settings in one 32-bit job. Still submission reads the camera date once. Direct and DMA-backed planes share the same renderer. Crop uses a centered, 16-pixel-aligned window derived from the submitted planes. Both paths stamp the date inside the retained area after optical effects.
 
-The G100D preview starts at 4:3 and tracks the aspect of the last validated still job in RAM. The menu, live view and simulator show a thin outline with amber corner marks. The live image stays visible outside the frame. The live overlay only fills transparent stock pixels and checks each region for stock redraws without holding display swaps. The chosen fill color and date stamp apply only to JPEGs.
+On G100D V1.5 the resize, JPEG and EXIF hooks install as a group. Crop matches the source address and dimensions, adjusts the first hardware encode and preview resize, disables the fixed-aspect MPF preview and updates EXIF dimensions. Crop alone needs no extra full-frame DMA buffer or second encode. If hook installation fails, the JPEG keeps its original dimensions. RAW data bypasses this path.
+
+The G100D preview starts at 4:3 and tracks the aspect of the last validated still job in RAM. The menu, live view and simulator show a thin outline with amber corner marks. The live image stays visible outside the frame. The live overlay only fills transparent stock pixels and checks each region for stock redraws without holding display swaps. The camera applies the crop and date stamp to JPEGs only.
 
 ### Non-Negotiable Camera Safety Invariants
 - **Original-byte verification**: Every runtime RAM hook must verify expected original instructions before patching; refuse and roll back on mismatch.

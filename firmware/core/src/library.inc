@@ -332,7 +332,8 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_works
     l->editing = l->video;
     l->stamp = pm_stamp_unpack(extended ? p[25] | ((unsigned)(p[20] >> 6) << 8) : 0u);
     l->editing_stamp = l->stamp;
-    l->frame = pm_frame_unpack(((p[20] >> 2) & 15u) | ((unsigned)(p[21] & 2u) << 3));
+    const unsigned ratio = (p[20] >> 2) & 15u;
+    l->frame = (pm_frame_t){.ratio = (uint8_t)(ratio < PM_RATIO_COUNT ? ratio : PM_ORIGINAL)};
     l->editing_frame = l->frame;
     l->picture_row = l->picture_focus = 0u;
     l->movie = false;
@@ -480,9 +481,8 @@ int prismanta_library_save(prismanta_app_t *a) {
     lib_put(out + 12, count - l->films, 2u);
     out[18] = a->trigger_mode;
     out[19] = (uint8_t)(lib_controls(a) | (extended ? 128u : 0u));
-    const unsigned frame = pm_frame_pack(l->frame);
-    out[20] = (uint8_t)(a->accent_mode | ((frame & 15u) << 2) | ((stamp >> 8) << 6));
-    out[21] = (uint8_t)(a->lang_id | ((frame >> 4) << 1));
+    out[20] = (uint8_t)(a->accent_mode | ((unsigned)l->frame.ratio << 2) | ((stamp >> 8) << 6));
+    out[21] = a->lang_id;
     out[22] = a->update_mode;
     out[23] = lib_display(a);
     const size_t len = header + stride * (size_t)count;

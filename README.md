@@ -29,7 +29,7 @@ Prismanta is third-party firmware for the Panasonic LUMIX G100D. Choose your loo
 
 - **Film simulations** — Preview films in live view, compare scans and adjust strength and color.
 - **LUTs** — Browse LUMIX Lab charts or import your own LUTs. The camera can switch Photo Style to match a LUT.
-- **In-camera JPEGs** — Frame your shot with guides and add grain, diffusion, halation, date stamps or letterboxing in black or white.
+- **In-camera JPEGs** — Crop JPEGs to the framing guides. Add grain, diffusion, halation or a date stamp.
 - **Camera management** — Preview looks, arrange Quick LUTs, sync camera settings and update the SD card in Studio.
 
 ## First installation
@@ -66,7 +66,7 @@ You can change the menu shortcut in Prismanta **Settings** on the camera or **Pr
 - Only one film simulation or LUT can be active at a time. Choose **No Film Simulation** or **No LUT** to turn it off.
 - **Settings** starts on the middle row on your first visit. Press up to choose a tab or down to edit a value. Press **MENU/SET** to enter the next row. On the value row, press **MENU/SET** to apply and exit or **Back** to cancel. Press **DISP** to show or hide help for the selected item. Open the **Firmware** tab to see the version.
 
-Open **Picture** to choose an aspect ratio or date stamp. Press **Fn1** to hide the menu and **MENU/SET** to apply. The date appears only on the JPEG. **Black or white bars overwrite the edges without changing image dimensions.** Shoot RAW+JPEG to keep the full image.
+Choose a ratio in **Picture → Aspect** to crop JPEGs to the guides. Select **Original** to keep the full image. Press **Fn1** to hide the menu and **MENU/SET** to apply. The date stamp stays inside the frame. Shoot RAW+JPEG to keep the full RAW.
 
 [See framing and date stamp examples](https://github.com/ZiyuZ/Prismanta/blob/main/docs/guide.md#picture)
 

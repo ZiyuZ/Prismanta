@@ -24,12 +24,7 @@ Platform adaptation layer for Panasonic DC-G100D (MC3231, fw V1.5) implementing 
 
 ## G100D V1.5 Memory Invariants
 
-| Region | Address Range | Limit | Baseline Headroom |
-| :--- | :--- | ---: | ---: |
-| `FARPOOL` (`.far` + large `.bss`) | `0x05340000..0x0537FFFF` | 256 KiB | 2,432 B (`0x980`) |
-| `LDR` (`.text` + `.rodata` + `.data`) | `0x05380000..0x053E50BF` | 448 KiB window | ~44.5 KiB |
-| `LDR` (`.bss` + `g_state`) | `0x053E50C0..0x053EFFFF` | Hard cap `0x053F0000` | **384 B (`0x180`)** |
-| UI task stack | RTOS task stack | 12 KiB | Monitored via `-fstack-usage` |
+See [the memory budget](../../../ARCHITECTURE.md#2-target-hardware-constraints-lumix-g100d-v15) for measured headroom. Check the current ELF against [the linker limits](g100d.ld) before changing the image, OSD workspace or fixed UI stack.
 
 ## Safety Invariants
 

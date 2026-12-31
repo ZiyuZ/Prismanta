@@ -79,7 +79,7 @@ enum { PREF_KEY, PREF_PRESS, PREF_SHUTTER, PREF_TUNE,
        PREF_TRANSPARENCY, PREF_HIDE, PREF_INFO, PREF_SIZE,
        PREF_OPEN, PREF_RESTORE, PREF_BOOT, PREF_SEPARATE, PREF_LIMIT, PREF_GATE, PREF_SCAN,
        PREF_HZ, PREF_UPDATE, PREF_RELOAD,
-       PREF_RATIO, PREF_FILL,
+       PREF_RATIO,
        PREF_STAMP, PREF_FONT, PREF_ORDER, PREF_STAMP_SIZE, PREF_CORNER, PREFS_ROWS };
 _Static_assert(PREFS_ROWS <= 31, "Settings position must fit pref_row");
 
@@ -1981,11 +1981,7 @@ static int pm_pref_first(int row, int selected) {
     return row == PREF_RATIO ? pm_clamp_i32(selected-2,0,PM_RATIO_COUNT-5) : 0;
 }
 static int pm_pref_index(const prismanta_app_t *a, int row) {
-    if (row >= PREF_RATIO && row < PREF_STAMP) {
-        if (!pm_lib(a)) return 0;
-        const pm_frame_t f = pm_lib(a)->editing_frame;
-        return row == PREF_RATIO ? f.ratio : f.white;
-    }
+    if (row == PREF_RATIO) return pm_lib(a) ? pm_lib(a)->editing_frame.ratio : 0;
     if (row >= PREF_STAMP) {
         if (!pm_lib(a)) return 0;
         const pm_stamp_t s = pm_lib(a)->editing_stamp;
@@ -2022,10 +2018,8 @@ static int pm_pref_index(const prismanta_app_t *a, int row) {
 static void pm_set_pref(prismanta_app_t *a, int row, unsigned i) {
     if (row >= PREF_RATIO && (!pm_lib(a) || pm_lib(a)->movie ||
                               a->grain_unavailable || a->texture_unavailable)) return;
-    if (row >= PREF_RATIO && row < PREF_STAMP) {
-        pm_frame_t *f = &pm_lib(a)->editing_frame;
-        if (row == PREF_RATIO) f->ratio = (uint8_t)i;
-        else f->white = (uint8_t)i;
+    if (row == PREF_RATIO) {
+        pm_lib(a)->editing_frame.ratio = (uint8_t)i;
         return;
     }
     if (row >= PREF_STAMP) {
@@ -2082,7 +2076,6 @@ static const char *pm_pref_value(const prismanta_app_t *a, int row, int i) {
     switch (row) {
         case PREF_KEY: return keys[i];
         case PREF_RATIO: return i ? ratios[i] : pm_tr(lang,"原比例","Original");
-        case PREF_FILL: return i ? pm_tr(lang,"白色","White") : pm_tr(lang,"黑色","Black");
         case PREF_STAMP: return colors[i][lang != 0u];
         case PREF_FONT: return fonts[i][lang != 0u];
         case PREF_ORDER: return orders[i][lang != 0u];
@@ -2115,8 +2108,7 @@ static const char *pm_pref_value(const prismanta_app_t *a, int row, int i) {
 #define PREF_TOAST_Y     (PREF_HELP_TOP - 44)
 
 static const char *const pm_pref_help[PREFS_ROWS][2] = {
-    [PREF_RATIO] = {"画框外的部分会被覆盖  JPEG 尺寸不变","Masks the edges without resizing the JPEG"},
-    [PREF_FILL] = {"取景框外的颜色只在 JPEG 上生效","Fill applies outside the frame on JPEGs only"},
+    [PREF_RATIO] = {"JPEG 按取景框裁切  RAW 保留原图","JPEG follows the frame. RAW stays uncropped."},
     [PREF_STAMP] = {"日期取自相机时钟","The date comes from the camera clock"},
     [PREF_FONT] = {"选择日期印记的字体","Choose the date stamp font"},
     [PREF_ORDER] = {"选择年月日的顺序","Choose the date format"},
@@ -2155,12 +2147,11 @@ static const char *const pm_pref_hint[PREFS_ROWS][2] = {
 };
 
 static void pm_draw_pref_help(const prismanta_app_t *a, pm_layer_t *fb, int row, uint8_t lang) {
-    if (fb->end <= PREF_HELP_TOP || fb->first >= PREF_HELP_BOTTOM) return;
+    const int bottom = row == PREF_RATIO ? PREF_VALUES_Y-10 : PREF_HELP_BOTTOM;
+    if (fb->end <= bottom-72 || fb->first >= bottom) return;
     const char *title = pm_pref_hint[row][lang];
     if (row >= PREF_RATIO) {
         const prismanta_library_t *l = pm_lib(a);
-        if (row == PREF_FILL && !l->editing_frame.ratio)
-            title = pm_tr(lang,"原比例不加边","No bars at the original ratio");
         if (row > PREF_STAMP && !l->editing_stamp.color)
             title = pm_tr(lang,"选择颜色后开启日期印记","Choose a color to turn on the date stamp");
     } else if (!a->pref_help && row != PREF_GATE && row != PREF_SCAN && row != PREF_HZ) return;
@@ -2170,12 +2161,12 @@ static void pm_draw_pref_help(const prismanta_app_t *a, pm_layer_t *fb, int row,
         detail = NULL;
     }
     if (!title) return;
-    const int y = detail ? PREF_HELP_TOP : PREF_HELP_BOTTOM - 40;
+    const int y = bottom - (detail ? 72 : 40);
     if (fb->end <= y) return;
     int width = pm_text_w(title,0);
     const int second = detail ? pm_text_w(detail,0) : 0;
     if (second > width) width = second;
-    pm_fill_rounded_rect(fb,480-width/2-16,y,width+32,PREF_HELP_BOTTOM-y,6,10,11,13,208);
+    pm_fill_rounded_rect(fb,480-width/2-16,y,width+32,bottom-y,6,10,11,13,208);
     pm_draw_text_center(fb,CONTENT_X,y,CONTENT_W,40,title,0,255,255,255,255);
     if (detail)
         pm_draw_text_center(fb,CONTENT_X,y+32,CONTENT_W,40,detail,0,228,230,234,255);
@@ -2192,7 +2183,7 @@ static void pm_draw_tab_prefs(const prismanta_app_t *a, pm_layer_t *fb) {
         {"菜单入口","Open to"},{"开机恢复","Restore"},{"启动提示","Notice"},
         {"色彩","Color"},{"录像时长","Rec. time"},{"Open Gate","Open Gate"},{"同步扫描","Sync scan"},{"快门频率","Shutter Hz"},
         {"加载新固件","Load new firmware"},{"重新加载固件","Reload firmware"},
-        {"画面比例","Aspect ratio"},{"JPEG 边框颜色","JPEG bar color"},
+        {NULL,NULL},
         {"颜色","Color"},{"字体","Font"},{"日期格式","Date format"},{"字号","Size"},{"位置","Position"}
     };
     const int row = pm_clamp_i32((int)a->row_index-1, 0, PREFS_ROWS-1);
@@ -2207,15 +2198,19 @@ static void pm_draw_tab_prefs(const prismanta_app_t *a, pm_layer_t *fb) {
     const bool unavailable = (first == PREF_SEPARATE && !pm_lib(a)) ||
         (first >= PREF_RATIO && (!pm_lib(a) || pm_lib(a)->movie || a->grain_unavailable || a->texture_unavailable));
     if (!unavailable) pm_draw_pref_help(a,fb,row,lang);
-    if (fb->end <= PREF_ITEMS_Y) return;
-    pm_fill_rect(fb,CONTENT_X,PREF_ITEMS_Y,CONTENT_W,2*PREF_ROW_H,10,11,13,pm_menu_opacity(a));
-    pm_fill_rect(fb,CONTENT_X+12,PREF_VALUES_Y-1,CONTENT_W-24,2,255,255,255,78);
-    for (int i = 0; i < count; ++i) {
-        /* Round up to the first pixel that maps to each touch target. */
-        const int x = CONTENT_X+(i*CONTENT_W+count-1)/count;
-        const int pitch = CONTENT_X+((i+1)*CONTENT_W+count-1)/count-x;
-        pm_q_label(fb,x+3,PREF_ITEMS_Y+6,pitch-6,PREF_ROW_H-12,items[first+i][lang],
-                   first+i == row, a->focus == PM_FOCUS_ITEM);
+    if (row == PREF_RATIO) {
+        pm_fill_rect(fb,CONTENT_X,PREF_VALUES_Y,CONTENT_W,PREF_ROW_H,10,11,13,pm_menu_opacity(a));
+    } else {
+        if (fb->end <= PREF_ITEMS_Y) return;
+        pm_fill_rect(fb,CONTENT_X,PREF_ITEMS_Y,CONTENT_W,2*PREF_ROW_H,10,11,13,pm_menu_opacity(a));
+        pm_fill_rect(fb,CONTENT_X+12,PREF_VALUES_Y-1,CONTENT_W-24,2,255,255,255,78);
+        for (int i = 0; i < count; ++i) {
+            /* Round up to the first pixel that maps to each touch target. */
+            const int x = CONTENT_X+(i*CONTENT_W+count-1)/count;
+            const int pitch = CONTENT_X+((i+1)*CONTENT_W+count-1)/count-x;
+            pm_q_label(fb,x+3,PREF_ITEMS_Y+6,pitch-6,PREF_ROW_H-12,items[first+i][lang],
+                       first+i == row, a->focus == PM_FOCUS_ITEM);
+        }
     }
     if (fb->end <= PREF_VALUES_Y) return;
     if (unavailable) {
@@ -2321,6 +2316,7 @@ static void pm_step_top(prismanta_app_t *a, int dir) {
         const int group = pm_pref_group((int)a->row_index - 1);
         const int base = pm_group_base(a), tabs = pm_tab_count(a);
         a->row_index = (uint8_t)(1 + pm_pref_groups[base + (group-base+dir+tabs)%tabs]);
+        if (a->row_index == PREF_RATIO+1u && a->focus == PM_FOCUS_ITEM) a->focus = PM_FOCUS_VALUE;
     } else {
         const int rows = pm_tune_count(a);
         a->row_index = (uint8_t)(((int)a->row_index - 1 + rows + dir) % rows + 1);
@@ -2723,7 +2719,7 @@ static void pm_enter(prismanta_app_t *a) {
     a->original[4] = (uint8_t)pm_quick_active(a);
     if (a->tab_index == PRISMANTA_TAB_PICTURE) {
         a->pref_help = false;
-        a->focus = PM_FOCUS_ITEM;
+        a->focus = PM_FOCUS_VALUE;
         a->row_index = PREF_RATIO+1u;
         if (l) {
             l->editing_frame = l->frame;
@@ -2985,7 +2981,7 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
         return;
     }
     if (vertical) {
-        if (pm_in_prefs(a)) {
+        if (pm_in_prefs(a) && a->row_index != PREF_RATIO+1u) {
             if (dir < 0 && a->focus < PM_FOCUS_TOP) ++a->focus;
             if (dir > 0 && a->focus != PM_FOCUS_VALUE) --a->focus;
         } else if (!pm_picker(a) || pm_group_count(a) > 1u) {
@@ -3197,7 +3193,7 @@ static void pm_touch_impl(prismanta_app_t *app, int32_t x, int32_t y, prismanta_
             return;
         }
         const int row = pm_clamp_i32((int)app->row_index-1,0,PREFS_ROWS-1);
-        if (y >= PREF_ITEMS_Y && y < PREF_VALUES_Y) {
+        if (row != PREF_RATIO && y >= PREF_ITEMS_Y && y < PREF_VALUES_Y) {
             const int group = pm_pref_group(row);
             const int first = pm_pref_groups[group], count = pm_group_rows(app,group);
             app->focus = PM_FOCUS_ITEM;

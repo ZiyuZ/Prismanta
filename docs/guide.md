@@ -49,7 +49,7 @@ Both RAM and persistent installation require a **USB data cable**.
 | --- | --- |
 | <img src="assets/aspect-guide.png" alt="Mountain peaks framed by thin lines and amber corners" width="440" /> | <img src="assets/date-stamp.png" alt="Beach sunset with an orange date in the bottom right" width="440" /> |
 
-- **Aspect** — A thin outline and amber corners mark the selected ratio. The scene outside the frame stays visible in live view. On the JPEG, this area turns black by default. Choose white under **JPEG bar color**, or select **Original** to keep the full image.
+- **Aspect** — A thin outline and amber corners mark the selected ratio. The scene outside the frame stays visible in live view. The camera crops the JPEG to the guides. Encoder alignment can shift the final ratio slightly. Select **Original** to keep the full image.
 - **Date stamp** — Choose Classic orange, Soft red or Warm yellow, then set the font, date format, size (Small, Medium or Large) and corner. The stamp uses the camera clock and appears only on the JPEG.
 
 <a id="lut"></a>

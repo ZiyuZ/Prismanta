@@ -114,6 +114,7 @@ FW_THUMB_FN(int, fw_avio_set_visibility, 0x18280Au,
 #define PRISM_HOOK_JPEG_A        0x40u
 #define PRISM_HOOK_JPEG_B        0x80u
 #define PRISM_HOOK_STILL         0x100u
+#define PRISM_HOOK_CROP          0x200u
 
 /* Linker-provided NOLOAD region bounds */
 extern uint32_t __bss_start[];
@@ -549,9 +550,105 @@ FW_THUMB_FN(int, fw_still_copy, 0x3D0666u, uint32_t *);
 FW_THUMB_FN(int, fw_still_wait, 0x3B6620u, void);
 FW_THUMB_FN(void, fw_still_flush, 0x3C78EAu, void *, uint32_t);
 FW_THUMB_FN(void *, fw_still_pool, 0x3778A8u, uint32_t);
+FW_THUMB_FN(int, fw_still_resize, 0x1F5F4Au, void *, uint8_t *, void *);
+FW_THUMB_FN(int, fw_jpeg_encode, 0x1F5AFCu, void *, uint8_t *, uint32_t *);
+FW_THUMB_FN(int, fw_exif_write, 0x2BA056u, void *, void *, uint32_t);
 static atomic_uint photo_pending;
 static atomic_bool photo_busy;
 static atomic_uint photo_aspect;
+
+/* Hardware JPEG crop state shared strictly along the sequential still
+ * encode pipeline: still_submit -> still_resize -> jpeg_encode -> exif_write. */
+typedef struct {
+    uint32_t y_addr;
+    uint16_t orig_w, orig_h;
+    uint16_t cx, cy, cw, ch;
+    uint8_t  active;
+    uint8_t  encoded;
+} g100d_crop_job_t;
+
+static g100d_crop_job_t g_crop;
+static bool g_crop_hooks_ready;
+
+static pm_window_t crop_window_align16(unsigned w, unsigned h, unsigned aspect) {
+    if (!aspect || aspect >= PM_RATIO_COUNT) return (pm_window_t){0u, 0u, w, h};
+    const unsigned a = pm_ratios[aspect][0], b = pm_ratios[aspect][1];
+    unsigned cw = w, ch = h;
+    if (w * b > h * a) {
+        cw = ((h * a) / b) & ~15u;
+    } else {
+        ch = ((w * b) / a) & ~15u;
+    }
+    if (cw < 64u || ch < 64u || (cw == w && ch == h))
+        return (pm_window_t){0u, 0u, w, h};
+    const unsigned cx = ((w - cw) / 2u) & ~15u;
+    const unsigned cy = ((h - ch) / 2u) & ~15u;
+    return (pm_window_t){cx, cy, cw, ch};
+}
+
+static int crop_still_resize(void *handle, uint8_t *param, void *out) {
+    if (g_crop.active && param && !movie_recording()) {
+        const uint32_t y_addr = *(const uint32_t *)(param + 8u);
+        const uint16_t w = *(const uint16_t *)(param + 40u);
+        const uint16_t h = *(const uint16_t *)(param + 42u);
+        if (y_addr == g_crop.y_addr && w == g_crop.orig_w && h == g_crop.orig_h) {
+            *(int16_t *)(param + 36u) = (int16_t)g_crop.cx;
+            *(int16_t *)(param + 38u) = (int16_t)g_crop.cy;
+            *(uint16_t *)(param + 40u) = g_crop.cw;
+            *(uint16_t *)(param + 42u) = g_crop.ch;
+            /* Keep thumbnail/preview aspect proportional inside the stock output box. */
+            const uint16_t ow = *(const uint16_t *)(param + 48u);
+            const uint16_t oh = *(const uint16_t *)(param + 50u);
+            if (ow == 640u && oh == 480u) {
+                uint32_t nw = ow, nh = oh;
+                if ((uint32_t)g_crop.cw * oh > (uint32_t)g_crop.ch * ow) {
+                    nh = (((uint32_t)ow * g_crop.ch) / g_crop.cw) & ~15u;
+                } else {
+                    nw = (((uint32_t)oh * g_crop.cw) / g_crop.ch) & ~15u;
+                }
+                if (nw >= 64u && nh >= 64u) {
+                    *(uint16_t *)(param + 48u) = (uint16_t)nw;
+                    *(uint16_t *)(param + 50u) = (uint16_t)nh;
+                }
+            }
+        }
+    }
+    return fw_still_resize(handle, param, out);
+}
+
+static int crop_jpeg_encode(void *handle, uint8_t *param, uint32_t *out) {
+    if (g_crop.active && param && !movie_recording()) {
+        const uint32_t y_addr = *(const uint32_t *)(param + 8u);
+        const uint16_t w = *(const uint16_t *)(param + 40u);
+        const uint16_t h = *(const uint16_t *)(param + 42u);
+        if (y_addr == g_crop.y_addr && w == g_crop.orig_w && h == g_crop.orig_h) {
+            *(int16_t *)(param + 36u) = (int16_t)g_crop.cx;
+            *(int16_t *)(param + 38u) = (int16_t)g_crop.cy;
+            *(uint16_t *)(param + 40u) = g_crop.cw;
+            *(uint16_t *)(param + 42u) = g_crop.ch;
+            *(uint16_t *)(param + 176u) = g_crop.cw;
+            *(uint16_t *)(param + 178u) = g_crop.ch;
+            /* Disable fixed-aspect MPF preview so playback decodes the cropped main JPEG. */
+            param[168u] = 0u;
+            g_crop.encoded = 1u;
+        }
+    }
+    return fw_jpeg_encode(handle, param, out);
+}
+
+static int crop_exif_write(void *ctx, void *desc, uint32_t mode) {
+    if (g_crop.encoded && ctx) {
+        uint8_t *exif = (uint8_t *)ctx + 0x1Cu;
+        if (*(uint16_t *)(exif + 500u) == g_crop.orig_w &&
+            *(uint16_t *)(exif + 502u) == g_crop.orig_h) {
+            *(uint16_t *)(exif + 500u) = g_crop.cw;
+            *(uint16_t *)(exif + 502u) = g_crop.ch;
+        }
+        g_crop.active = 0u;
+        g_crop.encoded = 0u;
+    }
+    return fw_exif_write(ctx, desc, mode);
+}
 
 /* Transient DRAM scratch borrowed from MC3231 pool 0x10 during still
  * processing (released immediately; 0 static BSS). Reusable by future
@@ -617,18 +714,25 @@ int prismanta_jpeg_select(uint32_t *effects, uint32_t *out) {
 }
 
 static void still_process(uint8_t *y, int8_t *uv, const uint32_t *q, unsigned level, unsigned date,
-                          uint8_t *scratch, uint32_t len) {
+                          uint8_t *scratch, uint32_t len, pm_window_t crop) {
     if (scratch)
         (void)pm_photo_process(y, uv, q[8], q[9], q[10], q[11], q[0],
                                (level >> 2) & 3u, (level >> 4) & 3u, scratch, len);
-    if (level >> 6)
-        pm_frame_apply(y, uv, q[8], q[9], q[10], q[11], q[0], pm_frame_unpack(level >> 16), date);
+    if (date)
+        (void)pm_stamp_apply(y + crop.y * q[10] + crop.x,
+                             uv + (crop.y >> q[0]) * q[11] + crop.x,
+                             crop.w, crop.h, q[10], q[11], q[0], date);
 }
 
 static int still_submit(uint32_t *q, void (*complete)(void)) {
     const unsigned level = atomic_exchange(&photo_pending, 0u);
-    if (!level || !q || !complete || atomic_exchange(&photo_busy, true))
+    if (!level || !q || !complete || atomic_exchange(&photo_busy, true)) {
+        g_crop.active = 0u;
+        g_crop.encoded = 0u;
         return fw_still_submit(q, complete);
+    }
+    g_crop.active = 0u;
+    g_crop.encoded = 0u;
     g100d_planes_t p;
     zero_bytes(&p, sizeof(p));
     const bool direct = g100d_photo_planes(q, &p);
@@ -641,6 +745,12 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
         atomic_store(&photo_aspect, ratio < 117u ? PM_BODY_11 : ratio < 142u ? PM_BODY_43 :
                                    ratio < 164u ? PM_BODY_32 : PM_BODY_169);
     }
+    const unsigned aspect = level >> 16;
+    const pm_window_t crop = valid && g_crop_hooks_ready && aspect
+        ? crop_window_align16(q[8], q[9], aspect)
+        : (pm_window_t){0u, 0u, valid ? q[8] : 0u, valid ? q[9] : 0u};
+    const bool hw_crop = valid && g_crop_hooks_ready &&
+                         (crop.w < q[8] || crop.h < q[9]);
     uint8_t ymd[3];
     const unsigned date = valid && (level & (3u << 6)) && camera_date(ymd)
         ? pm_stamp_request(pm_stamp_unpack(level >> 6), ymd) : 0u;
@@ -660,15 +770,15 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
         uint8_t *sc_cpu = NULL;
         uint32_t sc_len = 0u;
         void *sc_obj = need ? still_scratch_alloc((uint32_t)need, &sc_cpu, &sc_len, NULL) : NULL;
-        const bool process = (sc_obj && sc_cpu) || (level >> 6);
+        const bool need_pixels = (sc_obj && sc_cpu) || date;
         if (direct) {
             if (!(level & 3u) && separate) rc = fw_still_copy(q);
-            if (!rc && process) {
+            if (!rc && need_pixels) {
                 uint8_t *y = (uint8_t *)(uintptr_t)p.y;
                 int8_t *uv = (int8_t *)(uintptr_t)p.uv;
                 fw_still_flush(y, p.y_len);
                 fw_still_flush(uv, p.uv_len);
-                still_process(y, uv, q, level, date, sc_cpu, sc_len);
+                still_process(y, uv, q, level, date, sc_cpu, sc_len, crop);
                 fw_still_flush(y, p.y_len);
                 fw_still_flush(uv, p.uv_len);
             }
@@ -678,7 +788,7 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
             uint8_t *b_cpu = NULL;
             uint32_t b_len = 0u, b_raw = 0u;
             const uint32_t b_need = p.y_len + p.uv_len;
-            void *b_obj = process
+            void *b_obj = need_pixels
                           ? still_scratch_alloc(b_need, &b_cpu, &b_len, &b_raw)
                           : NULL;
             /* A failed allocation or read leaves an in-place or post-grain
@@ -697,7 +807,7 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
                     uint8_t *y = b_cpu;
                     int8_t *uv = (int8_t *)(b_cpu + p.y_len);
                     fw_still_flush(b_cpu, b_need);
-                    still_process(y, uv, q, level, date, sc_cpu, sc_len);
+                    still_process(y, uv, q, level, date, sc_cpu, sc_len, crop);
                     fw_still_flush(b_cpu, b_need);
                     /* DMA edited YUV back to the camera destination buffer. */
                     for (unsigned i = 0u; i < 7u; ++i) bq[i] = q[7u + i];
@@ -713,6 +823,17 @@ static int still_submit(uint32_t *q, void (*complete)(void)) {
             if (!ready && separate) rc = fw_still_copy(q);
         }
         still_scratch_free(sc_obj, sc_cpu, sc_len);
+        if (!rc && hw_crop) {
+            g_crop.y_addr = q[12];
+            g_crop.orig_w = (uint16_t)q[8];
+            g_crop.orig_h = (uint16_t)q[9];
+            g_crop.cx = (uint16_t)crop.x;
+            g_crop.cy = (uint16_t)crop.y;
+            g_crop.cw = (uint16_t)crop.w;
+            g_crop.ch = (uint16_t)crop.h;
+            g_crop.encoded = 0u;
+            g_crop.active = 1u;
+        }
     } else if (!(level & 3u) && separate) {
         rc = fw_still_copy(q);
     }
@@ -728,6 +849,29 @@ finish:
 static const g100d_hook_desc_t g_still_hook = {
     G100D_PROG_BASE + 0x33D87Eu, 0xF092u, 0xFDAFu,
     (uint32_t)(uintptr_t)&still_submit, PRISM_HOOK_STILL
+};
+
+/* Verified V1.5 sfw_seq_jpegrec.c call sites for native HW JPEG crop. */
+static const g100d_hook_desc_t g_crop_hooks[8] = {
+    /* Path 1 & 2 HW JPEG encode (bl 0x04C75AFC) */
+    { G100D_PROG_BASE + 0x21C2D2u, 0xF7D9u, 0xFC13u,
+      (uint32_t)(uintptr_t)&crop_jpeg_encode, PRISM_HOOK_CROP },
+    { G100D_PROG_BASE + 0x21CDF4u, 0xF7D8u, 0xFE82u,
+      (uint32_t)(uintptr_t)&crop_jpeg_encode, PRISM_HOOK_CROP },
+    /* Path 1 & 2 EXIF header assembly (bl 0x04D3A056) */
+    { G100D_PROG_BASE + 0x21C434u, 0xF09Du, 0xFE0Fu,
+      (uint32_t)(uintptr_t)&crop_exif_write,  PRISM_HOOK_CROP },
+    { G100D_PROG_BASE + 0x21CEF4u, 0xF09Du, 0xF8AFu,
+      (uint32_t)(uintptr_t)&crop_exif_write,  PRISM_HOOK_CROP },
+    /* Preview & thumbnail resizers (bl 0x04C75F4A) */
+    { G100D_PROG_BASE + 0x21B8F0u, 0xF7DAu, 0xFB2Bu,
+      (uint32_t)(uintptr_t)&crop_still_resize, PRISM_HOOK_CROP },
+    { G100D_PROG_BASE + 0x21C182u, 0xF7D9u, 0xFEE2u,
+      (uint32_t)(uintptr_t)&crop_still_resize, PRISM_HOOK_CROP },
+    { G100D_PROG_BASE + 0x21C210u, 0xF7D9u, 0xFE9Bu,
+      (uint32_t)(uintptr_t)&crop_still_resize, PRISM_HOOK_CROP },
+    { G100D_PROG_BASE + 0x21CD56u, 0xF7D9u, 0xF8F8u,
+      (uint32_t)(uintptr_t)&crop_still_resize, PRISM_HOOK_CROP },
 };
 
 static void restore_jpeg_hooks(void) {
@@ -767,6 +911,12 @@ static void restore_runtime_hooks(void) {
     if (g_state.magic == PRISM_STATE_MAGIC) (void)video_change(0u,true);
     restore_jpeg_hooks();
     restore_hook_if_ours(&g_still_hook);
+    g_crop_hooks_ready = false;
+    g_crop.active = 0u;
+    g_crop.encoded = 0u;
+    for (size_t i = 0u; i < sizeof(g_crop_hooks) / sizeof(g_crop_hooks[0]); ++i) {
+        restore_hook_if_ours(&g_crop_hooks[i]);
+    }
     for (size_t i = 0u; i < 4u; ++i) {
         restore_hook_if_ours(&g_runtime_hooks[i]);
     }
@@ -1050,17 +1200,15 @@ static bool ensure_aligned_hook(const g100d_hook_desc_t *hook) {
     return (g_state.hooks_mask & hook->mask_bit) != 0u;
 }
 
-static bool install_still_hook(void) {
-    const g100d_hook_desc_t *h = &g_still_hook;
+static bool install_bl_hook(const g100d_hook_desc_t *h, uint32_t expected_target) {
     uint16_t patch[2];
     uint32_t target;
     if (!decode_t2_bl_target(h->orig_hw0, h->orig_hw1, h->site_ram, &target) ||
-        target != ((uint32_t)(uintptr_t)fw_still_submit & ~1u) || !hook_patch_word(h, patch))
+        target != (expected_target & ~1u) || !hook_patch_word(h, patch))
         return false;
-    /* This BL is only halfword aligned. Check both halves under the same
-     * lock used to publish the replacement. Never replace an unknown BL. */
+    /* Some BL sites are only halfword aligned. Verify and patch under IRQ lock. */
     const uint32_t irq = fw_irq_lock();
-    if (verify_hook_site(h)) {
+    if (verify_hook_site(h) || hook_site_is_legacy_app_patch(h)) {
         volatile uint16_t *site = (volatile uint16_t *)(uintptr_t)h->site_ram;
         site[0] = patch[0];
         site[1] = patch[1];
@@ -1075,6 +1223,29 @@ static bool install_still_hook(void) {
     if (installed) g_state.hooks_mask |= h->mask_bit;
     fw_irq_restore(irq);
     return installed;
+}
+
+static bool install_crop_hooks(void) {
+    const uint32_t targets[8] = {
+        (uint32_t)(uintptr_t)fw_jpeg_encode,  (uint32_t)(uintptr_t)fw_jpeg_encode,
+        (uint32_t)(uintptr_t)fw_exif_write,   (uint32_t)(uintptr_t)fw_exif_write,
+        (uint32_t)(uintptr_t)fw_still_resize, (uint32_t)(uintptr_t)fw_still_resize,
+        (uint32_t)(uintptr_t)fw_still_resize, (uint32_t)(uintptr_t)fw_still_resize,
+    };
+    for (unsigned i = 0u; i < 8u; ++i) {
+        if (!install_bl_hook(&g_crop_hooks[i], targets[i])) {
+            for (unsigned j = 0u; j < i; ++j) restore_hook_if_ours(&g_crop_hooks[j]);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool install_still_hook(void) {
+    if (!install_bl_hook(&g_still_hook, (uint32_t)(uintptr_t)fw_still_submit))
+        return false;
+    g_crop_hooks_ready = install_crop_hooks();
+    return true;
 }
 
 static bool install_jpeg_hooks(void) {
@@ -1513,12 +1684,12 @@ static void ui_task(uint32_t argument) {
         stage_active_lut_if_changed();
         /* Grain can change without altering a single color-table node. */
         unsigned still = g100d_still_level(&g_app);
-        /* One immutable job: 6 look bits, 10 date settings, 5 frame bits. */
+        /* One immutable job: 6 look bits, 10 date settings, 4 aspect bits. */
         if (!g_app.menu_open && !g_app.grain_unavailable && !g_app.texture_unavailable &&
             g_app.library && !g_library.movie) {
             if (g_library.stamp.color) still |= pm_stamp_pack(g_library.stamp) << 6;
             if (g_library.frame.ratio)
-                still |= pm_frame_pack(g_library.frame) << 16;
+                still |= (unsigned)g_library.frame.ratio << 16;
         }
         atomic_store(&g_jpeg_level, still);
         /* Only the running UI task can announce a successful load. Wait for
