@@ -68,10 +68,37 @@ func (a *studio) checkConnection() {
 				return
 			}
 			if a.cameraChanged() {
+				saved := a.saved.Peek()
+				if next.SameCard(saved.CameraStamp) && !a.pending() && !a.writing && !a.importing.Peek() {
+					a.readOnConnect(id, next, saved)
+					return
+				}
 				c.Toast(t("已连接 G100D，机身设置有变化。点击同步图标查看差异。", "G100D connected. Camera settings changed. Select Sync to review."))
 			} else if prev.Drive != next.Drive {
 				c.Toast(t("已连接 LUMIX G100D", "LUMIX G100D connected"))
 			}
+		})
+	}()
+}
+
+// Inspect off the UI thread. Only accept the same card revision if Studio
+// is still idle and unchanged. The normal read path rechecks before saving.
+func (a *studio) readOnConnect(id int, conn camera.Connection, saved film.Shelf) {
+	c, detect := ui.Current(), a.detect
+	go func() {
+		plan, err := camera.Inspect(detect, saved)
+		c.Post(func() {
+			if id != a.probeID || a.closing || a.flow.Peek() != desktop ||
+				a.writing || a.importing.Peek() || a.dialog.Peek() != nil ||
+				a.saved.Peek().CameraStamp != saved.CameraStamp || !a.cameraChanged() {
+				return
+			}
+			if err != nil || plan.Camera.CameraStamp != conn.Stamp ||
+				plan.Target.Drive != conn.Drive || a.pending() || !saved.Equal(a.entries()) {
+				c.Toast(lang(a.english.Peek()).t("请点击同步图标查看相机设置。", "Select Sync to review camera settings."))
+				return
+			}
+			a.applyPlan(plan, false, false)
 		})
 	}()
 }

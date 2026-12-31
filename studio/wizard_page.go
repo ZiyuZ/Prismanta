@@ -71,7 +71,7 @@ func (w *installation) page(st step) wizardPage {
 		switch {
 		case p.canManage && d.Installed == "":
 			p.route = repairRoute
-		case d != nil && d.Update && !p.same && !p.newer && st == complete && w.cardAction == idle:
+		case d != nil && d.Update && !p.same && !p.newer && (st == complete || st == cardWritten) && w.cardAction == idle:
 			p.route = updateRoute
 		default:
 			p.route = manageRoute
@@ -167,7 +167,7 @@ func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 		idx := 1
 		if p.step == connect {
 			idx = 0
-		} else if p.step == complete {
+		} else if p.step == complete || p.step == cardWritten {
 			idx = 2
 		}
 		return t("更新存储卡固件", "Update card firmware"), []string{source, t("管理存储卡", "Manage card"), finish}, idx
@@ -175,7 +175,7 @@ func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 		idx := 1
 		if p.step == connect {
 			idx = 0
-		} else if p.step == complete {
+		} else if p.step == complete || p.step == cardWritten {
 			idx = 2
 		}
 		return t("修复存储卡固件", "Repair card firmware"), []string{source, t("管理存储卡", "Manage card"), finish}, idx
@@ -183,7 +183,7 @@ func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 		idx := 1
 		if p.step == connect {
 			idx = 0
-		} else if p.step == complete {
+		} else if p.step == complete || p.step == cardWritten {
 			idx = 2
 		}
 		return t("移除存储卡固件", "Remove card firmware"), []string{source, t("管理存储卡", "Manage card"), finish}, idx
@@ -191,7 +191,7 @@ func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 		idx := 1
 		if p.step == connect {
 			idx = 0
-		} else if p.step == complete {
+		} else if p.step == complete || p.step == cardWritten {
 			idx = 2
 		}
 		return t("更新与管理存储卡", "Update & manage SD card"), []string{source, t("管理存储卡", "Manage card"), finish}, idx

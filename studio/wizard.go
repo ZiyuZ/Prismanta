@@ -409,6 +409,13 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		ui.Text(t("工程模式需要 Windows 自带的 WinUSB。仅驱动安装程序需要管理员权限。未使用正式签名时，安装程序会临时信任本机生成的证书，完成后将其移除。", "Service mode requires Windows WinUSB. Only driver setup requires administrator access. For locally signed packages, setup temporarily trusts a generated certificate and removes it after installation."))
 		hint(t("若安装失败，可用 Zadig 为 04DA:2370 绑定 WinUSB。请勿选择存储模式 2372。", "If setup fails, use Zadig for 04DA:2370 only. Do not select storage mode 2372."))
 
+	case cardWritten:
+		if w.configuration.Peek() == 1 {
+			heading(t("已写入固件并恢复默认配置", "Firmware written and defaults restored"))
+		} else {
+			heading(t("固件已写入", "Firmware written"))
+		}
+		ui.Text(t("相机仍保持连接。可以返回 Studio 继续调整，或安全弹出后再拔线。", "The camera is still connected. Return to Studio to make changes or eject before disconnecting USB."))
 	case complete:
 		if page.route == officialRoute {
 			heading(t("返回向导安装 Prismanta", "Ready to install Prismanta"))

@@ -35,6 +35,7 @@ const (
 	driver
 	cameraUpdate
 	cleanupCard
+	cardWritten
 	complete
 )
 
@@ -943,6 +944,8 @@ func (a *studio) finishCardTask(err error) {
 		a.installError(err)
 	case w.reader:
 		a.flow.Set(complete)
+	case w.intent == intentManageCard && w.archive == "" && w.cardAction == idle:
+		a.flow.Set(cardWritten)
 	default:
 		a.ejectCamera()
 	}

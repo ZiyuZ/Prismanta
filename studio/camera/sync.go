@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
 	"github.com/ZiyuZ/Prismanta/studio/internal/fileio"
@@ -23,8 +24,14 @@ type Connection struct {
 	Multiple                bool
 }
 
+// A stamp starts with the volume serial, followed by the library digest.
+func (c Connection) SameCard(saved string) bool {
+	serial, digest, ok := strings.Cut(c.Stamp, "-")
+	return ok && len(serial) == 8 && serial != "00000000" && digest != "" &&
+		strings.HasPrefix(saved, serial+"-")
+}
+
 // Probe reads the library index, settings and installed firmware version.
-// LUT files are opened only when the user asks to review or install.
 func Probe(detect Detector) Connection {
 	v, err := detect()
 	if err != nil {

@@ -283,6 +283,9 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 		case driver:
 			textButton(nil, t("重新检测", "Detect again"), a.startService)
 			primary(t("安装驱动", "Install driver"), a.bindDriver)
+		case cardWritten:
+			textButton(nil, t("安全弹出", "Eject safely"), a.ejectCamera)
+			primary(t("继续调整", "Continue editing"), exit)
 		case complete:
 			if page.route == officialRoute {
 				primary(t("返回安装与管理", "Back to Install & Manage"), a.openInstaller)

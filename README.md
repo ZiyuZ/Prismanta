@@ -84,7 +84,7 @@ Choose a ratio in **Picture → Aspect** to crop JPEGs to the guides. Select **O
 - **Find LUTs** — Browse weekly and monthly LUMIX Lab charts for all looks, photos or videos in **Discover**. Filter by category in **All LUTs**. Click the toolbar thumbnail to compare looks on the same photo.
 - **Organize LUTs** — Click **+** to add a look to **My LUTs**, or import `.cube` files and ZIP archives there. Check the LUTs to sync, drag to reorder them and click the bookmark to add favorites. The G100D uses a 9³ grid, so results may differ from creator samples.
 
-Connect the camera via USB and select **PC (Storage)**. If camera settings have changed since the last sync, the sync icon in the title bar lights up. Click it to review the differences. Select **Use camera settings** to bring changes into Studio or **Write to camera** to apply Studio’s films, LUTs, favorites and preferences to the camera.
+Connect the camera via USB and select **PC (Storage)**. When you reconnect the same card, Studio reads camera changes automatically if there are no pending edits in Studio. If both sides changed, the sync icon lights up. Click it to review the differences. Select **Use camera settings** to bring changes into Studio or **Write to camera** to apply Studio’s films, LUTs, favorites and preferences to the camera.
 
 The camera library holds 1,024 entries. Each film scan and LUT uses one entry.
 
@@ -98,7 +98,7 @@ Studio checks for updates at startup by default. You can also choose **Preferenc
 
 1. Connect via USB and select **PC (Storage)**, or insert an existing Prismanta card into a reader, choose **Use card reader** and select the root of the card.
 2. Check the drive and version, then select **Update and keep settings** or **Rewrite and keep settings** for the same version. Open **More actions** to disable or enable Prismanta, restore a backup or remove a staged package.
-3. For USB, disconnect when prompted and wait a moment in live view. If the firmware doesn't load automatically, open the Prismanta menu and select **Settings → Firmware → Reload firmware**. For a reader, safely eject the card, insert it with the camera off and then switch on.
+3. For USB, choose **Continue editing** to return to Studio or **Eject safely**. After editing, sync your changes and safely eject in Windows. Disconnect USB and wait a moment in live view. If the firmware doesn't load automatically, open the Prismanta menu and select **Settings → Firmware → Reload firmware**. For a reader, safely eject the card, insert it with the camera off and then switch on.
 
 Under **Settings → Firmware → Load new firmware**, choose **Live view** (the default) or **Menu open** to load updates automatically. You can also select **Notify only** or **Off**. Updates keep your existing preference.
 
