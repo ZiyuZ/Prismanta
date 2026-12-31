@@ -116,9 +116,8 @@ func captureReadmeCamera(t *testing.T, a *studio, dir, code string) {
 	}
 	// Follow the camera's own picker and return to Films for the loop.
 	const set, back, frontPrev, frontNext, rearNext = 5, 7, 11, 12, 14
-	// Show the first eight films through Velvia and Fortia, then switch
-	// between V-Log L and Standard using the first two Quick LUTs.
-	keys := []int{rearNext, rearNext, rearNext, rearNext, rearNext, rearNext, rearNext,
+	// Browse the default favorites, then switch from V-Log L to Standard.
+	keys := []int{rearNext, rearNext, rearNext, rearNext, rearNext,
 		back, frontNext, set, rearNext, rearNext, back, frontPrev}
 	for i := 0; i <= len(keys); i++ {
 		if i > 0 {

@@ -13,12 +13,12 @@ import (
 )
 
 type Film struct {
-	Name, Brand, ISO string
-	Family, Grain    byte
-	Featured         bool
-	Category         int
-	Default          Tune
-	Versions         []Record
+	Name, Brand, ISO          string
+	Family, Grain             byte
+	Featured, DefaultFavorite bool
+	Category                  int
+	Default                   Tune
+	Versions                  []Record
 }
 
 type Record struct {
@@ -85,7 +85,8 @@ func Library() ([]Film, error) {
 	}
 
 	films := make([]Film, 0, len(stocks))
-	for _, i := range featured {
+	for rank, i := range featured {
+		stocks[i].DefaultFavorite = rank < defaultFilmFavorites
 		stocks[i].Featured = true
 		films = append(films, stocks[i])
 	}

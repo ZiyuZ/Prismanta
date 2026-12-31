@@ -152,7 +152,7 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 		})
 	}
 	ui.Column().Style(grow, enter, s.Background(s.Palette.Background)).Children(func() {
-		ui.Column().Style(grow, s.Padding(19, 34), s.Gap(9), s.MaxWidth(1000), s.Width(s.Fill), s.AlignSelf(s.Center)).Children(func() {
+		ui.Column().Style(grow, s.Overflow(s.Scroll), s.Padding(16, 34), s.Gap(8), s.MaxWidth(1000), s.Width(s.Fill), s.AlignSelf(s.Center)).Children(func() {
 			ui.Row().Style(row).Children(func() {
 				ui.Text(t("偏好", "Preferences")).Style(title)
 				ui.Box().Style(grow)
@@ -200,14 +200,15 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 				})
 			})
 			group(filmIcon, t("资源选择", "Library"), func() {
-				apply := func(removes bool, change func()) {
+				featured, restore := t("仅选精选", "Featured only"), t("恢复推荐", "Restore picks")
+				apply := func(label string, removes bool, change func()) {
 					if !removes {
 						change()
 						return
 					}
-					a.ask(t("替换当前选择？", "Replace selection?"), t("部分收藏将被取消。同步后才会更新相机。", "Some favorites will be removed. The camera changes only after you sync."), a.cancel(), action{t("仅选精选", "Featured only"), change})
+					a.ask(t("替换当前选择？", "Replace selection?"), t("部分收藏将被取消。同步后才会更新相机。", "Some favorites will be removed. The camera changes only after you sync."), a.cancel(), action{label, change})
 				}
-				set := func(label string, counts func() (int, int), selectItems func(bool), presets bool) {
+				set := func(label, preset string, counts func() (int, int), selectItems func(bool), presets bool) {
 					ui.Row().Style(row).Children(func() {
 						ui.Text(label).Style(s.Width(144))
 						ui.Text(func() string {
@@ -215,11 +216,11 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 							return fmt.Sprintf("%d / %d", selected, total)
 						}).Style(muted, grow)
 						empty := ui.NewMemo(func() bool { _, total := counts(); return total == 0 })
-						ui.Button(t("仅选精选", "Featured only")).Label(label + " · " + t("仅选精选", "Featured only")).Disabled(func() bool { return !presets && empty.Get() }).OnClick(func() { selectItems(false) })
+						ui.Button(preset).Label(label + " · " + preset).Disabled(func() bool { return !presets && empty.Get() }).OnClick(func() { selectItems(false) })
 						ui.Button(t("全选", "Select all")).Label(label + " · " + t("全部", "All")).Disabled(empty.Get).OnClick(func() { selectItems(true) })
 					})
 				}
-				set(t("胶片模拟", "Film simulations"), func() (int, int) { return len(a.selectedFilms()), len(a.slots) }, func(all bool) {
+				set(t("同步到相机的胶片", "Films to sync"), featured, func() (int, int) { return len(a.selectedFilms()), len(a.slots) }, func(all bool) {
 					removes := false
 					for _, f := range a.slots {
 						if !all && !f.Featured && f.favorite.Peek() {
@@ -227,7 +228,7 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 							break
 						}
 					}
-					apply(removes, func() {
+					apply(featured, removes, func() {
 						for _, f := range a.slots {
 							f.included.Set(all || f.Featured)
 							if !f.included.Peek() {
@@ -236,22 +237,30 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 						}
 					})
 				}, false)
-				set(t("同步到相机的 LUT", "LUTs to sync"), func() (int, int) { return a.includedLUTs(), len(a.lutOrder.Get()) }, func(all bool) {
+				set(t("同步到相机的 LUT", "LUTs to sync"), featured, func() (int, int) { return a.includedLUTs(), len(a.lutOrder.Get()) }, func(all bool) {
 					if !all {
 						next := film.FeaturedLUTs.Select(a.lutEntries())
 						removes := slices.ContainsFunc(a.quickIDs(), func(id int) bool {
 							return !slices.ContainsFunc(next, func(v film.LUT) bool { return v.Quick && v.SameLook(a.luts[id].source) })
 						})
-						apply(removes, func() { a.lutFilter.clear(); a.replaceLUTs(next) })
+						apply(featured, removes, func() { a.lutFilter.clear(); a.replaceLUTs(next) })
 						return
 					}
 					for _, v := range a.luts {
 						v.included.Set(true)
 					}
 				}, true)
-				set(t("收藏的 LUT", "Favorite LUTs"), func() (int, int) { return len(a.quickIDs()), a.includedLUTs() }, func(all bool) {
+				set(t("收藏的胶片", "Favorite films"), restore, func() (int, int) { return len(a.favoriteFilms()), len(a.selectedFilms()) }, func(all bool) {
+					removes := !all && slices.ContainsFunc(a.favoriteFilms(), func(name string) bool { return !a.slots[name].DefaultFavorite })
+					apply(restore, removes, func() {
+						for _, f := range a.slots {
+							f.favorite.Set(f.included.Peek() && (all || f.DefaultFavorite))
+						}
+					})
+				}, false)
+				set(t("收藏的 LUT", "Favorite LUTs"), restore, func() (int, int) { return len(a.quickIDs()), a.includedLUTs() }, func(all bool) {
 					removes := !all && slices.ContainsFunc(a.quickIDs(), func(id int) bool { return !a.luts[id].source.DefaultQuick() })
-					apply(removes, func() {
+					apply(restore, removes, func() {
 						for _, v := range a.luts {
 							v.quick.Set(v.included.Peek() && (all || v.source.DefaultQuick()))
 						}

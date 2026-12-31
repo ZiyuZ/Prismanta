@@ -138,19 +138,23 @@ func (a *studio) devicePane(l lang) {
 	})
 }
 
-func (a *studio) shortcuts(l lang) {
-	t := l.t
-	selected, quick := a.selectedFilms(), a.quickIDs()
+func (a *studio) favoriteFilms() []string {
 	var films []string
-	for _, name := range selected {
+	for _, name := range a.selectedFilms() {
 		if a.slots[name].favorite.Get() {
 			films = append(films, name)
 		}
 	}
+	return films
+}
+
+func (a *studio) shortcuts(l lang) {
+	t := l.t
+	films, quick := a.favoriteFilms(), a.quickIDs()
 	filmFav, lutFav := len(films) > 0, len(quick) > 0
 	filmTitle, lutTitle := t("收藏的胶片", "Favorite films"), t("收藏的 LUT", "Favorite LUTs")
 	if !filmFav {
-		films, filmTitle = selected, t("已选胶片", "Selected films")
+		films, filmTitle = a.selectedFilms(), t("已选胶片", "Selected films")
 	}
 	if !lutFav {
 		lutTitle = t("已选 LUT", "Selected LUTs")

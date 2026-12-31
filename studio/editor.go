@@ -111,11 +111,16 @@ func (a *studio) emptyLibrary(l lang, isLUT bool) {
 			ui.Text(t("没有匹配的项目", "No matching items")).Style(title)
 			ui.Button(t("清除筛选", "Clear filters")).OnClick(func() { f.clear(); a.paneHidden.Set(false) })
 		}
-		if !isLUT {
-			clearFilters()
-			return
-		}
 		ui.Dynamic(func() {
+			if !isLUT {
+				if f.scope.Get() == 3 && len(a.favoriteFilms()) == 0 {
+					ui.Text(t("还没有收藏的胶片", "No favorite films yet")).Style(title)
+					ui.Button(t("查看全部胶片", "View all films")).OnClick(func() { f.clear(); a.paneHidden.Set(false) })
+				} else {
+					clearFilters()
+				}
+				return
+			}
 			if f.query.Get() == "" && f.scope.Get() == 2 {
 				ui.Text(t("还没有自定义 LUT", "No custom LUTs yet")).Style(title)
 				ui.Button(t("导入本地 LUT", "Import LUTs")).Disabled(a.importing.Get).OnClick(func() { a.chooseLUTs(l) })

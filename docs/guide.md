@@ -85,6 +85,8 @@ Use matching versions of Studio and the Prismanta camera firmware. Older version
 
 Select a film or LUT, then hold MENU/SET or tap the favorite action in the bottom bar. Press briefly to confirm or press Back to cancel. Removing a favorite hides the bookmark immediately. Confirm the change and reopen the menu to refresh the Favorites list.
 
+Studio starts with six favorite films and six favorite LUTs. You can remove them all. To bring back the recommendations, go to **Preferences → Library** and choose **Restore picks** on the corresponding row. Only items selected for sync can be added to favorites.
+
 The Studio home page shows favorites first, or selected items if there are no favorites. Click a thumbnail to preview it or a section heading to manage the library.
 
 Reconnect the same card to load camera settings automatically when Studio has no pending changes. If both sides changed, select Sync to compare. After updating the firmware, choose **Continue editing** to stay connected. When finished, click the eject icon in the title bar. If prompted, choose **Sync and eject** or **Eject without syncing**. Wait for confirmation before unplugging USB.

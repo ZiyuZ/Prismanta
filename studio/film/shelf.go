@@ -106,9 +106,11 @@ func Defaults(english bool) (Shelf, error) {
 
 func Load(path string, films []Film, english bool) (Shelf, error) {
 	shelf := Shelf{Preferences: DefaultPreferences(english)}
+	fresh := true
 	if path != "" {
 		data, err := os.ReadFile(path)
 		if err == nil {
+			fresh = false
 			if err := json.Unmarshal(data, &shelf); err != nil {
 				return Shelf{}, err
 			}
@@ -134,7 +136,9 @@ func Load(path string, films []Film, english bool) (Shelf, error) {
 	}
 	for _, f := range films {
 		if _, ok := byName[f.Name]; ok {
-			shelf.Films = append(shelf.Films, f.Initial())
+			e := f.Initial()
+			e.Favorite = fresh && f.DefaultFavorite
+			shelf.Films = append(shelf.Films, e)
 		}
 	}
 	if !slices.ContainsFunc(shelf.Films, func(e Entry) bool { return !e.Excluded }) {
