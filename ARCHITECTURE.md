@@ -27,11 +27,11 @@ Measured with ARM GCC on the G100D V1.5 development build with film favorites an
 | Region | Address Range | Limit | Usage | Remaining Headroom |
 | :--- | :--- | ---: | ---: | ---: |
 | `FARPOOL` data below the UI stack | `0x05340000..0x0537AFFF` | 241,664 B | 73,472 B | **168,192 B** |
-| `LDR` image, alignment and OSD workspace | `0x05380000..0x053E50BF` | 413,888 B | 362,048 B | **51,840 B** |
+| `LDR` image, alignment and OSD workspace | `0x05380000..0x053E50BF` | 413,888 B | 362,240 B | **51,648 B** |
 | `LDR` (`.bss` + `g_state`) | `0x053E50C0..0x053EFFFF` | 44,864 B | 11,968 B | **32,896 B** |
 | `ui_task` RTOS Stack | ThreadX task stack | 12 KiB | — | Monitor via `-fstack-usage` |
 
-The 178,176-byte OSD workspace includes a 47,104-byte buffer shared by the LCD and card operations. Normal and fallback reloads borrow the space from `__osd_start` up to `__bss_start` (230,016 bytes in this build). The linker requires at least 192 KiB of staging capacity and checks that the image including its 16-byte PMFT footer fits with room to detect truncation. Both reload paths verify the PMFT length and CRC before loading. Studio checks the `PRISM:FAV1` firmware marker before syncing film favorites. The resident color strips live in `.bss` and the glyph rasterizer in `.far`. The stack and reload stub remain at fixed addresses.
+The 178,176-byte OSD workspace includes a 47,104-byte buffer shared by the LCD and card operations. Normal and fallback reloads borrow the space from `__osd_start` up to `__bss_start` (229,824 bytes in this build). The linker requires at least 192 KiB of staging capacity and checks that the image including its 16-byte PMFT footer fits with room to detect truncation. Both reload paths verify the PMFT length and CRC before loading. Studio checks the `PRISM:FAV1` firmware marker before syncing film favorites. The resident color strips live in `.bss` and the glyph rasterizer in `.far`. The stack and reload stub remain at fixed addresses.
 
 PMS2 row byte 9 stores film favorites in bit 0 and unpinned LUTs in bit 2. The camera normalizes both to bit 2 in RAM and uses bit 0 for pending toggles until confirmation. Photo and video share favorites.
 
