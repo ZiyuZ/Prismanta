@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+var ErrInterruptedUpdate = errors.New("previous Studio update is incomplete")
+
 const previous = ".prismanta-previous"
 const startupMarker = "started"
 
@@ -64,6 +66,9 @@ func replace(dir, base string, data map[string][]byte, start func() error) (err 
 		}
 	}
 	if err = os.Mkdir(old, 0700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return ErrInterruptedUpdate
+		}
 		return err
 	}
 	var moved, installed []string

@@ -335,10 +335,13 @@ func downloadWithResume(ctx context.Context, rawURL, referer, dstPath string, re
 		var expectedTotal int64
 		switch resp.StatusCode {
 		case http.StatusPartialContent:
-			if t := parseContentRangeTotal(resp.Header.Get("Content-Range")); t > 0 {
-				expectedTotal = t
-			} else if resp.ContentLength > 0 {
-				expectedTotal = offset + resp.ContentLength
+			hdr := resp.Header.Get("Content-Range")
+			expectedTotal = parseContentRangeTotal(hdr)
+			if expectedTotal <= offset || hdr != fmt.Sprintf("bytes %d-%d/%d", offset, expectedTotal-1, expectedTotal) ||
+				(resp.ContentLength >= 0 && resp.ContentLength != expectedTotal-offset) ||
+				(totalBytes > 0 && totalBytes != expectedTotal) {
+				resp.Body.Close()
+				return ErrInvalid
 			}
 			f, err = os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 		case http.StatusOK:

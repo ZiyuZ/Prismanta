@@ -160,6 +160,10 @@ func (a *studio) installUpdate(u release.Update) {
 			}
 			if err != nil {
 				detail := err.Error()
+				if errors.Is(err, release.ErrInterruptedUpdate) {
+					a.notice(t("上次更新未清理完成", "Previous update still present"), t("请关闭其他 Studio 窗口后重试。若仍无法更新，请将完整安装包解压到新目录运行，保留原目录中的 .prismanta-previous。", "Close other Studio windows and retry. If the issue persists, extract the full ZIP into a new folder. Keep .prismanta-previous in the original folder."))
+					return
+				}
 				if errors.Is(err, release.ErrDigest) {
 					detail = t("更新包与 GitHub 的 SHA-256 校验值不符，已丢弃。请切换线路后重试。", "SHA-256 differs from GitHub. The download was discarded. Change sources and retry.")
 				}

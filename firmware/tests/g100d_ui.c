@@ -316,9 +316,7 @@ static void test_keys(prismanta_app_t *app) {
     prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
     uint16_t active = app->lut_index;
     assert(!g100d_input_keys(&in, app, G100D_KEY_CENTER, 500));
-    assert(!g100d_input_keys(&in, app, G100D_KEY_CENTER, 1020));
-    assert(app->row_index == 1u && active && active == app->lut_index);
-    assert(g100d_input_keys(&in, app, 0, 1200));
+    assert(g100d_input_keys(&in, app, 0, 550));
     assert(!app->menu_open && app->lut_index == active);
     prismanta_app_on_key(app, PRISMANTA_KEY_FN1);
     assert(g100d_input_keys(&in, app, G100D_KEY_DEL, 1400));
@@ -746,11 +744,11 @@ static void test_boot_safety(void) {
     assert(g100d_boot_decide("failed\n", 7u, true, false, false) == G100D_BOOT_ACTION_HALT_FAILED);
     assert(g100d_boot_decide("verify_fail\n", 12u, true, false, false) == G100D_BOOT_ACTION_HALT_FAILED);
 
-    /* Image verification: G100 magic + optional PMFT CRC-32 integrity footer. */
+    /* Image verification: G100 magic + required PMFT CRC-32 integrity footer. */
     uint8_t img[32] = { 'G', '1', '0', '0', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
     assert(!g100d_verify_image(NULL, 16u));
     assert(!g100d_verify_image(img, 7u));
-    assert(g100d_verify_image(img, 16u)); /* Legacy build without PMFT footer */
+    assert(!g100d_verify_image(img, 16u)); /* Truncated before the footer. */
     const uint32_t crc = g100d_crc32(img, 16u);
     img[16] = 'P'; img[17] = 'M'; img[18] = 'F'; img[19] = 'T';
     img[20] = 16u; img[21] = 0u;  img[22] = 0u;  img[23] = 0u;

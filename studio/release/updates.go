@@ -105,7 +105,7 @@ func (c *Checker) Check() (Update, error) {
 }
 
 func (u Update) Install(ctx context.Context, exe string, opts Options, report func(Progress)) error {
-	b, err := u.fetch(ctx, releaseClient(15*time.Minute), downloadDir(), opts, report)
+	b, err := u.fetch(ctx, releaseClient(0), downloadDir(), opts, report)
 	if err != nil {
 		return err
 	}

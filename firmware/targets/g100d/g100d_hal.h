@@ -180,7 +180,7 @@ typedef struct {
 
 bool g100d_update_marker_parse(const char *buf, size_t len, g100d_update_marker_t *out);
 uint32_t g100d_crc32(const uint8_t *data, size_t len);
-/* Verify G100 magic and optional 16-byte PMFT CRC-32 integrity footer. */
+/* Verify G100 magic and required 16-byte PMFT CRC-32 integrity footer. */
 bool g100d_verify_image(const uint8_t *data, size_t len);
 
 /* Return true only if hdr starts a G100D (MC3231) 0x0151 persistent-loader UPD
