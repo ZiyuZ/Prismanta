@@ -20,8 +20,9 @@ type Volume struct {
 type Detector func() (Volume, error)
 
 type Connection struct {
-	Drive, Stamp, Installed string
-	Multiple                bool
+	Volume
+	Stamp, Installed string
+	Multiple         bool
 }
 
 // A stamp starts with the volume serial, followed by the library digest.
@@ -37,7 +38,7 @@ func Probe(detect Detector) Connection {
 	if err != nil {
 		return Connection{Multiple: errors.Is(err, ErrMultiple)}
 	}
-	c := Connection{Drive: v.Drive}
+	c := Connection{Volume: v}
 	dir, err := openLibrary(v)
 	if err != nil {
 		return c

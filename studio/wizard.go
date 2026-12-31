@@ -417,7 +417,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		} else {
 			ui.Text(t("固件已写入存储卡。", "Firmware written to the SD card."))
 		}
-		hint(t("如需继续调整，请保持连接。同步后可在 Windows 中安全弹出。", "To keep editing, stay connected. After syncing, eject the camera in Windows."))
+		hint(t("选择「继续调整」可保持连接，调整完再从 Studio 标题栏弹出相机。", "Choose Continue editing to stay connected. Eject the camera from the Studio title bar when done."))
 	case complete:
 		if page.route == officialRoute {
 			heading(t("返回向导安装 Prismanta", "Ready to install Prismanta"))

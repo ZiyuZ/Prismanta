@@ -11,6 +11,7 @@ func glyph(path string) *ui.SVG {
 
 var (
 	syncIcon     = glyph("M2.2 7A5.9 5.9 0 0 1 12.6 4.3L14 6 M14 2V6H10 M13.8 9A5.9 5.9 0 0 1 3.4 11.7L2 10 M2 14V10H6")
+	ejectIcon    = glyph("M2 10L8 3L14 10Z M2 13H14")
 	minimizeIcon = glyph("M3 8.5H13")
 	maximizeIcon = glyph("M3 3H13V13H3Z")
 	restoreIcon  = glyph("M5 5V2.5H13.5V11H11 M2.5 5H11V13.5H2.5Z")
@@ -50,10 +51,17 @@ func (a *studio) titleBar(l lang) {
 				return s.Of(s.Background(s.RGBA(242, 152, 28, .16)), s.TextColor(marker), s.Hover(s.Background(s.RGBA(242, 152, 28, .26))))
 			}
 			return muted
-		})).OnClick(func() { a.beginSync(false) }).Children(func() {
+		})).OnClick(func() { a.beginSync(syncRequest{}) }).Children(func() {
 			ui.Icon(syncIcon).Style(s.Width(18), s.Height(18))
 			ui.Show(pending.Get, func() {
 				ui.Box().Style(reveal, s.Position(s.Absolute), s.Right(3), s.Top(3), s.Width(6), s.Height(6), s.Radius(3), s.Background(marker))
+			})
+		})
+		ui.Show(func() bool { return a.connection.Get().Root != "" }, func() {
+			ui.ButtonBase().Label(t("安全弹出相机", "Eject camera")).Tooltip(t("安全弹出相机", "Eject camera")).
+				Disabled(a.importing.Get).Style(flatButton, muted, s.Width(34), s.Height(30), s.Radius(7)).
+				OnClick(a.requestEject).Children(func() {
+				ui.Icon(ejectIcon).Style(s.Width(18), s.Height(18))
 			})
 		})
 		ui.Box().Style(s.Width(6))

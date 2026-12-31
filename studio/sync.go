@@ -69,7 +69,11 @@ func (a *studio) checkConnection() {
 			}
 			if a.cameraChanged() {
 				saved := a.saved.Peek()
-				if next.SameCard(saved.CameraStamp) && !a.pending() && !a.writing && !a.importing.Peek() {
+				if next.SameCard(saved.CameraStamp) && a.pending() {
+					c.Toast(t("相机和 Studio 都有修改，点击同步查看差异。", "Changes on both sides. Select Sync to compare."))
+					return
+				}
+				if next.SameCard(saved.CameraStamp) && !a.writing && !a.importing.Peek() {
 					a.readOnConnect(id, next, saved)
 					return
 				}
@@ -82,25 +86,89 @@ func (a *studio) checkConnection() {
 }
 
 // Inspect off the UI thread. Only accept the same card revision if Studio
-// is still idle and unchanged. The normal read path rechecks before saving.
+// is still idle and unchanged. Never show a modal for automatic reads.
 func (a *studio) readOnConnect(id int, conn camera.Connection, saved film.Shelf) {
 	c, detect := ui.Current(), a.detect
 	go func() {
 		plan, err := camera.Inspect(detect, saved)
+		var incoming film.Shelf
+		if err == nil && plan.Target == conn.Volume && plan.Camera.CameraStamp == conn.Stamp {
+			incoming, err = plan.Read()
+		}
 		c.Post(func() {
 			if id != a.probeID || a.closing || a.flow.Peek() != desktop ||
 				a.writing || a.importing.Peek() || a.dialog.Peek() != nil ||
 				a.saved.Peek().CameraStamp != saved.CameraStamp || !a.cameraChanged() {
 				return
 			}
-			if err != nil || plan.Camera.CameraStamp != conn.Stamp ||
-				plan.Target.Drive != conn.Drive || a.pending() || !saved.Equal(a.entries()) {
-				c.Toast(lang(a.english.Peek()).t("请点击同步图标查看相机设置。", "Select Sync to review camera settings."))
+			t := lang(a.english.Peek()).t
+			if a.pending() || !saved.Equal(a.entries()) {
+				c.Toast(t("相机和 Studio 都有修改，点击同步查看差异。", "Changes on both sides. Select Sync to compare."))
 				return
 			}
-			a.applyPlan(plan, false, false)
+			if err != nil || incoming.CameraStamp != conn.Stamp || a.saveLocal(incoming) != nil {
+				c.Toast(t("未能自动读取相机设置，点击同步重试。", "Could not load camera settings. Select Sync to retry."))
+				return
+			}
+			a.useCamera(incoming)
+			a.saved.Set(incoming)
+			c.Toast(t("已自动读取相机设置", "Camera settings loaded automatically"))
 		})
 	}()
+}
+
+func (a *studio) requestEject() {
+	conn := a.connection.Peek()
+	if conn.Root == "" || a.device == nil || a.detect == nil || a.writing || a.importing.Peek() {
+		return
+	}
+	direct := func() { a.ejectStorage(conn.Volume, false) }
+	if !a.pending() && !a.cameraChanged() {
+		direct()
+		return
+	}
+	t := lang(a.english.Peek()).t
+	a.ask(t("弹出前同步吗？", "Sync before ejecting?"),
+		t("直接弹出会保留两边各自的修改。", "Ejecting without syncing keeps changes on each side."),
+		a.cancel(), action{t("直接弹出", "Eject without syncing"), direct},
+		action{t("同步并弹出", "Sync and eject"), func() {
+			a.beginSync(syncRequest{eject: conn.Volume})
+		}})
+}
+
+func (a *studio) ejectStorage(target camera.Volume, synced bool) {
+	t := lang(a.english.Peek()).t
+	c, detect, device := ui.Current(), a.detect, a.device
+	a.probeID++
+	a.busy(t("正在安全弹出相机", "Ejecting camera"), t("请保持 USB 连接。", "Keep the USB cable connected."), func() func() {
+		current, err := detect()
+		if err != nil || current != target {
+			err = camera.ErrTarget
+		} else {
+			err = device.Eject(target.Root, nil)
+		}
+		return func() {
+			if err != nil {
+				a.checkConnection()
+				if errors.Is(err, camera.ErrTarget) {
+					c.Toast(t("相机连接已变化，已停止弹出。", "Connection changed. Eject canceled."))
+					return
+				}
+				a.ask(t("未能弹出相机", "Could not eject camera"),
+					t("请关闭正在使用存储卡的窗口后重试。", "Close any windows using the SD card and try again."),
+					a.cancel(), action{t("重试弹出", "Retry eject"), func() { a.ejectStorage(target, synced) }})
+				return
+			}
+			if a.connection.Peek().Volume == target {
+				a.connection.Set(camera.Connection{})
+			}
+			if synced {
+				c.Toast(t("已同步并安全弹出相机，可以拔线了。", "Synced and ejected. You can disconnect USB."))
+			} else {
+				c.Toast(t("相机已安全弹出，可以拔线了。", "Camera ejected. You can disconnect USB."))
+			}
+		}
+	})
 }
 
 func (a *studio) finishClose() {
@@ -115,7 +183,7 @@ func (a *studio) askToClose() {
 	if a.writing || !a.unsaved() {
 		return
 	}
-	sync := action{t("同步并退出", "Sync and exit"), func() { a.beginSync(true) }}
+	sync := action{t("同步并退出", "Sync and exit"), func() { a.beginSync(syncRequest{exit: true}) }}
 	if a.path == "" {
 		a.ask(t("有更改尚未同步到相机", "Unsynced changes"), t("临时模式不会保存本次更改。", "Temporary mode does not save changes."),
 			a.cancel(), action{t("放弃更改", "Discard"), a.finishClose}, sync)
@@ -144,7 +212,12 @@ func (a *studio) saveDraft(exit bool) {
 	ui.Current().Toast(t("已保存在本机，尚未同步", "Saved locally. Sync pending."))
 }
 
-func (a *studio) beginSync(exit bool) {
+type syncRequest struct {
+	exit  bool
+	eject camera.Volume
+}
+
+func (a *studio) beginSync(req syncRequest) {
 	t := lang(a.english.Peek()).t
 	if a.writing || a.importing.Peek() {
 		return
@@ -153,16 +226,16 @@ func (a *studio) beginSync(exit bool) {
 	local.CameraStamp = a.saved.Peek().CameraStamp
 	scan := &dialog{title: t("正在读取相机设置", "Reading camera settings"), busy: true, actions: []action{a.cancel()}}
 	a.dialog.Set(scan)
-	a.inspect(scan, local, exit, false)
+	a.inspect(scan, local, req, false)
 }
 
 // Recheck only while this exact connection prompt is visible. A cancelled
 // request must never replace another dialog or schedule a write on reconnect.
-func (a *studio) inspect(scan *dialog, local film.Shelf, exit, waiting bool) {
+func (a *studio) inspect(scan *dialog, local film.Shelf, req syncRequest, waiting bool) {
 	c := ui.Current()
 	detect := a.detect
 	if detect == nil {
-		a.syncError(camera.ErrMissing, exit)
+		a.syncError(camera.ErrMissing, req)
 		return
 	}
 	go func() {
@@ -171,25 +244,34 @@ func (a *studio) inspect(scan *dialog, local film.Shelf, exit, waiting bool) {
 			if a.dialog.Peek() != scan {
 				return
 			}
+			if req.eject.Root != "" && (errors.Is(err, camera.ErrMissing) || err == nil && plan.Target != req.eject) {
+				a.checkConnection()
+				a.syncError(camera.ErrTarget, req)
+				return
+			}
 			if errors.Is(err, camera.ErrMissing) {
 				if !waiting {
-					a.syncError(err, exit)
+					a.syncError(err, req)
 					scan = a.dialog.Peek()
 				}
 				time.AfterFunc(time.Second, func() {
 					c.Post(func() {
 						if a.dialog.Peek() == scan && !a.closing {
-							a.inspect(scan, local, exit, true)
+							a.inspect(scan, local, req, true)
 						}
 					})
 				})
 				return
 			}
 			if err != nil {
-				a.syncError(err, exit)
+				a.syncError(err, req)
 				return
 			}
-			a.review(plan, exit)
+			if req.eject.Root != "" && !plan.Conflict && !plan.Target.ReadOnly {
+				a.applyPlan(plan, true, req)
+				return
+			}
+			a.review(plan, req)
 		})
 	}()
 }
@@ -199,11 +281,11 @@ func (l lang) libraryLimitMessage() string {
 		"The camera library holds up to %d entries, one per film scan or LUT. Remove items and sync before adding more. If the card already exceeds the limit, reduce the library with the previous Studio version first."), film.MaxLibraryItems)
 }
 
-func (a *studio) syncError(err error, exit bool) {
+func (a *studio) syncError(err error, req syncRequest) {
 	t := lang(a.english.Peek()).t
 	detail := t("请检查相机连接和存储卡后重试。", "Check the camera connection and SD card, then retry.")
 	title := t("未能同步", "Could not sync")
-	next := action{t("重试", "Retry"), func() { a.beginSync(exit) }}
+	next := action{t("重试", "Retry"), func() { a.beginSync(req) }}
 	switch {
 	case errors.Is(err, camera.ErrMissing):
 		title = t("连接相机", "Connect your camera")
@@ -225,10 +307,10 @@ func (a *studio) syncError(err error, exit bool) {
 	actions := []action{a.cancel()}
 	if a.unsaved() && a.path != "" {
 		label := t("保留在本机", "Keep locally")
-		if exit {
+		if req.exit {
 			label = t("保存并退出", "Save and exit")
 		}
-		actions = append(actions, action{label, func() { a.saveDraft(exit) }})
+		actions = append(actions, action{label, func() { a.saveDraft(req.exit) }})
 	}
 	if errors.Is(err, camera.ErrMissing) && a.detect != nil {
 		a.dialog.Set(&dialog{title: title, detail: detail, busy: true, actions: actions})
@@ -376,10 +458,13 @@ func syncTable(rows []*syncRow, l lang, scroll *ui.ScrollState) {
 	})
 }
 
-func (a *studio) review(p *camera.Plan, exit bool) {
+func (a *studio) review(p *camera.Plan, req syncRequest) {
 	l := lang(a.english.Peek())
 	t := l.t
 	title := t("与相机同步", "Sync with camera")
+	if req.eject.Root != "" {
+		title = t("同步并弹出", "Sync and eject")
+	}
 	detail := "LUMIX DC-G100D  ·  " + p.Target.Drive
 	if p.Conflict && !p.Target.ReadOnly {
 		detail += t("\n尚未与此配置同步。写入将替换相机上的胶片、LUT 和机身偏好。", "\nThis setup hasn’t been synced. Writing replaces camera films, LUTs and preferences.")
@@ -388,7 +473,7 @@ func (a *studio) review(p *camera.Plan, exit bool) {
 	comparison := &dialog{title: title, body: func() { syncTable(rows, l, scroll) }}
 	back := action{t("返回差异列表", "Back to comparison"), func() { a.dialog.Set(comparison) }}
 	actions := []action{a.cancel(), {t("采用相机设置", "Use camera settings"), func() {
-		read := func() { a.applyPlan(p, false, exit) }
+		read := func() { a.applyPlan(p, false, req) }
 		if !a.pending() {
 			read()
 			return
@@ -399,7 +484,7 @@ func (a *studio) review(p *camera.Plan, exit bool) {
 		detail += t("\n存储卡只读。", "\nThe SD card is read-only.")
 	} else {
 		actions = append(actions, action{t("写入相机", "Write to camera"), func() {
-			write := func() { a.applyPlan(p, true, exit) }
+			write := func() { a.applyPlan(p, true, req) }
 			if !p.Conflict {
 				write()
 				return
@@ -411,10 +496,10 @@ func (a *studio) review(p *camera.Plan, exit bool) {
 	a.dialog.Set(comparison)
 }
 
-func (a *studio) applyPlan(p *camera.Plan, write, exit bool) {
+func (a *studio) applyPlan(p *camera.Plan, write bool, req syncRequest) {
 	t := lang(a.english.Peek()).t
 	if !p.Local.Equal(a.entries()) {
-		a.syncError(camera.ErrChanged, exit)
+		a.syncError(camera.ErrChanged, req)
 		return
 	}
 	c := ui.Current()
@@ -429,7 +514,7 @@ func (a *studio) applyPlan(p *camera.Plan, write, exit bool) {
 			if errors.Is(err, camera.ErrMissing) {
 				err = camera.ErrTarget
 			}
-			return func() { a.syncError(err, exit) }
+			return func() { a.syncError(err, req) }
 		}
 		if err := a.saveLocal(result); err != nil {
 			return func() {
@@ -443,7 +528,7 @@ func (a *studio) applyPlan(p *camera.Plan, write, exit bool) {
 		return func() {
 			if probe == a.probeID {
 				a.probeID++
-				a.connection.Set(camera.Connection{Drive: p.Target.Drive, Stamp: result.CameraStamp})
+				a.connection.Set(camera.Connection{Volume: p.Target, Stamp: result.CameraStamp, Installed: a.connection.Peek().Installed})
 			} else {
 				a.checkConnection()
 			}
@@ -451,8 +536,12 @@ func (a *studio) applyPlan(p *camera.Plan, write, exit bool) {
 				a.useCamera(result)
 			}
 			a.saved.Set(result)
-			if exit {
+			if req.exit {
 				a.finishClose()
+				return
+			}
+			if req.eject.Root != "" {
+				a.ejectStorage(p.Target, true)
 				return
 			}
 			if write {
