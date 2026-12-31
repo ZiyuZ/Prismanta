@@ -3,6 +3,8 @@ package main
 import (
 	"time"
 
+	"github.com/ZiyuZ/Prismanta/studio/film"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -880,9 +882,14 @@ func (a *studio) wizardDiagram(l lang, page wizardPage) {
 			label = t("已启用", "Enabled")
 		}
 		if !w.reader {
-			step2 := t("2. 打开菜单重载", "2. Reload in menu")
-			if page.route == removeRoute || w.cardAction != idle || w.configuration.Peek() == 1 || page.disabled || page.route == repairRoute || d.NeedsRecovery() {
+			step2 := t("2. 手动重载固件", "2. Reload firmware")
+			switch {
+			case w.restartRequired(page):
 				step2 = t("2. 关机再开机", "2. Restart camera")
+			case d.Preferences.UpdateMode == film.Auto:
+				step2 = t("2. 等待自动加载", "2. Wait for auto-load")
+			case d.Preferences.UpdateMode == film.OnMenu:
+				step2 = t("2. 打开菜单", "2. Open menu")
 			}
 			unplugCompleteDiagram(l, d.Target.Drive, label, step2)
 			return

@@ -71,7 +71,7 @@ func (w *installation) page(st step) wizardPage {
 		switch {
 		case p.canManage && d.Installed == "":
 			p.route = repairRoute
-		case d != nil && d.Update && !p.same && !p.newer && (st == complete || st == cardWritten) && w.cardAction == idle:
+		case d != nil && d.Update && !p.same && !p.newer && (st == complete || st == cardWritten || st == eject) && w.cardAction == idle:
 			p.route = updateRoute
 		default:
 			p.route = manageRoute
@@ -163,37 +163,35 @@ func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 			return t("重新激活（RAM）", "Reactivate (RAM)"), []string{t("安全弹出", "Eject"), t("进入工程模式", "Service mode"), finish}, 0
 		}
 		return t("重新激活（RAM）", "Reactivate (RAM)"), []string{t("进入工程模式", "Service mode"), finish}, option(p.step == complete)
-	case updateRoute:
-		idx := 1
-		if p.step == connect {
-			idx = 0
-		} else if p.step == complete || p.step == cardWritten {
-			idx = 2
-		}
-		return t("更新存储卡固件", "Update card firmware"), []string{source, t("管理存储卡", "Manage card"), finish}, idx
-	case repairRoute:
-		idx := 1
-		if p.step == connect {
-			idx = 0
-		} else if p.step == complete || p.step == cardWritten {
-			idx = 2
-		}
-		return t("修复存储卡固件", "Repair card firmware"), []string{source, t("管理存储卡", "Manage card"), finish}, idx
-	case removeRoute:
-		idx := 1
-		if p.step == connect {
-			idx = 0
-		} else if p.step == complete || p.step == cardWritten {
-			idx = 2
-		}
-		return t("移除存储卡固件", "Remove card firmware"), []string{source, t("管理存储卡", "Manage card"), finish}, idx
-	default:
-		idx := 1
-		if p.step == connect {
-			idx = 0
-		} else if p.step == complete || p.step == cardWritten {
-			idx = 2
-		}
-		return t("更新与管理存储卡", "Update & manage SD card"), []string{source, t("管理存储卡", "Manage card"), finish}, idx
 	}
+
+	title := t("更新与管理存储卡", "Update & manage SD card")
+	switch p.route {
+	case updateRoute:
+		title = t("更新存储卡固件", "Update card firmware")
+	case repairRoute:
+		title = t("修复存储卡固件", "Repair card firmware")
+	case removeRoute:
+		title = t("移除存储卡固件", "Remove card firmware")
+	}
+	steps := []string{source, t("管理存储卡", "Manage card")}
+	if !reader {
+		steps = append(steps, t("安全弹出", "Eject"))
+	}
+	steps = append(steps, finish)
+	idx := 1
+	switch p.step {
+	case connect:
+		idx = 0
+	case cardWritten, eject:
+		idx = 2
+	case complete:
+		idx = len(steps) - 1
+	}
+	return title, steps, idx
+}
+
+func (w *installation) restartRequired(page wizardPage) bool {
+	return page.route == removeRoute || w.cardAction != idle || w.configuration.Peek() == 1 ||
+		page.disabled || page.route == repairRoute || w.plan != nil && w.plan.NeedsRecovery()
 }

@@ -52,13 +52,14 @@ func (a *studio) wizardPanel(l lang, page wizardPage) {
 				a.cardPanel(l, page)
 				return
 			}
-			if page.step != eject && page.step != manageCard {
+			textOnly := page.step == eject || page.step == cardWritten || page.step == manageCard
+			if !textOnly {
 				ui.Column().Style(s.Width(404), s.Align(s.Center)).Children(func() {
 					a.wizardDiagram(l, page)
 				})
 			}
 			ui.Column().Style(grow, installEnter(13), s.Gap(12), s.FontSize(16),
-				s.When(page.step == eject || page.step == manageCard, s.Align(s.Center), s.TextAlign(s.Center)),
+				s.When(textOnly, s.Align(s.Center), s.TextAlign(s.Center)),
 				s.When(page.step == chooseAction, s.Gap(8))).Children(func() {
 				a.installContent(l, page)
 			})
@@ -410,12 +411,13 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		hint(t("若安装失败，可用 Zadig 为 04DA:2370 绑定 WinUSB。请勿选择存储模式 2372。", "If setup fails, use Zadig for 04DA:2370 only. Do not select storage mode 2372."))
 
 	case cardWritten:
+		heading(t("现在安全弹出相机吗？", "Eject the camera now?"))
 		if w.configuration.Peek() == 1 {
-			heading(t("已写入固件并恢复默认配置", "Firmware written and defaults restored"))
+			ui.Text(t("固件已写入，配置已恢复默认。", "Firmware written and defaults restored."))
 		} else {
-			heading(t("固件已写入", "Firmware written"))
+			ui.Text(t("固件已写入存储卡。", "Firmware written to the SD card."))
 		}
-		ui.Text(t("相机仍保持连接。可以返回 Studio 继续调整，或安全弹出后再拔线。", "The camera is still connected. Return to Studio to make changes or eject before disconnecting USB."))
+		hint(t("如需继续调整，请保持连接。同步后可在 Windows 中安全弹出。", "To keep editing, stay connected. After syncing, eject the camera in Windows."))
 	case complete:
 		if page.route == officialRoute {
 			heading(t("返回向导安装 Prismanta", "Ready to install Prismanta"))
@@ -474,7 +476,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			}
 			ui.Text(l.shortcut(p) + t(" 打开菜单。", " to open the menu."))
 			hint(t("如需开机自动加载，请在向导中选择「安装（持久化）」。", "For automatic loading at startup, choose Install (Persistent)."))
-		} else if w.cardAction != idle || w.configuration.Peek() == 1 || page.disabled || page.route == repairRoute || w.plan != nil && w.plan.NeedsRecovery() {
+		} else if w.restartRequired(page) {
 			switch {
 			case w.cardAction == rollingBack:
 				heading(t("已回退至备份版本 ", "Restored backup ") + "v" + w.plan.Backup)
@@ -482,6 +484,8 @@ func (a *studio) installContent(l lang, page wizardPage) {
 				heading(t("已暂时停用 Prismanta", "Prismanta disabled"))
 			case w.cardAction == toggling:
 				heading(t("已重新启用 Prismanta", "Prismanta enabled"))
+			case !w.reader:
+				heading(t("相机已安全弹出", "Camera safely ejected"))
 			case w.configuration.Peek() == 1:
 				heading(t("已写入固件并恢复默认配置", "Firmware written and defaults restored"))
 			default:
@@ -496,7 +500,11 @@ func (a *studio) installContent(l lang, page wizardPage) {
 				hint(t("这张卡上的 Prismanta 将保持停用。可在「更新与管理存储卡」中重新启用。", "Prismanta stays disabled on this card. Use Update & manage SD card to enable it again."))
 			}
 		} else {
-			heading(t("固件已写入", "Firmware written"))
+			if w.reader {
+				heading(t("固件已写入", "Firmware written"))
+			} else {
+				heading(t("相机已安全弹出", "Camera safely ejected"))
+			}
 			if w.reader {
 				ui.Text(t("安全弹出存储卡，装回已关机的相机后再开机。", "Safely eject the card, insert it while the camera is off, then switch it on."))
 			} else if w.plan != nil && w.plan.Preferences.UpdateMode == film.Auto {
