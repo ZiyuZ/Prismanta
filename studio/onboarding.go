@@ -265,7 +265,7 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 				}
 			})
 		case eject:
-			textButton(nil, t("已手动弹出", "Ejected manually"), a.afterEject)
+			textButton(nil, t("已在 Windows 中弹出相机", "Camera ejected in Windows"), a.afterEject)
 			primary(t("重试弹出", "Retry eject"), a.ejectCamera)
 		case shortcut:
 			primary(t("已确认，进入工程模式", "Confirm and continue"), a.startService)
@@ -279,7 +279,7 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 			primary(t("安装驱动", "Install driver"), a.bindDriver)
 		case cardWritten:
 			textButton(nil, t("继续调整", "Continue editing"), exit)
-			primary(t("安全弹出", "Eject safely"), a.ejectCamera)
+			primary(t("弹出相机", "Eject camera"), a.ejectCamera)
 		case complete:
 			if page.route == officialRoute {
 				primary(t("返回安装与管理", "Back to Install & Manage"), a.openInstaller)

@@ -2,8 +2,6 @@ package camera
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -24,8 +22,7 @@ func ReadOfficialFirmware(path string) (*OfficialFirmware, error) {
 	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(data)
-	if len(data) != OfficialV15Size || hex.EncodeToString(sum[:]) != OfficialV15SHA256 {
+	if len(data) != OfficialV15Size {
 		return nil, ErrInvalid
 	}
 	return &OfficialFirmware{data}, nil

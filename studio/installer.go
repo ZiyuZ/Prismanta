@@ -108,18 +108,11 @@ func (w *installation) cardDisabled() bool {
 }
 
 func (a *studio) openInstaller() {
-	if a.writing || a.importing.Peek() {
-		return
-	}
-	if a.setup != nil && a.setup.resourceCancel != nil {
-		a.setup.resourceCancel()
-	}
-	a.setup = newInstallation()
-	a.flow.Set(chooseAction)
+	a.beginIntent(intentNone)
 }
 
 func (a *studio) beginIntent(intent wizardIntent) {
-	if a.writing {
+	if a.writing || a.importing.Peek() {
 		return
 	}
 	if a.setup != nil && a.setup.resourceCancel != nil {
@@ -133,6 +126,9 @@ func (a *studio) beginIntent(intent wizardIntent) {
 
 func (a *studio) persistenceBaseDir() string {
 	if a.folder != "" {
+		if developmentBuild && filepath.Base(a.folder) == "mygo" && filepath.Base(filepath.Dir(a.folder)) == "target" {
+			return filepath.Join(a.folder, "..", "..", "studio-data")
+		}
 		return a.folder
 	}
 	if dir, err := os.UserConfigDir(); err == nil && dir != "" {

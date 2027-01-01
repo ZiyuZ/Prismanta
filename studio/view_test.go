@@ -193,7 +193,7 @@ func captureWizard(t *testing.T) {
 	a.flow.Set(eject)
 	wait(eject)
 	saveView(t, tt, "eject")
-	click("已手动弹出")
+	click("已在 Windows 中弹出相机")
 	wait(shortcut)
 	click("已确认，开始激活")
 	wait(service)

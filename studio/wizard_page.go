@@ -85,9 +85,6 @@ func (w *installation) page(st step) wizardPage {
 func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 	t := l.t
 	source, finish := t("连接相机", "Connect"), t("完成", "Finish")
-	if p.intent.allowsReader() {
-		source = t("连接存储卡", "Connect")
-	}
 	if reader {
 		source = t("选择存储卡", "Select card")
 	}
@@ -179,7 +176,7 @@ func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 			[]string{source, t("选择配置", "Configure"), t("设置按键", "Fn4 key"), t("临时激活", "Activate"), finish}, idx
 	case reactivateRoute:
 		if p.step == eject {
-			return t("重新激活（RAM）", "Reactivate (RAM)"), []string{t("安全弹出", "Eject"), t("进入工程模式", "Service mode"), finish}, 0
+			return t("重新激活（RAM）", "Reactivate (RAM)"), []string{t("弹出相机", "Eject camera"), t("进入工程模式", "Service mode"), finish}, 0
 		}
 		return t("重新激活（RAM）", "Reactivate (RAM)"), []string{t("进入工程模式", "Service mode"), finish}, option(p.step == complete)
 	}
@@ -195,7 +192,7 @@ func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 	}
 	steps := []string{source, t("管理存储卡", "Manage card")}
 	if !reader {
-		steps = append(steps, t("安全弹出", "Eject"))
+		steps = append(steps, t("弹出相机", "Eject camera"))
 	}
 	steps = append(steps, finish)
 	idx := 1

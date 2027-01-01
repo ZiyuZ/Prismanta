@@ -106,7 +106,7 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 		label = t("正在准备机身安装环境", "Preparing camera for installation")
 		checking = t("正在检查机身状态…", "Checking camera status…")
 	case ejecting:
-		label = t("正在安全弹出存储卡", "Ejecting storage")
+		label = t("正在安全弹出相机", "Ejecting camera")
 	case binding:
 		label = t("正在安装 WinUSB 驱动", "Installing WinUSB driver")
 		detail = t("请在 Windows 提示中确认安装。", "Approve the installation in the Windows prompt.")
@@ -125,9 +125,9 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 				ui.Text(func() string {
 					p := w.transferred.Get()
 					if p.Done == 0 {
-						return t("正在等待 Windows 释放存储卡…", "Waiting for Windows to release the card…")
+						return t("正在等待 Windows 弹出相机…", "Waiting for Windows to eject the camera…")
 					}
-					return fmt.Sprintf(t("存储卡仍在使用中，正在重试（第 %d/%d 次）", "Card in use. Retrying (attempt %d of %d)"), p.Done+1, p.Total)
+					return fmt.Sprintf(t("相机仍被占用，正在重试（第 %d/%d 次）", "Camera in use. Retrying (attempt %d of %d)"), p.Done+1, p.Total)
 				}).Style(muted, s.AlignSelf(s.Center))
 			} else if task == activating || task == deploying || task == stagingLoader || task == stagingRestore || task == stagingOfficial || task == preparingBody {
 				ui.Text(func() string {
@@ -216,7 +216,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 	case officialReview:
 		heading(t("确认写入存储卡", "Confirm SD card"))
 		ui.Text(w.plan.Target.Drive + "   G100DV15.bin").Style(s.FontWeight(s.Bold))
-		ui.Text(t("将已校验的松下官方 V1.5 固件复制到存储卡。", "Copy the verified Panasonic V1.5 firmware to the SD card."))
+		ui.Text(t("将松下官方 V1.5 固件复制到存储卡。", "Copy Panasonic V1.5 firmware to the SD card."))
 		hint(t("请核对盘符，并确认机型为 DC-G100D、机身版本低于 V1.5。", "Check the drive and confirm your DC-G100D is running firmware below V1.5."))
 	case connect:
 		if w.intent.allowsReader() {
@@ -233,7 +233,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		case intentRestoreStock:
 			hint(t("请使用相机格式化过的存储卡。恢复后请用同一张卡连接相机清理恢复文件。", "Use a camera-formatted card. Reconnect the camera with the same card after recovery to remove the restore file."))
 		default:
-			hint(t("安装时 Studio 需通过 USB 与工程模式下的相机通信。", "Studio needs a USB data connection to the camera in service mode during installation."))
+			ui.Text(t("安装全程请将存储卡留在相机内。", "Keep the SD card in the camera throughout setup.")).Style(s.TextColor(dangerText), s.FontWeight(s.Bold))
 		}
 		a.connectionStatus(l, st)
 		ui.Dynamic(func() {
@@ -376,21 +376,24 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		hint(t("请将存储卡装回相机，通过 USB 连接电脑，返回选择「试用（RAM）」或「安装（持久化）」。", "Insert the card in the camera, connect via USB and go back to choose Try Prismanta (RAM) or Install (Persistent)."))
 
 	case eject:
-		heading(t("请安全弹出相机", "Safely eject your camera"))
+		heading(t("请在 Windows 中弹出相机", "Eject the camera in Windows"))
 		switch w.ejectErr {
 		case camera.ErrEjectBusy:
-			ui.Text(fmt.Sprintf(t("尝试 %d 次后，Windows 仍提示存储卡正在使用中。", "Windows reports the card is still in use after %d attempts."), w.transferred.Peek().Total))
+			ui.Text(t("相机正被占用。请关闭正在访问相机的窗口或程序后重试。", "The camera is in use. Close any windows or apps using it and retry."))
 		case camera.ErrTarget:
-			ui.Text(t("无法确认仍是原来的相机和存储卡，已停止自动弹出。", "Cannot verify the original camera and card. Automatic ejection stopped."))
+			ui.Text(t("无法确认是原来的相机，已停止自动弹出。", "Automatic ejection stopped because the camera could not be verified."))
 		case nil:
 		default:
-			ui.Text(t("Windows 未能弹出设备。", "Windows could not eject the device. ") + w.ejectErr.Error())
+			ui.Text(t("Windows 未能弹出相机。", "Windows could not eject the camera. ") + w.ejectErr.Error())
 		}
-		hint(t("请关闭正在使用存储卡的窗口后重试，或在 Windows 中手动弹出相机。", "Close any windows using the SD card and try again, or eject the camera manually in Windows."))
+		if w.ejectErr != camera.ErrTarget {
+			ui.Text(fmt.Sprintf(t("在「此电脑」中右键点击相机驱动器 %s，选择「弹出」。", "In This PC, right-click the camera drive %s and choose Eject."), w.plan.Target.Drive))
+		}
+		hint(t("请保持 USB 连接，等 Windows 提示可以安全移除后再继续。", "Keep USB connected. Continue when Windows says it’s safe to remove the device."))
 
 	case shortcut:
 		if w.plan != nil && !w.plan.Update {
-			ui.Text(t("存储卡已安全弹出，可保持 USB 连接。", "Storage ejected. USB can stay connected.")).Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
+			ui.Text(t("相机已安全弹出，请保持 USB 连接。", "Camera ejected. Keep USB connected.")).Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
 		}
 		heading(t("将 Fn4 设为 AF/AE LOCK", "Assign AF/AE LOCK to Fn4"))
 		ui.Text(t("在拍摄界面按下 Fn4，若左下角显示 AEL，表示设置正确。", "In shooting mode, press Fn4. AEL at the lower left confirms the assignment."))
@@ -418,7 +421,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		if w.configuration.Peek() == 1 {
 			ui.Text(t("固件已写入，配置已恢复默认。", "Firmware written and defaults restored."))
 		} else {
-			ui.Text(t("固件已写入存储卡。", "Firmware written to the SD card."))
+			ui.Text(t("固件已写入。", "Firmware written."))
 			if w.updatedLUTs > 0 {
 				hint(l.lutUpdateResult(w.updatedLUTs))
 			}
@@ -435,7 +438,11 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			} else {
 				ui.Text(t("安装前请先从卡根目录移除 G100DV15.bin。", "Remove G100DV15.bin from the card root before installation."))
 			}
-			hint(t("请先安全弹出存储卡。试用和安装均需用 USB 数据线连接相机。", "Safely eject the card first. Both setup options require a USB data cable."))
+			if w.reader {
+				hint(t("请先安全弹出存储卡。试用和安装均需用 USB 数据线连接相机。", "Safely eject the card first. Both setup options require a USB data cable."))
+			} else {
+				hint(t("请先在 Windows 中安全弹出相机。", "Safely eject the camera in Windows first."))
+			}
 			return
 		}
 		if page.route == restoreStockRoute {
@@ -463,7 +470,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			if w.reader {
 				ui.Text(t("请安全弹出存储卡。", "Safely eject the SD card."))
 			} else {
-				ui.Text(t("存储卡已安全弹出，请拔下 USB 线。", "Storage ejected. Disconnect the USB cable."))
+				ui.Text(t("相机已安全弹出，请拔下 USB 线。", "Camera ejected. Disconnect the USB cable."))
 			}
 			ui.Text(t("如之前使用 RAM 模式，请关机并重新装入电池以清除临时激活。", "If using RAM mode, power off and reinsert the battery to clear temporary activation.")).Style(s.FontWeight(s.Bold))
 			hint(t("资源和设置已保存在卡上的 ", "Library and settings saved on the card in ") + w.archive)

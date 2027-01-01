@@ -19,6 +19,8 @@ func (a *studio) advance(event wizardEvent) {
 	switch event {
 	case beginWizard:
 		switch w.intent {
+		case intentNone:
+			a.flow.Set(chooseAction)
 		case intentOfficial:
 			a.flow.Set(officialVersion)
 		case intentReactivate:

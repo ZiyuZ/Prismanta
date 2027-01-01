@@ -147,7 +147,7 @@ func (a *studio) requestEject() {
 		return
 	}
 	t := lang(a.english.Peek()).t
-	a.ask(t("弹出前同步吗？", "Sync before ejecting?"),
+	a.ask(t("弹出相机前同步吗？", "Sync before ejecting the camera?"),
 		t("直接弹出会保留两边各自的修改。", "Ejecting without syncing keeps changes on each side."),
 		a.cancel(), action{t("直接弹出", "Eject without syncing"), direct},
 		action{t("同步并弹出", "Sync and eject"), func() {
@@ -174,7 +174,7 @@ func (a *studio) ejectStorage(target camera.Volume, synced bool) {
 					return
 				}
 				a.ask(t("未能弹出相机", "Could not eject camera"),
-					t("请关闭正在使用存储卡的窗口后重试。", "Close any windows using the SD card and try again."),
+					t("请关闭正在访问相机的窗口或程序后重试。", "Close any windows or apps using the camera and retry."),
 					a.cancel(), action{t("重试弹出", "Retry eject"), func() { a.ejectStorage(target, synced) }})
 				return
 			}

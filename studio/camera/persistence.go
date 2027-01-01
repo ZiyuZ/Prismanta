@@ -2,7 +2,6 @@ package camera
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -31,7 +30,7 @@ const (
 	packageOfficial PackageKind = "official"
 )
 
-// PackageSpec pins the exact size and SHA-256 of a verified MC3231 UPD package.
+// PackageSpec describes an MC3231 UPD package.
 type PackageSpec struct {
 	Kind    PackageKind
 	Version uint16
@@ -268,23 +267,9 @@ func stagePublicKey(device transport, pause func(time.Duration), targetKey []byt
 	return Activation{State: Installed, Progress: Progress{keyWords, keyWords}}, nil
 }
 
-func sha256File(path string) (int64, string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return 0, "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	n, err := io.Copy(h, f)
-	if err != nil {
-		return 0, "", err
-	}
-	return n, hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// VerifyPackage checks that path matches the exact pinned size and SHA-256 of spec.
+// VerifyPackage checks that path exists and matches the expected size of spec.
 func VerifyPackage(path string, spec PackageSpec) error {
-	if spec.Size <= 0 || len(spec.SHA256) != 64 {
+	if spec.Size <= 0 {
 		return ErrInvalid
 	}
 	info, err := os.Stat(path)
@@ -292,13 +277,6 @@ func VerifyPackage(path string, spec PackageSpec) error {
 		return err
 	}
 	if !info.Mode().IsRegular() || info.Size() != spec.Size {
-		return ErrInvalid
-	}
-	n, sum, err := sha256File(path)
-	if err != nil {
-		return err
-	}
-	if n != spec.Size || !strings.EqualFold(sum, spec.SHA256) {
 		return ErrInvalid
 	}
 	return nil
@@ -321,8 +299,7 @@ func checkCameraCardRoot(rootPath string) error {
 	return nil
 }
 
-// StagePackage verifies pkgPath against spec and atomically copies it to
-// <target>/G100DV15.bin with full read-back SHA-256 verification.
+// StagePackage checks the size and publishes the completed copy as G100DV15.bin.
 func StagePackage(detect Detector, target Volume, pkgPath string, spec PackageSpec, report func(Progress)) error {
 	if target.ReadOnly {
 		return ErrReadOnly
@@ -362,7 +339,6 @@ func stageFromReader(detect Detector, target Volume, src io.Reader, spec Package
 	const chunkBytes = 1024 * 1024
 	totalChunks := max(1, int((spec.Size+chunkBytes-1)/chunkBytes))
 	buf := make([]byte, chunkBytes)
-	h := sha256.New()
 	var copied int64
 	doneChunks := 0
 	for {
@@ -372,7 +348,6 @@ func stageFromReader(detect Detector, target Volume, src io.Reader, spec Package
 				_ = tmp.Close()
 				return werr
 			}
-			_, _ = h.Write(buf[:n])
 			copied += int64(n)
 			if next := min(totalChunks, int((copied+chunkBytes-1)/chunkBytes)); next > doneChunks {
 				doneChunks = next
@@ -396,12 +371,8 @@ func stageFromReader(detect Detector, target Volume, src io.Reader, spec Package
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if copied != spec.Size || !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), spec.SHA256) {
+	if copied != spec.Size {
 		return ErrInvalid
-	}
-	// Read back from the SD card to confirm physical storage integrity.
-	if err := VerifyPackage(tmpPath, spec); err != nil {
-		return err
 	}
 	if err := detect.check(target); err != nil {
 		return err

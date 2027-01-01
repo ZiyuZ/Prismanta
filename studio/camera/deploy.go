@@ -95,7 +95,7 @@ func Prepare(detect Detector, image []byte) (*Deployment, error) {
 	}
 	d.Update = d.LastBoot != "" && d.Existing && d.Installed != ""
 	d.CanRollback = d.Existing && d.Backup != "" && !bytes.Equal(files["FW.BAK"], files["FW.BIN"]) &&
-		(!d.Preferences.VideoSettings() || supportsVideo(files["FW.BAK"])) && (!d.Disabled || supportsPause(files["FW.BAK"]))
+		checkImage(files["FW.BAK"], d.Preferences, d.Disabled, d.prior.layout.hasFilmFavorites()) == nil
 	return d, nil
 }
 
@@ -225,6 +225,25 @@ func (d *Deployment) RestoreDefaults(english, backup bool, report func(Progress)
 
 func supportsVideo(image []byte) bool { return bytes.Contains(image, []byte("\x00PRISM:VIDEO1\x00")) }
 
+func (l layout) hasFilmFavorites() bool {
+	for _, r := range l.rows[:l.films] {
+		if r[9]&1 != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func checkImage(image []byte, p film.Preferences, disabled, favorites bool) error {
+	if favorites && !supportsFavorites(image) {
+		return ErrFavorites
+	}
+	if p.VideoSettings() && !supportsVideo(image) || disabled && !supportsPause(image) {
+		return ErrInstall
+	}
+	return nil
+}
+
 func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Progress)) (film.Shelf, error) {
 	var saved film.Shelf
 	if release.Newer(d.Installed, d.Version) {
@@ -278,11 +297,12 @@ func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Pr
 			saved.CameraStamp = stamp(d.Target, c.index, settings)
 		}
 	}
-	if (!d.Existing || reset) && local.HasFilmFavorites() && !supportsFavorites(d.image) {
-		return saved, ErrFavorites
+	favorites := d.prior.layout.hasFilmFavorites()
+	if !d.Existing || reset {
+		favorites = local.HasFilmFavorites()
 	}
-	if p.VideoSettings() && !supportsVideo(d.image) || d.Disabled && !supportsPause(d.image) {
-		return saved, ErrInstall
+	if err := checkImage(d.image, p, d.Disabled, favorites); err != nil {
+		return saved, err
 	}
 	cfg := config(p, d.before["BOOT.CFG"])
 	if backup {

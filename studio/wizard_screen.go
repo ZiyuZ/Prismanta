@@ -832,7 +832,7 @@ func unplugCompleteDiagram(l lang, drive, statusLabel, step2Label string) {
 				ui.Column().Style(s.Width(bodyStageW), s.Height(bodyCanvasH), s.Padding(14),
 					s.Background(s.Hex("#09090a")), s.TextColor(s.Hex("#ffffff")), s.FontSize(17)).Children(func() {
 					ui.Row().Style(row).Children(func() {
-						ui.Text(t("存储卡", "SD card")+"   "+drive).Style(grow, s.TextColor(s.Hex("#409dff")), s.FontSize(18))
+						ui.Text(t("相机", "Camera")+"   "+drive).Style(grow, s.TextColor(s.Hex("#409dff")), s.FontSize(18))
 						ui.Icon(batteryIcon).Style(s.Width(30), s.Height(30))
 					})
 					ui.Box().Style(grow)
@@ -849,6 +849,22 @@ func unplugCompleteDiagram(l lang, drive, statusLabel, step2Label string) {
 	)
 }
 
+func activationDiagram(l lang, next func()) {
+	tl := ui.NewTimeline(ui.TimelineOptions{})
+	plug := tl.Tween(ui.Tween{To: 1, Duration: 900 * time.Millisecond})
+	hold := tl.Tween(ui.Tween{To: 1, Duration: 2100 * time.Millisecond})
+	ui.DynamicOn(func() bool { return hold.Get() >= 1 }, func(done bool) {
+		if done {
+			next()
+			return
+		}
+		ui.Column().Style(s.Width(bodyStageW), s.Height(bodyStageH), s.Align(s.Center)).Children(func() {
+			usbCableStage(l, plug.Get, true)
+			ui.Text(l.t("拔下 USB 线，再重启相机", "Unplug USB, then restart the camera")).Style(s.FontWeight(s.Bold))
+		})
+	})
+}
+
 func (a *studio) wizardDiagram(l lang, page wizardPage) {
 	t, w := l.t, a.setup
 	d := w.plan
@@ -861,10 +877,17 @@ func (a *studio) wizardDiagram(l lang, page wizardPage) {
 		ui.Image(a.camera).Style(s.Width(404), s.Height(292))
 	case page.step == complete && (page.route == installPersistentRoute || w.activated):
 		p := a.installedPreferences()
-		if d != nil && p.Key == "Fn4" && !p.Hold {
-			prismantaOpenDiagram(l)
+		showMenu := func() {
+			if d != nil && p.Key == "Fn4" && !p.Hold {
+				prismantaOpenDiagram(l)
+			} else {
+				ui.Image(a.camera).Style(s.Width(404), s.Height(292))
+			}
+		}
+		if w.activated {
+			activationDiagram(l, showMenu)
 		} else {
-			ui.Image(a.camera).Style(s.Width(404), s.Height(292))
+			showMenu()
 		}
 	case page.step == connect || page.step == cleanupCard:
 		connectCameraDiagram(l)
