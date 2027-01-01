@@ -287,6 +287,9 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 		active := selected(a.sample.Peek())
 		filmGrid := a.page.Peek() == 1 && a.filmTab.Peek() == filmLibraryTab && a.filmDetail.Peek() == ""
 		ui.Row().Style(row, s.Gap(4)).Children(func() {
+			if !byScene {
+				command(cubeIcon, label(autoSample), func() { choose(autoSample) }).Tooltip(t("为每款胶片固定分配一张内置照片", "Use a consistent sample photo for each film")).Style(s.When(active == autoSample, s.TextColor(s.Palette.Accent)))
+			}
 			command(shuffleIcon, label(randomSample), func() {
 				a.reshufflePhotos()
 				choose(randomSample)
@@ -296,16 +299,11 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 				command(sampleIcon, t("固定这张", "Use this photo"), func() {
 					choose(a.randomPhotoIndex(a.currentLUT()))
 				})
+			} else if !byScene && active == autoSample && !filmGrid {
+				command(sampleIcon, t("固定这张", "Use this photo"), func() { choose(a.filmSampleIndex(a.currentFilmName())) })
 			}
 		})
-		if !byScene {
-			ui.Row().Style(row, s.Gap(4)).Children(func() {
-				command(cubeIcon, label(autoSample), func() { choose(autoSample) }).Tooltip(t("为每款胶片固定分配一张内置照片", "Use a consistent sample photo for each film")).Style(s.When(active == autoSample, s.TextColor(s.Palette.Accent)))
-				if active == autoSample && !filmGrid {
-					command(sampleIcon, t("固定这张", "Use this photo"), func() { choose(a.filmSampleIndex(a.currentFilmName())) })
-				}
-			})
-		} else if !cinema() {
+		if byScene && !cinema() {
 			ui.Row().Style(row, s.Gap(4)).Children(func() {
 				ui.Dynamic(func() {
 					p, item := a.samples.Get(), a.currentLUT().CreatorLook()
