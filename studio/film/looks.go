@@ -31,16 +31,16 @@ const (
 // CreatorLook describes a built-in Cinema or LUMIX Lab look. A saved
 // selection only stores its code and edits, never a second copy of the grid.
 type CreatorLook struct {
-	cinema     bool
-	Code       string      `json:"code"`
-	Title      string      `json:"title"`
-	Creator    string      `json:"creator_name"`
-	Overview   string      `json:"overview"`
-	OverviewZH string      `json:"overview_zh"`
-	Style      string      `json:"photo_style"`
-	Downloads  int         `json:"download_number"`
-	Group      LUTCategory `json:"category"`
-	Table      []byte      `json:"table"`
+	Manufacturer string      `json:"-"`
+	Code         string      `json:"code"`
+	Title        string      `json:"title"`
+	Creator      string      `json:"creator_name"`
+	Overview     string      `json:"overview"`
+	OverviewZH   string      `json:"overview_zh"`
+	Style        string      `json:"photo_style"`
+	Downloads    int         `json:"download_number"`
+	Group        LUTCategory `json:"category"`
+	Table        []byte      `json:"table"`
 }
 
 const (
@@ -138,7 +138,7 @@ var catalogByCode = sync.OnceValues(func() (map[string]*CreatorLook, error) {
 	return byCode, nil
 })
 
-func (l LUT) StudioBuiltin() bool { return l.builtin != nil && l.builtin.cinema }
+func (l LUT) StudioBuiltin() bool { return l.builtin != nil && l.builtin.Manufacturer != "" }
 
 func (l LUT) CreatorLook() *CreatorLook {
 	if l.StudioBuiltin() {

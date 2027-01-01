@@ -102,7 +102,7 @@ const chartHome = -1
 type galleryState struct {
 	query, search                     *ui.Signal[string]
 	adapted                           *ui.Signal[bool]
-	category, order, chart            *ui.Signal[int]
+	category, order, chart, maker     *ui.Signal[int]
 	region                            *ui.Signal[int]
 	tops                              *ui.Signal[*film.Rankings]
 	scroll, overview, listing, cinema *ui.ScrollState
@@ -120,11 +120,18 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 		a.gallery = &galleryState{
 			region: ui.NewSignal(0), tops: ui.NewSignal(&initial),
 			query: ui.NewSignal(""), search: ui.NewSignal(""), adapted: ui.NewSignal(false),
-			category: ui.NewSignal(0), order: ui.NewSignal(0), chart: ui.NewSignal(chartHome),
+			maker: ui.NewSignal(0), category: ui.NewSignal(0), order: ui.NewSignal(0), chart: ui.NewSignal(chartHome),
 			cinema: ui.NewScrollState(), scroll: ui.NewScrollState(), overview: ui.NewScrollState(), listing: ui.NewScrollState(),
 		}
 	}
 	g := a.gallery
+	cinema, _ := film.Cinema() // Validated when opening the shelf.
+	makers := []string{t("全部", "All")}
+	for _, c := range cinema {
+		if !slices.Contains(makers, c.Manufacturer) {
+			makers = append(makers, c.Manufacturer)
+		}
+	}
 	byAuthor := func(item *film.CreatorLook) {
 		g.category.Set(0)
 		g.query.Set(item.Creator)
@@ -198,10 +205,12 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 			}
 			shown := ui.NewMemoFunc(func() []*film.CreatorLook {
 				if tab == cinemaTab {
-					items, _ := film.Cinema() // Already loaded by the shelf catalog.
-					out := make([]*film.CreatorLook, len(items))
-					for i := range items {
-						out[i] = &items[i]
+					maker := g.maker.Get()
+					out := make([]*film.CreatorLook, 0, len(cinema))
+					for i := range cinema {
+						if maker == 0 || cinema[i].Manufacturer == makers[maker] {
+							out = append(out, &cinema[i])
+						}
 					}
 					return out
 				}
@@ -218,7 +227,9 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 			}, slices.Equal)
 			ui.WatchFunc(shown.Get, func(_, prev []*film.CreatorLook) {
 				if prev != nil {
-					if tab == allLUTsTab {
+					if tab == cinemaTab {
+						g.cinema.ScrollTo(0, 0)
+					} else if tab == allLUTsTab {
 						g.scroll.ScrollTo(0, 0)
 					} else {
 						g.listing.ScrollTo(0, 0)
@@ -233,14 +244,14 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 				case tab == discoverTab:
 					a.downloadCharts(l, shown)
 				default:
-					a.lookGrid(l, shown, byAuthor, tab == cinemaTab)
+					a.lookGrid(l, shown, byAuthor, tab == cinemaTab, makers)
 				}
 			})
 		})
 	})
 }
 
-func (a *studio) lookGrid(l lang, shown *ui.Memo[[]*film.CreatorLook], byAuthor func(*film.CreatorLook), cinema bool) {
+func (a *studio) lookGrid(l lang, shown *ui.Memo[[]*film.CreatorLook], byAuthor func(*film.CreatorLook), cinema bool, makers []string) {
 	t := l.t
 	g := a.gallery
 	scroll, label := g.scroll, t("创作者 LUT", "Creator LUTs")
@@ -251,6 +262,8 @@ func (a *studio) lookGrid(l lang, shown *ui.Memo[[]*film.CreatorLook], byAuthor 
 	ui.Row().Style(row, s.Padding(9, 22)).Children(func() {
 		if cinema {
 			libraryHeading(label, func() string { return strconv.Itoa(len(shown.Get())) })
+			divider()
+			ui.Segmented(g.maker, makers...).Label(t("厂商", "Manufacturer"))
 			ui.Box().Style(grow)
 		} else {
 			libraryHeading("LUMIX Lab", func() string { return fmt.Sprintf("%d / %d", len(shown.Get()), len(a.community)) })
