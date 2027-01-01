@@ -2,6 +2,7 @@ package release
 
 import (
 	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -11,7 +12,8 @@ import (
 	"path/filepath"
 )
 
-var files = []string{app, File, File + ".version", "NOVA-LICENSE.txt", "Barlow-OFL.txt", "NotoSansSC-OFL.txt", "README.md", "README.zh-CN.md", "manifest.json"}
+var files = []string{app}
+var legacyFiles = []string{app, File, File + ".version", "NOVA-LICENSE.txt", "Barlow-OFL.txt", "NotoSansSC-OFL.txt", "README.md", "README.zh-CN.md", "manifest.json"}
 
 func archiveName(v string) string {
 	return "Prismanta-Studio-" + v + "-windows-x64.zip"
@@ -35,7 +37,7 @@ func firmwareStamp(v string, image []byte) string {
 }
 
 // Bundle creates the complete Studio distribution and in-app update.
-func Bundle(tag, dir, out string) error {
+func Bundle(tag, dir, out string, legacy bool) error {
 	if !ValidFirmwareVersion(Version) || tag != "v"+Version {
 		return invalid
 	}
@@ -45,6 +47,13 @@ func Bundle(tag, dir, out string) error {
 	}
 	if fw != Version {
 		return fmt.Errorf("firmware %q does not match Studio %q", fw, Version)
+	}
+	exe, err := os.ReadFile(filepath.Join(dir, app))
+	if err != nil {
+		return err
+	}
+	if !bytes.Contains(exe, image) {
+		return errors.New("Studio does not embed the packaged firmware")
 	}
 	if err = os.MkdirAll(out, 0700); err != nil {
 		return err
@@ -57,12 +66,18 @@ func Bundle(tag, dir, out string) error {
 	defer tmp.Close()
 	sum := sha256.New()
 	z := zip.NewWriter(io.MultiWriter(tmp, sum))
-	for _, name := range files {
+	entries := files
+	if legacy {
+		entries = legacyFiles
+	}
+	for _, name := range entries {
 		w, err := z.Create(name)
 		if err != nil {
 			return err
 		}
 		switch name {
+		case app:
+			_, err = w.Write(exe)
 		case File:
 			_, err = w.Write(image)
 		case File + ".version":

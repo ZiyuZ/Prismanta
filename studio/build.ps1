@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('run','test','build','snap')][string]$Mode='run',[string[]]$StudioArgs,[switch]$Package)
+param([ValidateSet('run','test','build','snap')][string]$Mode='run',[string[]]$StudioArgs,[switch]$Package,[string]$Firmware)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = ./studio/target.ps1
@@ -35,10 +35,15 @@ $resource = Join-Path $out 'studio.res'
 $rc = Join-Path $out 'studio.rc'
 $source = Get-Content studio/app.rc -Raw
 $source += "`n10 RCDATA `"$($device.Replace('\','/'))`""
+if ($Package) {
+    if (!$Firmware) { throw 'Package builds require -Firmware' }
+    $image = (Resolve-Path -LiteralPath $Firmware).Path.Replace('\','/')
+    $source += "`n11 RCDATA `"$image`""
+}
 Set-Content -LiteralPath $rc -Value $source -Encoding utf8
 zig rc /i studio /fo $resource $rc
 $flags = @()
-$ldflags = "-H windowsgui -extldflags '`"$resource`"'"
+$ldflags = "-H windowsgui -extldflags '-Wl,--subsystem,windows `"$resource`"'"
 if ($Package) {
     $exe = Join-Path $out 'release/prismanta-studio.exe'
     $flags = @('-tags=studio_release', '-trimpath', '-buildvcs=false')

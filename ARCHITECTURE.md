@@ -10,6 +10,10 @@ The **Prismanta release** workflow is a manual fallback. Run it on main and sele
 
 Local firmware and simulator builds append `+dev.<8 hex digits>` to the firmware version. CMake hashes the firmware sources and build inputs, including uncommitted edits. Studio reads the ID from the image and compares the full version with `BOOT.RUN` before backing up a confirmed boot. Upgrade and downgrade checks compare only the numeric version. The packaging script configures a separate build with `PRISMANTA_DEVELOPMENT=OFF` for both rehearsals and releases.
 
+The first stable release after v0.6.2 retains the nine-entry ZIP for its updater. Later releases ship only prismanta-studio.exe in the ZIP. Packaging checks published version tags for releases and local tags for rehearsals. Users skipping the transition from v0.6.2 need to download Studio manually.
+
+Windows builds embed the driver helper (RCDATA 10) and third-party licenses (20–23). The release build also embeds the matching G100D firmware (11). Development builds read the adjacent BIN to pick up local rebuilds. Manual firmware selection overrides the default in either build.
+
 Studio uses Go and MyGo. The window and event handlers live in `studio/`. The film, camera, simulator and release packages own the library, device protocol, preview and updates. The same assets under `studio/assets/` feed the desktop, simulator and firmware tests.
 
 `builtin_films.nlut` stores film stocks followed by their alternate scans. Preserve family IDs by inserting new main records after the last main record and before the first alternate scan. Family 74 is retired. The pack holds 100 stocks and 205 alternate scans with distinct grids. The v0.6.1 reader remaps old scan positions and retains separate edits on shared grids.

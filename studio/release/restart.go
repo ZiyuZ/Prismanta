@@ -147,7 +147,8 @@ func Started(exe string, updated bool) {
 				return
 			}
 		}
-		for _, name := range files {
+		// The v0.6.2 parent backed up all nine entries before launching us.
+		for _, name := range legacyFiles {
 			if name == app {
 				name = filepath.Base(exe)
 			}

@@ -15,7 +15,7 @@ $build = Join-Path $target 'cmake/g100d-package'
 cmake --preset g100d-arm-gcc -B $build -DPRISMANTA_DEVELOPMENT=OFF
 cmake --build $build
 Copy-Item -LiteralPath (Join-Path $build 'G100DLDR.BIN') -Destination $inputDir
-./studio/build.ps1 -Mode build -Package
+./studio/build.ps1 -Mode build -Package -Firmware (Join-Path $inputDir 'G100DLDR.BIN')
 Copy-Item -LiteralPath (Join-Path $target 'mygo/release/prismanta-studio.exe') -Destination $inputDir
 
 Copy-Item -LiteralPath 'third_party/nova/LICENSE' -Destination (Join-Path $inputDir 'NOVA-LICENSE.txt')
@@ -27,5 +27,16 @@ foreach ($doc in 'README.md','README.zh-CN.md') {
     $text = (Get-Content -LiteralPath $doc -Raw) -replace '(src|srcset)="docs/assets/', '$1="https://raw.githubusercontent.com/ZiyuZ/Prismanta/main/docs/assets/'
     Set-Content -LiteralPath (Join-Path $inputDir $doc) -Value $text -Encoding utf8
 }
-go run ./studio/cmd/package $tag $inputDir $out
+# The first release after v0.6.2 must still satisfy its nine-entry updater.
+$tags = if ($Release) {
+    git ls-remote --tags --refs https://github.com/ZiyuZ/Prismanta.git 'refs/tags/v*' | ForEach-Object { ($_ -split '/')[-1] }
+} else {
+    git tag --list 'v*'
+}
+$previous = $tags | Where-Object {
+    $_ -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' -and
+    [version]$_.Substring(1) -gt [version]'0.6.2' -and [version]$_.Substring(1) -lt [version]$version
+}
+$format = if ($previous) { 'standalone' } else { 'legacy' }
+go run ./studio/cmd/package $tag $inputDir $out $format
 if ($env:GITHUB_OUTPUT) { "packages=$out" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8 }

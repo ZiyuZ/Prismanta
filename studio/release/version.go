@@ -7,7 +7,6 @@ import (
 	"errors"
 	"hash/crc32"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -85,9 +84,6 @@ func Firmware(data []byte) string {
 	}
 	return string(name)
 }
-func BundledFirmware(dir string) ([]byte, error) {
-	return ReadFirmware(filepath.Join(dir, File))
-}
 func ReadFirmware(path string) ([]byte, error) {
 	b, _, err := readImage(path)
 	return b, err
@@ -102,6 +98,10 @@ func readImage(path string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	return validateImage(b)
+}
+
+func validateImage(b []byte) ([]byte, string, error) {
 	v := Firmware(b)
 	n := len(b) - 16
 	if v == "" || n < 8 || string(b[n:n+4]) != "PMFT" ||

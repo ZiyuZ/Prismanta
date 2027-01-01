@@ -255,7 +255,7 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 					})
 				}, false)
 			})
-			group(syncIcon, "Studio "+release.Version, func() {
+			group(syncIcon, "Studio", func() {
 				a.downloadPreference(l)
 				ui.Row().Style(row).Children(func() {
 					a.invertedSetting(t("启动时检查更新", "Check for updates on startup"), &a.settings.ManualUpdates)
@@ -264,6 +264,18 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 						ui.Button(t("清空 Studio 数据…", "Clear Studio data…")).OnClick(a.resetStudio).Disabled(a.importing.Get)
 					}
 					ui.Button(t("检查更新", "Check for updates")).Disabled(a.checking.Get).OnClick(func() { a.checkUpdates(true) })
+				})
+			})
+			group(infoIcon, t("关于", "About"), func() {
+				open := ui.NewSignal(false)
+				ui.Row().Style(row).Children(func() {
+					ui.Text("Prismanta Studio v" + release.Version).Style(grow)
+					ui.Button(t("第三方许可", "Third-party licenses")).OnClick(func() { open.Set(!open.Peek()) })
+				})
+				ui.DynamicOn(open.Get, func(show bool) {
+					if show {
+						licensePanel(l)
+					}
 				})
 			})
 		})

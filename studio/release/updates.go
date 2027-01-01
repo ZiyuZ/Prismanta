@@ -144,15 +144,9 @@ func (u Update) unpack(b []byte) (map[string][]byte, error) {
 		data[f.Name] = body
 		budget -= int64(len(body))
 	}
-	v := Firmware(data[File])
-	if !ValidFirmwareVersion(v) || v != u.Version || u.tag != "v"+v {
-		return nil, invalid
-	}
-	var m manifest
-	if json.Unmarshal(data["manifest.json"], &m) != nil || m != packageManifest(u.tag, v) {
-		return nil, invalid
-	}
-	if !strings.EqualFold(strings.TrimSpace(string(data[File+".version"])), firmwareStamp(v, data[File])) {
+	exe := data[app]
+	if u.tag != "v"+u.Version || !ValidFirmwareVersion(u.Version) ||
+		!bytes.HasPrefix(exe, []byte("MZ")) || !bytes.Contains(exe, []byte("Prismanta v"+u.Version+"\x00PRISM:LIB3\x00")) {
 		return nil, invalid
 	}
 	return data, nil

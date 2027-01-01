@@ -1,2 +1,7 @@
 1 ICON "prismanta.ico"
 1 24 "app.manifest"
+
+20 RCDATA "../third_party/nova/LICENSE"
+21 RCDATA "../third_party/t3mujinpack/LICENSE"
+22 RCDATA "../third_party/nova/OFL-Barlow.txt"
+23 RCDATA "../firmware/core/src/UI_FONT_LICENSE.txt"
