@@ -569,7 +569,7 @@ func (a *studio) connectionStatus(l lang, st step) {
 	}
 	ui.DynamicOn(w.status.Get, func(state string) {
 		if state == "no-image" {
-			ui.Text(t("未找到 Studio 自带固件。请点击下方「选择固件文件」。", "Bundled firmware not found. Click Choose firmware below.")).Style(muted)
+			ui.Text(t("未找到可用的 G100DLDR.BIN。请完整解压 ZIP 后启动 Studio，或手动选择固件。", "G100DLDR.BIN is missing or invalid. Extract the entire ZIP before starting Studio, or choose the firmware file.")).Style(muted)
 			return
 		}
 		if state == "timeout" || state == "error" || state == "busy" {

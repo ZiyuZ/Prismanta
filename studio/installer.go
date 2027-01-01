@@ -173,6 +173,9 @@ func (a *studio) prepareInstallation() func(camera.Detector) (*camera.Deployment
 		if image == nil {
 			var err error
 			image, err = release.BundledFirmware(folder)
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, release.ErrImage
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -364,6 +367,9 @@ func (a *studio) chooseSource(opts *mygo.OpenDialogOptions) {
 				return
 			}
 			switch {
+			case directory && errors.Is(err, release.ErrImage):
+				w.status.Set("no-image")
+				return
 			case err != nil:
 				a.installError(err)
 				if directory {
