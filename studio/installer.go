@@ -68,7 +68,7 @@ type installation struct {
 	status                         *ui.Signal[string]
 	reader, waitRemoval, activated bool
 	reactivating                   bool
-	persistent, restoring, cleaned bool
+	persistent, restoring, restoreStageKey, cleaned bool
 	bodyAlreadyPersistent          bool
 	body                           camera.BodyState
 	localPkgs                      *camera.LocalPackages
@@ -269,7 +269,9 @@ func (a *studio) handleService(state camera.ServiceState) bool {
 	case camera.NeedsDriver:
 		a.flow.Set(driver)
 	case camera.WinUSB:
-		if w.persistent {
+		if w.restoring {
+			a.prepareRestoreBody()
+		} else if w.persistent {
 			a.preparePersistentBody()
 		} else {
 			a.activate()
@@ -813,6 +815,7 @@ func (a *studio) stageLoaderPackage(pkgs *camera.LocalPackages) {
 func (a *studio) startFactoryRestore() {
 	w := a.setup
 	w.restoring = true
+	w.restoreStageKey = !a.dryRun && !camera.HasLocalKey(a.persistenceBaseDir())
 	a.ensureLocalPackages(restoreReview, func(pkgs *camera.LocalPackages) {
 		detect := a.detect
 		target := w.plan.Target
@@ -981,6 +984,8 @@ func (a *studio) ejectCamera() {
 func (a *studio) afterEject() {
 	w := a.setup
 	switch {
+	case w.restoring && w.restoreStageKey:
+		a.startService()
 	case w.restoring || w.intent == intentOfficial:
 		a.flow.Set(cameraUpdate)
 	case w.reactivating:
@@ -1015,6 +1020,11 @@ func (a *studio) startService() {
 	w := a.setup
 	w.status.Set("")
 	a.flow.Set(service)
+}
+
+func (a *studio) restoreViaService() {
+	a.setup.restoreStageKey = true
+	a.startService()
 }
 
 func (a *studio) bindDriver() {
@@ -1059,6 +1069,43 @@ func (a *studio) activate() {
 			}
 			w.activated = true
 			a.flow.Set(complete)
+		}
+	})
+}
+
+func (a *studio) prepareRestoreBody() {
+	w := a.setup
+	var pubKey []byte
+	if w.localPkgs != nil {
+		pubKey = w.localPkgs.PublicKeyLE
+	}
+	a.installTask(preparingBody, func(report func(camera.Progress)) func() {
+		body, err := a.device.InspectBody(pubKey)
+		if err != nil {
+			return func() { a.handleServiceFailure(err) }
+		}
+		if body.StockVersion != 0x0150 {
+			return func() {
+				w.body = body
+				a.handleServiceFailure(camera.ErrActivation)
+			}
+		}
+		res, stageErr := a.device.StagePublicKeyForRestore(pubKey, report)
+		if stageErr != nil {
+			return func() {
+				w.body = body
+				a.handleServiceFailure(stageErr)
+			}
+		}
+		if res.State != camera.Installed {
+			return func() {
+				w.body = body
+				a.handleServiceFailure(camera.ErrActivation)
+			}
+		}
+		return func() {
+			w.body = body
+			a.flow.Set(cameraUpdate)
 		}
 	})
 }

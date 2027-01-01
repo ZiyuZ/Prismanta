@@ -66,12 +66,13 @@ type localKeyFile struct {
 }
 
 type localManifest struct {
-	Model       string `json:"model"`
-	BaseVersion string `json:"base_version"`
-	PublicKeyLE string `json:"public_bytes_le"`
-	LoaderSHA   string `json:"loader_sha256"`
-	RestoreSHA  string `json:"restore_sha256"`
-	Size        int64  `json:"size"`
+	Model          string `json:"model"`
+	BaseVersion    string `json:"base_version"`
+	RestoreVersion string `json:"restore_version"`
+	PublicKeyLE    string `json:"public_bytes_le"`
+	LoaderSHA      string `json:"loader_sha256"`
+	RestoreSHA     string `json:"restore_sha256"`
+	Size           int64  `json:"size"`
 }
 
 func reverseBytes(in []byte) []byte {
@@ -226,6 +227,16 @@ func loadOrCreateLocalKey(persistDir string) (*big.Int, []byte, error) {
 	return d, pub, nil
 }
 
+// HasLocalKey reports whether this machine already has a locally generated
+// persistence signing key (meaning it likely installed Prismanta before).
+func HasLocalKey(baseDir string) bool {
+	if baseDir == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(baseDir, "persistence", "body_key.json"))
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
 // LoadLocalPackages returns the cached locally-built persistence and restore
 // packages if they exist and match their local manifest.
 func LoadLocalPackages(baseDir string) (*LocalPackages, error) {
@@ -242,7 +253,7 @@ func LoadLocalPackages(baseDir string) (*LocalPackages, error) {
 		return nil, err
 	}
 	pub, err := hex.DecodeString(m.PublicKeyLE)
-	if err != nil || len(pub) != 64 || m.Size != OfficialV15Size || len(m.LoaderSHA) != 64 || len(m.RestoreSHA) != 64 {
+	if err != nil || len(pub) != 64 || m.Size != OfficialV15Size || m.RestoreVersion != "0x0153" || len(m.LoaderSHA) != 64 || len(m.RestoreSHA) != 64 {
 		return nil, ErrInvalid
 	}
 	loaderPath := filepath.Join(pDir, "loader", updatePackageName)
@@ -258,7 +269,7 @@ func LoadLocalPackages(baseDir string) (*LocalPackages, error) {
 		LoaderPath:  loaderPath,
 		RestorePath: restorePath,
 		LoaderSpec:  PackageSpec{Kind: PackageLoader, Version: 0x0151, Size: m.Size, SHA256: m.LoaderSHA},
-		RestoreSpec: PackageSpec{Kind: PackageRestore, Version: 0x0152, Size: m.Size, SHA256: m.RestoreSHA},
+		RestoreSpec: PackageSpec{Kind: PackageRestore, Version: 0x0153, Size: m.Size, SHA256: m.RestoreSHA},
 	}, nil
 }
 
@@ -639,7 +650,7 @@ func writeFileAtomic(dst string, data []byte) error {
 // BuildLocalPackagesFromFile verifies the official Panasonic G100D V1.5 file
 // (either G100DV15.zip or extracted G100DV15.bin), generates a machine-local
 // ECDSA P-256 keypair if needed, builds and self-audits both the single-step
-// persistent loader (0x0151) and factory restore (0x0152) packages, and caches
+// persistent loader (0x0151) and factory restore (0x0153) packages, and caches
 // them under <baseDir>/persistence/.
 func BuildLocalPackagesFromFile(baseDir, srcPath string, report func(Progress)) (*LocalPackages, error) {
 	if baseDir == "" {
@@ -720,7 +731,7 @@ func BuildLocalPackagesFromFile(baseDir, srcPath string, report func(Progress)) 
 	}
 	emit(78)
 
-	restorePkg, restorePlain, err := buildUPDContainer(official, plainProg, privD, pubLE, 0x0152, nil)
+	restorePkg, restorePlain, err := buildUPDContainer(official, plainProg, privD, pubLE, 0x0153, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -739,12 +750,13 @@ func BuildLocalPackagesFromFile(baseDir, srcPath string, report func(Progress)) 
 		return nil, err
 	}
 	m := localManifest{
-		Model:       "MC3231",
-		BaseVersion: "0x0150",
-		PublicKeyLE: hex.EncodeToString(pubLE),
-		LoaderSHA:   loaderSHA,
-		RestoreSHA:  restoreSHA,
-		Size:        OfficialV15Size,
+		Model:          "MC3231",
+		BaseVersion:    "0x0150",
+		RestoreVersion: "0x0153",
+		PublicKeyLE:    hex.EncodeToString(pubLE),
+		LoaderSHA:      loaderSHA,
+		RestoreSHA:     restoreSHA,
+		Size:           OfficialV15Size,
 	}
 	mBytes, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
@@ -759,6 +771,6 @@ func BuildLocalPackagesFromFile(baseDir, srcPath string, report func(Progress)) 
 		LoaderPath:  loaderPath,
 		RestorePath: restorePath,
 		LoaderSpec:  PackageSpec{Kind: PackageLoader, Version: 0x0151, Size: OfficialV15Size, SHA256: loaderSHA},
-		RestoreSpec: PackageSpec{Kind: PackageRestore, Version: 0x0152, Size: OfficialV15Size, SHA256: restoreSHA},
+		RestoreSpec: PackageSpec{Kind: PackageRestore, Version: 0x0153, Size: OfficialV15Size, SHA256: restoreSHA},
 	}, nil
 }

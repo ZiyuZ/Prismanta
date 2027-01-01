@@ -854,7 +854,7 @@ func (a *studio) wizardDiagram(l lang, page wizardPage) {
 	d := w.plan
 	switch {
 	case page.step == cameraUpdate:
-		cameraUpdateDiagram(l, w.restoring || page.route == officialRoute, w.reader)
+		cameraUpdateDiagram(l, page.route == officialRoute || (w.restoring && !w.restoreStageKey), w.reader)
 	case page.step == officialVersion:
 		versionDisplayDiagram(l)
 	case page.route == officialRoute && page.step != connect && (page.step != cleanupCard || w.reader):

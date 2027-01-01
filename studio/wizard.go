@@ -299,7 +299,11 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			}
 		} else if w.restoring {
 			heading(t("在相机上完成恢复", "Complete recovery on the camera"))
-			ui.Text(t("1. 拔下 USB 线，关机后再开机，按下背面回放键（▶）。", "1. Disconnect USB, power the camera off and back on, then press Playback (▶).")).Style(s.FontWeight(s.Bold))
+			if w.restoreStageKey {
+				ui.Text(t("1. 保持相机开机（请勿关机），拔下 USB 线，按下背面回放键（▶）。", "1. Keep the camera powered on (do not switch off), disconnect USB, and press Playback (▶).")).Style(s.FontWeight(s.Bold))
+			} else {
+				ui.Text(t("1. 拔下 USB 线，关机后再开机，按下背面回放键（▶）。", "1. Disconnect USB, power the camera off and back on, then press Playback (▶).")).Style(s.FontWeight(s.Bold))
+			}
 		} else {
 			heading(t("在相机上完成机身安装", "Complete installation on the camera"))
 			ui.Text(t("1. 保持相机开机（请勿关机），拔下 USB 线，按下背面回放键（▶）。", "1. Keep the camera powered on (do not switch off), disconnect USB, and press Playback (▶).")).Style(s.FontWeight(s.Bold))

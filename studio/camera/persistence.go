@@ -190,7 +190,28 @@ func runInspectBody(device transport, pause func(time.Duration), targetKey []byt
 	return st, nil
 }
 
+func diffKeySlots(cur, targetKey []byte) ([]int, error) {
+	if len(cur) < 64 || len(targetKey) != 64 {
+		return nil, ErrActivation
+	}
+	var todo []int
+	for i := range keyWords {
+		if le.Uint16(cur[i*2:]) != le.Uint16(targetKey[i*2:]) {
+			todo = append(todo, i)
+		}
+	}
+	return todo, nil
+}
+
 func runStagePublicKey(device transport, pause func(time.Duration), targetKey []byte, report func(Progress)) (Activation, error) {
+	return stagePublicKey(device, pause, targetKey, false, report)
+}
+
+func runStagePublicKeyForRestore(device transport, pause func(time.Duration), targetKey []byte, report func(Progress)) (Activation, error) {
+	return stagePublicKey(device, pause, targetKey, true, report)
+}
+
+func stagePublicKey(device transport, pause func(time.Duration), targetKey []byte, allowForeign bool, report func(Progress)) (Activation, error) {
 	if len(targetKey) != 64 {
 		return Activation{}, ErrActivation
 	}
@@ -205,7 +226,12 @@ func runStagePublicKey(device transport, pause func(time.Duration), targetKey []
 	if err != nil {
 		return Activation{}, err
 	}
-	todo, _, err := classifyKey(keyBlk, targetKey)
+	var todo []int
+	if allowForeign {
+		todo, err = diffKeySlots(keyBlk, targetKey)
+	} else {
+		todo, _, err = classifyKey(keyBlk, targetKey)
+	}
 	if err != nil {
 		return Activation{}, err
 	}
@@ -227,7 +253,12 @@ func runStagePublicKey(device transport, pause func(time.Duration), targetKey []
 	if err != nil {
 		return Activation{State: Interrupted}, err
 	}
-	left, _, err := classifyKey(keyBlk, targetKey)
+	var left []int
+	if allowForeign {
+		left, err = diffKeySlots(keyBlk, targetKey)
+	} else {
+		left, _, err = classifyKey(keyBlk, targetKey)
+	}
 	if err != nil {
 		return Activation{}, err
 	}

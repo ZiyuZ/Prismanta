@@ -38,11 +38,11 @@ type wizardPage struct {
 	step
 	intent                           wizardIntent
 	route                            wizardRoute
-	same, newer, disabled, canManage bool
+	same, newer, disabled, canManage, restoreStageKey bool
 }
 
 func (w *installation) page(st step) wizardPage {
-	p := wizardPage{step: st, intent: w.intent, disabled: w.cardDisabled()}
+	p := wizardPage{step: st, intent: w.intent, disabled: w.cardDisabled(), restoreStageKey: w.restoreStageKey}
 	d := w.plan
 	if d != nil {
 		p.same, p.newer = w.sameVersion(), release.Newer(d.Installed, d.Version)
@@ -111,6 +111,25 @@ func (p wizardPage) steps(l lang, reader bool) (string, []string, int) {
 		return t("升级原厂固件", "Update Panasonic firmware"),
 			[]string{t("查看版本", "Version"), t("准备固件", "Firmware"), t("写入存储卡", "SD card"), t("机身升级", "Update"), t("清理文件", "Clean up"), finish}, idx
 	case restoreStockRoute:
+		if p.restoreStageKey {
+			idx := 0
+			switch p.step {
+			case connect:
+				idx = 1
+			case prepareResources, eject:
+				idx = 2
+			case service, driver:
+				idx = 3
+			case cameraUpdate:
+				idx = 4
+			case cleanupCard:
+				idx = 5
+			case complete:
+				idx = 6
+			}
+			return t("恢复原厂系统", "Restore stock firmware"),
+				[]string{t("确认恢复", "Confirm"), source, t("准备固件", "Firmware"), t("准备机身", "Prepare"), t("机身恢复", "Restore"), t("清理卡文件", "Clean up"), finish}, idx
+		}
 		idx := 0
 		switch p.step {
 		case connect:

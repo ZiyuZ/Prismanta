@@ -225,6 +225,9 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 			if page.route == officialRoute {
 				primary(t("已重启并确认机身为 V1.5", "Restarted and verified V1.5"), a.finishCameraUpdate)
 			} else if w.restoring {
+				if !w.restoreStageKey {
+					textButton(nil, t("无法更新？", "Update rejected?"), a.restoreViaService)
+				}
 				primary(t("相机已重启，下一步", "Camera restarted, next"), a.finishCameraUpdate)
 			} else {
 				primary(t("相机已重启，完成", "Camera restarted, finish"), a.finishCameraUpdate)
@@ -273,7 +276,7 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 		case service:
 			if a.dryRun {
 				primary(t("已进入工程模式", "Service mode ready"), func() {
-					if w.persistent {
+					if w.persistent || w.restoring {
 						a.previewTask(preparingBody)
 					} else {
 						a.previewTask(activating)

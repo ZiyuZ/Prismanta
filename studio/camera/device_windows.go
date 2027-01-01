@@ -51,6 +51,7 @@ type Device interface {
 	Activate(Progress, func(Progress)) (Activation, error)
 	InspectBody([]byte) (BodyState, error)
 	StagePublicKey([]byte, func(Progress)) (Activation, error)
+	StagePublicKeyForRestore([]byte, func(Progress)) (Activation, error)
 	Eject(string, func(Progress)) error
 }
 
@@ -108,6 +109,15 @@ func (d *USB) StagePublicKey(pubKeyLE []byte, report func(Progress)) (result Act
 		return err
 	})
 	d.log("stage-key", result, err)
+	return result, err
+}
+
+func (d *USB) StagePublicKeyForRestore(pubKeyLE []byte, report func(Progress)) (result Activation, err error) {
+	err = d.withUSB(func(device *wire) error {
+		result, err = runStagePublicKeyForRestore(device, time.Sleep, pubKeyLE, report)
+		return err
+	})
+	d.log("stage-key-restore", result, err)
 	return result, err
 }
 
