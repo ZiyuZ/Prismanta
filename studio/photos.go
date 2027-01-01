@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"hash/fnv"
 	"image"
 	"image/color"
 	"image/draw"
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"math/rand/v2"
 	"os"
 
 	assets "github.com/ZiyuZ/Prismanta"
@@ -180,8 +182,9 @@ func (a *studio) sampleCover(item *film.CreatorLook, show func(samplePair)) {
 }
 
 const (
-	autoSample  = -2
-	localSample = -1
+	randomSample = -3
+	autoSample   = -2
+	localSample  = -1
 )
 
 var samplePhotos = [...]struct{ file, zh, en string }{
@@ -217,8 +220,53 @@ func (a *studio) samplePhoto(i int) *photo {
 	return a.photos[i]
 }
 
+// A permutation stays fixed across repaints, detail views and library edits.
+type photoOrder [len(samplePhotos)]int
+
+func shufflePhotos() photoOrder {
+	return photoOrder(rand.Perm(len(samplePhotos)))
+}
+
+func (a *studio) reshufflePhotos() {
+	previous := a.photoOrder.Peek()
+	for {
+		next := shufflePhotos()
+		changed := true
+		for i, n := range next {
+			if previous[i] == n {
+				changed = false
+				break
+			}
+		}
+		if changed {
+			a.photoOrder.Set(next)
+			return
+		}
+	}
+}
+
+func (a *studio) randomPhotoIndex(v film.LUT) int {
+	order := a.photoOrder.Get()
+	if v.StudioBuiltin() {
+		return order[v.PreviewScene()%len(order)]
+	}
+	key := v.Code
+	if key == "" {
+		key = v.Name
+	}
+	if key == "" {
+		key = a.selected.Get()
+	}
+	h := fnv.New32a()
+	h.Write([]byte(key))
+	return order[h.Sum32()%uint32(len(order))]
+}
+
 func (a *studio) lutPhoto(v film.LUT, pair samplePair) *photo {
 	i := a.sample.Get()
+	if i == randomSample || i == autoSample && v.StudioBuiltin() {
+		return a.samplePhoto(a.randomPhotoIndex(v))
+	}
 	if i == autoSample {
 		if pair.before != nil && pair.item == v.CreatorLook() {
 			return pair.before

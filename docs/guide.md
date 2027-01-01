@@ -67,7 +67,7 @@ Click Refresh in **Discover** to update the charts for the selected region and d
 
 Open a LUT to see its base Photo Style and creator notes offline in English or Chinese. Select **Creator sample** in the photo picker to download and cache the original and graded photos. **Auto photo** uses the creator’s cached original when available and otherwise picks a built-in photo for the LUT. **Discover** compares the creator’s original and graded photos. **My LUTs** previews your edits on the original.
 
-**Cinema** lets you compare 12 LUTs offline using the same photo. Click a thumbnail and drag the divider to compare with the original. Click + to add a look to **My LUTs**. After syncing, select it under **Cinematic** in the camera LUT menu. Leave Photo Style on **Default** for V-Log L.
+**Cinema** starts with a different photo for each of the 12 LUTs. Select **Random photos** to shuffle again. To compare looks on a single image, select a thumbnail, open a local photo or choose **Use this photo** in the detail view. Click a thumbnail and drag the divider to compare with the original. Click + to add a look to **My LUTs**. After syncing, select it under **Cinematic** in the camera LUT menu. Leave Photo Style on **Default** for V-Log L.
 
 <p align="center">
   <picture>

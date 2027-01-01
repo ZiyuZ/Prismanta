@@ -220,6 +220,7 @@ func (a *studio) photoToolbar(l lang, isLUT bool) {
 }
 
 var sampleIcon = glyph("M1.5 2.5H14.5V13.5H1.5Z M1.5 11.5L6 7L9 10L11 8L14.5 11.5 M11.5 5.5A1 1 0 1 1 9.5 5.5A1 1 0 1 1 11.5 5.5")
+var shuffleIcon = glyph("M2 4H4C7 4 9 12 12 12H14 M12 10L14 12L12 14 M2 12H4C5 12 6 11 7 9.5 M9 6.5C10 5 11 4 12 4H14 M12 2L14 4L12 6")
 var photoArrow = glyph("M3 6L8 11L13 6")
 
 func (a *studio) photoPicker(l lang, byScene bool) {
@@ -228,7 +229,13 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 	divider()
 	open := ui.NewSignal(false)
 	author := t("作者样片", "Creator sample")
+	cinema := func() bool {
+		return byScene && (a.currentLUT().StudioBuiltin() || a.page.Get() == 2 && a.lutTab.Get() == cinemaTab)
+	}
 	selected := func(i int) int {
+		if i == autoSample && cinema() {
+			return randomSample
+		}
 		if !byScene && i == autoSample {
 			return film.SceneCity
 		}
@@ -236,6 +243,8 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 	}
 	label := func(i int) string {
 		switch i {
+		case randomSample:
+			return t("随机照片", "Random photos")
 		case autoSample:
 			return t("自动选图", "Auto photo")
 		case localSample:
@@ -254,7 +263,13 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 			ui.Spinner().Style(s.Width(16), s.Height(16))
 			ui.Text(t("正在下载", "Downloading"))
 		}, func() {
-			ui.Image(func() ui.ImageSource { return a.currentPhoto().preview }).Fit(ui.Cover).Style(s.Width(30), s.Height(20), s.Radius(3))
+			ui.DynamicOn(func() bool { return selected(a.sample.Get()) == randomSample }, func(random bool) {
+				if random {
+					ui.Icon(shuffleIcon)
+					return
+				}
+				ui.Image(func() ui.ImageSource { return a.currentPhoto().preview }).Fit(ui.Cover).Style(s.Width(30), s.Height(20), s.Radius(3))
+			})
 			ui.Text(func() string {
 				i := selected(a.sample.Get())
 				if i == autoSample && a.samples.Get().before != nil {
@@ -267,7 +282,19 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 	})
 	ui.Popover(button, open, func(panel ui.Element) {
 		panel.Style(s.Padding(6), s.Gap(3))
-		if byScene {
+		active := selected(a.sample.Peek())
+		ui.Row().Style(row, s.Gap(4)).Children(func() {
+			command(shuffleIcon, label(randomSample), func() {
+				a.reshufflePhotos()
+				choose(randomSample)
+			}).Tooltip(t("为每款效果随机选图，再点一次换一组", "Shuffle the sample photos for each look")).Style(s.When(active == randomSample, s.TextColor(s.Palette.Accent)))
+			if active == randomSample && (a.page.Peek() != 2 || a.lutTab.Peek() == myLUTsTab || a.look.Peek() != nil) {
+				command(sampleIcon, t("固定这张", "Use this photo"), func() {
+					choose(a.randomPhotoIndex(a.currentLUT()))
+				})
+			}
+		})
+		if byScene && !cinema() {
 			ui.Row().Style(row, s.Gap(4)).Children(func() {
 				ui.Dynamic(func() {
 					p, item := a.samples.Get(), a.currentLUT().CreatorLook()
@@ -293,7 +320,6 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 				})
 			})
 		}
-		active := selected(a.sample.Peek())
 		const columns = 5
 		for start := 0; start < len(samplePhotos); start += columns {
 			ui.Row().Style(s.Gap(3)).Children(func() {

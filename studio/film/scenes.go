@@ -27,6 +27,13 @@ const (
 // The numeric part of the LUMIX Lab code identifies the look across
 // locales, sorting and download count changes.
 func (v LUT) PreviewScene() int {
+	if v.StudioBuiltin() {
+		for i, spec := range cinemaCatalog {
+			if v.Code == spec.code {
+				return i
+			}
+		}
+	}
 	id, _ := strconv.Atoi(strings.TrimPrefix(v.Code, "lut_"))
 	switch id {
 	case 9, 16, 38, 48, 67, 82, 88, 93, 109, 132, 153, 183, 196, 199:
