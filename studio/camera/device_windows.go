@@ -188,9 +188,72 @@ func (d *USB) DetectService() (ServiceState, error) {
 	return "", ErrTarget
 }
 
+// DriverError separates the API error from the helper exit status. Summary
+// contains no filenames and can be shown in a screenshot.
+type DriverError struct {
+	Summary string
+	cause   error
+}
+
+func (e *DriverError) Error() string { return e.Summary + ": " + e.cause.Error() }
+func (e *DriverError) Unwrap() error { return e.cause }
+
+func driverCode(n uint32) string { return fmt.Sprintf("%d (0x%08X)", n, n) }
+func driverFailure(stage string, err error) error {
+	var code windows.Errno
+	if errors.As(err, &code) {
+		stage += " " + driverCode(uint32(code))
+	}
+	return &DriverError{stage, err}
+}
+
+func driverResult(code uint32, r C.pm_report) error {
+	phases := map[C.DWORD]string{
+		C.PM_UAC: "ShellExecuteEx/runas", C.PM_WAIT: "Wait/GetExitCodeProcess", C.PM_EXIT: "Helper exit (no report)",
+		C.PM_START: "Startup", C.PM_RESOURCE: "Resources", C.PM_CHECK_DEVICE: "Detect", C.PM_DIR: "Staging folder",
+		C.PM_INF: "Write INF", C.PM_KEY: "CNG key", C.PM_CERT: "Create certificate", C.PM_SIGN: "Sign CAT",
+		C.PM_CAT: "Write CAT", C.PM_ROOT: "ROOT", C.PM_PUBLISHER: "TrustedPublisher",
+		C.PM_UPDATE: "UpdateDriverForPlugAndPlayDevicesW", C.PM_VERIFY: "SetupVerifyInfFileW",
+		C.PM_CLEAN: "Cleanup", C.PM_DONE: "Helper exit",
+	}
+	var cause error = windows.Errno(code)
+	if code == 0xe0010001 {
+		cause = ErrCleanup
+	}
+	summary := phases[r.phase] + " " + driverCode(code)
+	if r.phase >= C.PM_START && (r.phase != C.PM_DONE || uint32(r.returned) != code) {
+		summary = "Unexpected exit " + driverCode(code) + " @ " + phases[r.phase]
+	}
+	if r.failure != 0 {
+		api := phases[r.failure] + " " + driverCode(uint32(r.raw))
+		if r.phase == C.PM_DONE && uint32(r.returned) == code && uint32(r.raw) == code {
+			summary = api
+		} else {
+			summary = api + "\n" + summary
+		}
+	}
+	if r.verified != 0 {
+		summary += "\nSetupVerifyInfFileW " + driverCode(uint32(r.verify))
+	}
+	if r.publisher_cleanup != 0 {
+		summary += "\nRemove TrustedPublisher " + driverCode(uint32(r.publisher_cleanup))
+	}
+	if r.root_cleanup != 0 {
+		summary += "\nRemove ROOT " + driverCode(uint32(r.root_cleanup))
+	}
+	return &DriverError{summary, cause}
+}
+
 // The driver is the only elevated executable. Pin the file through UAC so
 // the installer cannot be exchanged between extraction and process start.
-func elevateDriver() (uint32, error) {
+func elevateDriver() (status uint32, failure error) {
+	stage := "Extract helper"
+	defer func() {
+		if failure != nil && stage != "" {
+			failure = driverFailure(stage, failure)
+		}
+	}()
+
 	id, err := windows.FindResource(0, windows.ResourceID(10), windows.RT_RCDATA)
 	if err != nil {
 		return 0, err
@@ -220,6 +283,7 @@ func elevateDriver() (uint32, error) {
 	if err != nil {
 		return 0, err
 	}
+	stage = "Pin helper"
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return 0, err
@@ -234,7 +298,19 @@ func elevateDriver() (uint32, error) {
 	if err != nil || !bytes.Equal(b, data) {
 		return 0, ErrTarget
 	}
-	return uint32(C.pm_elevate((*C.WCHAR)(unsafe.Pointer(p)))), nil
+	stage = ""
+	var report C.pm_report
+	code := uint32(C.pm_elevate((*C.WCHAR)(unsafe.Pointer(p)), &report))
+	if report.phase == C.PM_UAC && code == uint32(windows.ERROR_CANCELLED) {
+		return code, nil
+	}
+	if report.phase != C.PM_UAC && report.phase != C.PM_WAIT {
+		switch windows.Errno(code) {
+		case 0, windows.ERROR_NOT_FOUND, windows.ERROR_SUCCESS_REBOOT_REQUIRED:
+			return code, nil
+		}
+	}
+	return code, driverResult(code, report)
 }
 
 func (d *USB) installDriver() (DriverResult, error) {
@@ -244,15 +320,10 @@ func (d *USB) installDriver() (DriverResult, error) {
 			return "", err
 		}
 		switch windows.Errno(code) {
-		case 0, windows.ERROR_NOT_FOUND:
 		case windows.ERROR_CANCELLED:
 			return DriverCancelled, nil
 		case windows.ERROR_SUCCESS_REBOOT_REQUIRED:
 			return DriverRestart, nil
-		case 0xe0010001:
-			return "", ErrCleanup
-		default:
-			return "", windows.Errno(code)
 		}
 	}
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(350 * time.Millisecond) {
@@ -267,7 +338,7 @@ func (d *USB) installDriver() (DriverResult, error) {
 			break
 		}
 	}
-	return "", windows.ERROR_NOT_READY
+	return "", driverFailure("Detect WinUSB", windows.ERROR_NOT_READY)
 }
 
 var ErrEjectBusy = errors.New("storage still in use")

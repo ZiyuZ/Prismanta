@@ -12,4 +12,5 @@ DWORD pm_setup(pm_usb *,USHORT);
 DWORD pm_write(pm_usb *,BYTE *,ULONG);
 DWORD pm_read(pm_usb *,BYTE *,ULONG,ULONG,ULONG *);
 DWORD pm_eject(WCHAR *,DWORD *,DWORD *);
-DWORD pm_elevate(WCHAR *);
+#include "../driver/report.h"
+DWORD pm_elevate(WCHAR *,pm_report *);

@@ -273,6 +273,14 @@ func (a *studio) handleService(state camera.ServiceState) bool {
 	return true
 }
 
+func driverDetail(err error) string {
+	var detail *camera.DriverError
+	if errors.As(err, &detail) {
+		return "\n\n" + detail.Summary
+	}
+	return ""
+}
+
 func (a *studio) installError(err error) {
 	t := lang(a.english.Peek()).t
 	msg := err.Error()
@@ -283,8 +291,9 @@ func (a *studio) installError(err error) {
 	switch {
 	case errors.Is(err, camera.ErrCleanup):
 		msg = t("驱动证书清理失败，请按照 WinUSB 文档检查 Windows 证书存储。", "Driver certificate cleanup failed. Check Windows certificate stores as described in the WinUSB guide.")
+		msg += driverDetail(err)
 	case a.flow.Peek() == driver:
-		msg = t("请保持相机处于工程模式，重新检测或按指南手动安装。", "Keep the camera in service mode and detect again or use the manual guide.")
+		msg = t("请保持相机处于工程模式，重新检测或按指南手动安装。", "Keep the camera in service mode and detect again or use the manual guide.") + driverDetail(err)
 		a.paused(msg, report, action{t("关闭", "Close"), nil}, action{t("手动安装指南", "Manual guide"), a.driverGuide}, action{t("重新检测", "Detect again"), a.startService})
 		return
 	case errors.Is(err, camera.ErrActivation):

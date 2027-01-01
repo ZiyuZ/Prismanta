@@ -215,17 +215,29 @@ DWORD pm_eject(WCHAR *root,DWORD *expected_node,DWORD *expected_disk) {
     return ERROR_GEN_FAILURE;
 }
 
-DWORD pm_elevate(WCHAR *path) {
+DWORD pm_elevate(WCHAR *path,pm_report *out) {
+    HANDLE channel=pm_channel(path,TRUE);
     SHELLEXECUTEINFOW info={.cbSize=sizeof(info),.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_NOASYNC,
         .lpVerb=L"runas",.lpFile=path,.nShow=SW_HIDE};
     HRESULT hr=CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);
     DWORD code=ERROR_GEN_FAILURE;
+    out->phase=PM_UAC;
     if (!ShellExecuteExW(&info)) code=GetLastError();
     else if (info.hProcess) {
-        if (WaitForSingleObject(info.hProcess,INFINITE)==WAIT_OBJECT_0)
-            GetExitCodeProcess(info.hProcess,&code);
+        out->phase=PM_WAIT;
+        if (WaitForSingleObject(info.hProcess,INFINITE)!=WAIT_OBJECT_0) code=GetLastError();
+        else if (!GetExitCodeProcess(info.hProcess,&code)) code=GetLastError();
+        else {
+            out->phase=PM_EXIT;
+            const pm_report *view=channel ? MapViewOfFile(channel,FILE_MAP_READ,0,0,sizeof(*view)) : NULL;
+            if (view) {
+                if (view->phase>=PM_START && view->phase<=PM_DONE) *out=*view;
+                UnmapViewOfFile(view);
+            }
+        }
         CloseHandle(info.hProcess);
     }
+    if (channel) CloseHandle(channel);
     if (SUCCEEDED(hr)) CoUninitialize();
     return code;
 }
