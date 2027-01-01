@@ -74,6 +74,16 @@ func (rec Record) adjusted(p Tune) Record {
 		rec.table = grid(nil)
 		return rec
 	}
+	if p == (Tune{Strength: p.Strength}) {
+		// Match the firmware's direct node blend, including ties to even.
+		table := grid(nil)
+		for i, base := range table {
+			n := int(base)*(100-p.Strength) + int(rec.table[i])*p.Strength
+			table[i] = byte((n + 49 + (n / 100 & 1)) / 100)
+		}
+		rec.table = table
+		return rec
+	}
 	rec.table = grid(rec.transform(p))
 	return rec
 }

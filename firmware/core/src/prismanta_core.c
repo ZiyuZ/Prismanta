@@ -916,6 +916,21 @@ const uint8_t *prismanta_output_table(const prismanta_app_t *app, uint8_t *dst, 
     const bool log = !app->native_log && (src - PRISMANTA_NLUT_TBL_OFFSET)[20] == 0x8bu;
     if (strength == 100 && !con && !warm && !tint && !app->shadows && !app->highlights && !log) return src;
     if (!dst || capacity < PRISMANTA_NLUT_TBL_BYTES || dst == src) return NULL;
+    // Strength alone is linear in the input grid. Keep out-of-gamut
+    // corners intact instead of clipping them through an RGB round trip.
+    if (!log && !con && !warm && !tint && !app->shadows && !app->highlights) {
+        uint8_t *p = dst;
+        static const uint8_t identity[9] = {0,8,16,24,32,40,48,56,63};
+        for (unsigned i = 0; i < 729u; ++i) {
+            const uint8_t base[3] = {identity[i / 81u], identity[i / 9u % 9u], identity[i % 9u]};
+            for (unsigned c = 0; c < 3u; ++c) {
+                const int32_t n = base[c] * (100 - strength) + *src++ * strength;
+                // Round ties to even to avoid a color bias at half strength.
+                *p++ = (uint8_t)((n + 49 + ((n / 100) & 1)) / 100);
+            }
+        }
+        return dst;
+    }
     static const uint8_t nodes[9] = {0,32,64,96,128,160,192,224,255};
     uint8_t *p = dst;
     for (unsigned i = 0u; i < 729u; ++i) {
