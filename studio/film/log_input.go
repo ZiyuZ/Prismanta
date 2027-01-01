@@ -37,6 +37,10 @@ func cinemaInput(name, title string) (string, logInput) {
 		return "BURANO Warm", sonyInput
 	case "SL3SG3CtoVintage_709.cube":
 		return "BURANO Vintage", sonyInput
+	case "DJI Mavic 4 Pro D-Log to Rec.709 vivid V1.cube":
+		return "Mavic 4 Pro Vivid", djiInput
+	case "DJI Mavic 4 Pro D-Log to Rec.709 V1.cube":
+		return "Mavic 4 Pro", djiInput
 	case "DJI Mavic 3 D-Log to Rec.709 vivid V1.cube":
 		return "Mavic 3 Vivid", djiInput
 	}
@@ -84,7 +88,7 @@ var (
 )
 
 func (in logInput) compose(c *cube) []byte {
-	return grid(func(r, g, b int) (int, int, int) {
+	return fitGrid(func(r, g, b int) (int, int, int) {
 		x, y, z := decodeVLog(r), decodeVLog(g), decodeVLog(b)
 		var input triple
 		for i, m := range in.matrix {

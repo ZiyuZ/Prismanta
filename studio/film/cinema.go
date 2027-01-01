@@ -35,6 +35,8 @@ var cinemaCatalog = [...]struct{ code, name, maker, source, zh, en string }{
 	{"leica_cine", "Leica Cine", "Leica", "Leica · L-Log", "高光柔和，色彩偏淡，适合阴天和窗边人像。", "Soft highlights and muted colors for overcast days and window light."},
 	{"leica_spectra", "Leica Spectra", "Leica", "Leica · L-Log", "暗部略微提亮，适合柔和光线下的人像。", "Slightly lifted shadows for portraits in soft light."},
 	{"mavic3_vivid", "Mavic 3 Vivid", "Hasselblad", "DJI · Hasselblad L2D-20c", "大疆为 Mavic 3 哈苏相机提供的 Vivid 色表，适合海岸和植被。与哈苏 X 系列 HNCS 不同。", "DJI’s Vivid look for the Hasselblad camera on Mavic 3. Suits coastlines and foliage. Distinct from X System HNCS."},
+	{"mavic4_709", "Mavic 4 Pro", "Hasselblad", "DJI · Mavic 4 Pro", "大疆为 Mavic 4 Pro 提供的标准色表，反差柔和，适合日光风景。", "DJI’s standard Mavic 4 Pro conversion with soft contrast for daylight landscapes."},
+	{"mavic4_vivid", "Mavic 4 Pro Vivid", "Hasselblad", "DJI · Mavic 4 Pro", "色彩更浓，适合海岸和晴天的户外场景。", "Richer colors for coastlines and sunny days."},
 	{"sony_s709", "Sony s709", "Sony", "Sony · s709 V200", "肤色偏暖，明暗过渡柔和，适合日常人像。", "Warm skin tones and smooth tonal transitions for everyday portraits."},
 	{"sony_cool", "BURANO Cool", "Sony", "Sony · BURANO", "阴影偏蓝，适合海边和城市夜景。", "Cool shadows for coastal scenes and city nights."},
 	{"sony_warm", "BURANO Warm", "Sony", "Sony · BURANO", "高光偏暖，适合午后和傍晚的人像。", "Warm highlights for afternoon and evening portraits."},

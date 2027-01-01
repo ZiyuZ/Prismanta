@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io/fs"
 	"log"
 	"os"
@@ -54,6 +55,16 @@ func build(root, chineseNotes string) error {
 	if len(catalog) == 0 {
 		return film.ErrEmpty
 	}
+	// Record only the previous published ID so existing cards keep their
+	// selections and separate video grades when the grid changes.
+	old, err := film.Community()
+	if err != nil {
+		return err
+	}
+	previous := map[string]film.CreatorLook{}
+	for _, item := range old {
+		previous[item.Code] = item
+	}
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	compatible := 0
@@ -81,6 +92,15 @@ func build(root, chineseNotes string) error {
 		c.Overview = strings.TrimSpace(c.Overview)
 		c.OverviewZH = strings.TrimSpace(string(zh))
 		c.Table = v.Custom.Table
+		if prior, ok := previous[c.Code]; ok {
+			c.PreviousID = prior.PreviousID
+			if prior.PreviousID == 0 && !bytes.Equal(prior.Table, c.Table) {
+				r, _ := prior.LUT().CameraRecord()
+				h := fnv.New32a()
+				h.Write(r.Pack())
+				c.PreviousID = h.Sum32()
+			}
+		}
 		c.Group = category(c.Code)
 		if v.Adapted() {
 			compatible++

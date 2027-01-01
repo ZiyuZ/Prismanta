@@ -56,6 +56,23 @@ func (p *Plan) HasFilmUpdate(name string) bool {
 	return false
 }
 
+// The released LUMIX Lab tables changed contents but retain their catalog codes.
+func (p *Plan) LUTUpdates() int {
+	ids := make(map[uint32]bool)
+	for _, v := range p.Local.LUTs {
+		if c := v.CreatorLook(); !v.Excluded && c != nil && c.PreviousID != 0 {
+			ids[c.PreviousID] = true
+		}
+	}
+	count := 0
+	for off := indexHeader; off < len(p.before.index); off += indexRowSize {
+		if p.before.index[off+4] == 0 && ids[le.Uint32(p.before.index[off:])] {
+			count++
+		}
+	}
+	return count
+}
+
 func (l *layout) remapSelection(before, after uint32) {
 	for _, id := range []*uint32{&l.active, &l.last, &l.videoActive, &l.videoLast} {
 		if *id == before {
@@ -157,6 +174,11 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 			return c, l, err
 		}
 		r := previous[id]
+		// Preserve both selections and the independent video grade after a refit.
+		if look := v.CreatorLook(); r.id() == 0 && look != nil && look.PreviousID != 0 {
+			r = previous[look.PreviousID]
+			l.remapSelection(look.PreviousID, id)
+		}
 		// A change of input changes the NLUT ID, but keeps the selection.
 		if r.id() == 0 {
 			otherInput := v
@@ -196,6 +218,9 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 	}
 	known := map[uint32]lutInput{}
 	for i, v := range local.LUTs {
+		if look := v.CreatorLook(); look != nil && look.PreviousID != 0 {
+			known[look.PreviousID] = lutInput{i, look.Style == "VLOG"}
+		}
 		for _, log := range []bool{false, true} {
 			v.VLog = log
 			r, _ := v.CameraRecord()

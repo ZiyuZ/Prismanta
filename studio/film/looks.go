@@ -31,6 +31,7 @@ const (
 // CreatorLook describes a built-in Cinema or LUMIX Lab look. A saved
 // selection only stores its code and edits, never a second copy of the grid.
 type CreatorLook struct {
+	PreviousID   uint32      `json:"previous_id,omitempty"` // Card resource in v0.5.3.
 	Manufacturer string      `json:"-"`
 	Code         string      `json:"code"`
 	Title        string      `json:"title"`

@@ -409,6 +409,9 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 	number(t("胶片数量", "Films"), cFilms, lFilms)
 	number(t("LUT 数量", "LUTs"), film.Included(p.Camera.LUTs), film.Included(p.Local.LUTs))
 	number(t("收藏总数", "Favorites"), cQuick, lQuick)
+	if n := p.LUTUpdates(); n > 0 {
+		add(t("LUT 色表", "LUT tables"), fmt.Sprintf(t("%d 款旧版", "%d previous"), n), t("更新色表", "Update tables"))
+	}
 	for _, e := range p.Local.Films {
 		if !e.Excluded && p.HasFilmUpdate(e.Name) {
 			add(t("胶片色表", "Film table")+" · "+e.Name, t("旧版", "Previous"), t("新版", "Updated"))

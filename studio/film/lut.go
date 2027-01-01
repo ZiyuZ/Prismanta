@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -281,8 +282,11 @@ func CameraLUT(data []byte) (LUT, error) {
 	if err != nil {
 		return LUT{}, err
 	}
+	h := fnv.New32a()
+	h.Write(data)
+	id := h.Sum32()
 	for i := range items {
-		if items[i].Style == v.Base && slices.Equal(items[i].Table, v.Custom.Table) {
+		if items[i].Style == v.Base && ((id != 0 && items[i].PreviousID == id) || slices.Equal(items[i].Table, v.Custom.Table)) {
 			return items[i].LUT(), nil
 		}
 	}
