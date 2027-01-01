@@ -289,7 +289,9 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 				a.reshufflePhotos()
 				choose(randomSample)
 			}).Tooltip(t("为每款效果随机选图，再点一次换一组", "Shuffle the sample photos for each look")).Style(s.When(active == randomSample, s.TextColor(s.Palette.Accent)))
-			if active == randomSample && (a.page.Peek() != 2 || a.lutTab.Peek() == myLUTsTab || a.look.Peek() != nil) {
+			filmGrid := a.page.Peek() == 1 && a.filmTab.Peek() == filmLibraryTab && a.filmDetail.Peek() == ""
+			lutGrid := a.page.Peek() == 2 && a.lutTab.Peek() != myLUTsTab && a.look.Peek() == nil
+			if active == randomSample && !filmGrid && !lutGrid {
 				command(sampleIcon, t("固定这张", "Use this photo"), func() {
 					choose(a.randomPhotoIndex(a.currentLUT()))
 				})

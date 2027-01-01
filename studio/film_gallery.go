@@ -15,7 +15,8 @@ const (
 
 func (a *studio) filmWorkspace(l lang, enter s.Attr) {
 	t, filter := l.t, a.browseFilter
-	detail := ui.NewSignal("")
+	detail := a.filmDetail
+	ui.OnCleanup(func() { detail.Set("") })
 	ui.Column().Style(grow, enter, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(row, s.Height(50), s.Padding(0, 16), s.NoShrink(true)).Children(func() {
 			ui.Segmented(a.filmTab, t("胶片库", "Film library"), t("我的胶片", "My films")).FillEqually().Label(t("胶片视图", "Film view")).Style(s.Width(222)).OnChange(func() { detail.Set("") })
@@ -63,9 +64,6 @@ func (a *studio) filmGrid(l lang, detail *ui.Signal[string]) {
 	})
 	scrollRule(a.filmScroll)
 	open := func(name string) {
-		if a.sample.Peek() == randomSample {
-			a.sample.Set(a.randomPhotoIndex(a.currentLUT()))
-		}
 		if a.slots[name].included.Peek() {
 			a.editFilm(name)
 			return
@@ -85,8 +83,8 @@ func (a *studio) filmGrid(l lang, detail *ui.Signal[string]) {
 			f := a.slots[name]
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(6)).Children(func() {
 				galleryPreview(l, name, "", func() { open(name) }, func(original originalOverlay) {
-					preview(func() request { return f.previewRequest(a.currentPhoto().thumb) }, ui.Cover)
-					original(func() ui.ImageSource { return a.currentPhoto().preview })
+					preview(func() request { return f.previewRequest(a.filmPhoto(name).thumb) }, ui.Cover)
+					original(func() ui.ImageSource { return a.filmPhoto(name).preview })
 				})
 				ui.Row().Style(row, s.Gap(6)).Children(func() {
 					ui.Text(name).Tooltip(name).Style(grow, s.MaxLines(1), s.FontSize(14), s.FontWeight(s.Bold))
@@ -99,6 +97,7 @@ func (a *studio) filmGrid(l lang, detail *ui.Signal[string]) {
 
 func (a *studio) editFilm(name string) {
 	a.filmFilter.clear()
+	a.filmDetail.Set("")
 	a.selected.Set(name)
 	a.paneHidden.Set(false)
 	a.filmTab.Set(myFilmsTab)

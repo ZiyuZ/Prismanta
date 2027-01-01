@@ -255,8 +255,13 @@ func (a *studio) randomPhotoIndex(v film.LUT) int {
 		key = v.Name
 	}
 	if key == "" {
-		key = a.selected.Get()
+		key = a.currentFilmName()
 	}
+	return a.randomPhotoFor(key)
+}
+
+func (a *studio) randomPhotoFor(key string) int {
+	order := a.photoOrder.Get()
 	h := fnv.New32a()
 	h.Write([]byte(key))
 	return order[h.Sum32()%uint32(len(order))]
@@ -290,7 +295,30 @@ func (a *studio) currentLUT() film.LUT {
 	return film.LUT{}
 }
 
+func (a *studio) currentFilmName() string {
+	if a.page.Get() == 1 && a.filmTab.Get() == filmLibraryTab {
+		if name := a.filmDetail.Get(); name != "" {
+			return name
+		}
+	}
+	return a.selected.Get()
+}
+
+func (a *studio) filmPhoto(name string) *photo {
+	i := a.sample.Get()
+	switch i {
+	case randomSample:
+		i = a.randomPhotoFor(name)
+	case autoSample:
+		i = film.SceneCity
+	}
+	return a.samplePhoto(i)
+}
+
 func (a *studio) currentPhoto() *photo {
+	if a.page.Get() == 1 || a.page.Get() == 0 && !a.lastLUT.Get() {
+		return a.filmPhoto(a.currentFilmName())
+	}
 	return a.lutPhoto(a.currentLUT(), a.samples.Get())
 }
 
