@@ -63,11 +63,20 @@
   </picture>
 </p>
 
-点击「发现」右上角的刷新按钮可更新当前地区的热榜和下载量。「全部 LUT」的刷新按钮只更新下载量。Studio 会保存刷新结果和时间，打开页面或切换地区时只读取本地数据。
+点击「发现」右上角的刷新按钮可更新当前地区的热榜和下载量。「LUMIX Lab」的刷新按钮只更新下载量。Studio 会保存刷新结果和时间，打开页面或切换地区时只读取本地数据。
 
 打开 LUT 可离线查看基础照片格调和中英文作者介绍。在选图菜单中选择「作者样片」可下载并缓存原图和成片。「自动选图」优先使用已缓存的作者原图，没有时按 LUT 匹配内置照片。「发现」详情页可对比作者的原图和成片，「我的 LUT」在原图上实时预览调整效果。
 
-**ARRI LogC3**　在「我的 LUT」搜索 **ARRI**，即可找到内置的 ARRI Classic 709 和 ARRI 709 v1。已有配置可手动勾选同步。机身格调保持「默认」即可自动切换到 V-Log L。两款均基于 [ARRI 官方 LogC3 LUT Package](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator) v1.2.1 的 Rec.709 转换，按 V-Gamut 和 LogC3 EI 800 适配，预览仅供参考。
+**电影机**　用同一张照片离线比较 12 款 LUT。点击缩略图可拖动分界线对比原图，点击 ＋ 加入「我的 LUT」。同步后在机身 LUT 菜单的「电影感」分类中选择。机身格调保持「默认」即可自动切换到 V-Log L。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cinema-zh-dark.webp" />
+    <img src="assets/cinema-zh-light.webp" alt="电影机 LUT 同图对比" width="900" />
+  </picture>
+</p>
+
+色表来源为 [ARRI LogC3](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator)、[ARRI Look Library](https://www.arri.com/en/learn/image-science/arri-look-files) 和 [Panasonic VariCam](https://pro-av.panasonic.net/en/products/cinema_cameras/previous_models/lut/)。ARRI 的 Rec.709 转换按 V-Gamut 和 LogC3 EI 800 适配，VariCam 使用 V-Log E-E 版本。Studio 预览仅供参考。
 
 勾选「仅显示可自动切换格调的 LUT」可筛出支持自动切换的项目。在「我的 LUT」中，可为每款 LUT 单独选择「机身格调」，同步后生效。标有「近似」的 LUT 会使用相近的格调，标有「待指定」的 LUT 默认保持机身当前格调。
 

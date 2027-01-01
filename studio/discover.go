@@ -93,18 +93,19 @@ func (a *studio) refreshGallery() {
 const (
 	discoverTab = iota
 	allLUTsTab
+	cinemaTab
 	myLUTsTab
 )
 
 const chartHome = -1
 
 type galleryState struct {
-	query, search             *ui.Signal[string]
-	adapted                   *ui.Signal[bool]
-	category, order, chart    *ui.Signal[int]
-	region                    *ui.Signal[int]
-	tops                      *ui.Signal[*film.Rankings]
-	scroll, overview, listing *ui.ScrollState
+	query, search                     *ui.Signal[string]
+	adapted                           *ui.Signal[bool]
+	category, order, chart            *ui.Signal[int]
+	region                            *ui.Signal[int]
+	tops                              *ui.Signal[*film.Rankings]
+	scroll, overview, listing, cinema *ui.ScrollState
 }
 
 func lutCategories(l lang) []string {
@@ -120,7 +121,7 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 			region: ui.NewSignal(0), tops: ui.NewSignal(&initial),
 			query: ui.NewSignal(""), search: ui.NewSignal(""), adapted: ui.NewSignal(false),
 			category: ui.NewSignal(0), order: ui.NewSignal(0), chart: ui.NewSignal(chartHome),
-			scroll: ui.NewScrollState(), overview: ui.NewScrollState(), listing: ui.NewScrollState(),
+			cinema: ui.NewScrollState(), scroll: ui.NewScrollState(), overview: ui.NewScrollState(), listing: ui.NewScrollState(),
 		}
 	}
 	g := a.gallery
@@ -132,8 +133,8 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 	}
 	ui.Column().Style(grow, enter, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(row, s.Height(50), s.Padding(0, 16), s.NoShrink(true)).Children(func() {
-			ui.Segmented(a.lutTab, t("发现", "Discover"), t("全部 LUT", "All LUTs"), t("我的 LUT", "My LUTs")).
-				FillEqually().Label(t("LUT 视图", "LUT view")).Style(s.Width(278)).OnChange(func() { a.look.Set(nil) })
+			ui.Segmented(a.lutTab, t("发现", "Discover"), "LUMIX Lab", t("电影机", "Cinema"), t("我的 LUT", "My LUTs")).
+				FillEqually().Label(t("LUT 视图", "LUT view")).Style(s.Width(384)).OnChange(func() { a.look.Set(nil) })
 			ui.DynamicOn(a.lutTab.Get, func(tab int) {
 				if tab == myLUTsTab {
 					ui.Box().Style(grow)
@@ -145,6 +146,11 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 						back := func() { a.look.Set(nil) }
 						ui.Shortcut(0, ui.KeyEscape, back)
 						command(backIcon, t("返回列表", "Back to list"), back).Tooltip("Esc")
+						return
+					}
+					if tab == cinemaTab {
+						ui.Box().Style(grow)
+						a.photoPicker(l, true)
 						return
 					}
 					query := g.search
@@ -191,6 +197,14 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 				})
 			}
 			shown := ui.NewMemoFunc(func() []*film.CreatorLook {
+				if tab == cinemaTab {
+					items, _ := film.Cinema() // Already loaded by the shelf catalog.
+					out := make([]*film.CreatorLook, len(items))
+					for i := range items {
+						out[i] = &items[i]
+					}
+					return out
+				}
 				opts := film.BrowseOptions{Compatible: g.adapted.Get(), Downloads: a.downloads.Get()}
 				if tab == allLUTsTab {
 					opts.Query, opts.Category, opts.ByName = g.query.Get(), lutGroups[g.category.Get()], g.order.Get() == 1
@@ -219,27 +233,36 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 				case tab == discoverTab:
 					a.downloadCharts(l, shown)
 				default:
-					a.allLUTs(l, shown, byAuthor)
+					a.lookGrid(l, shown, byAuthor, tab == cinemaTab)
 				}
 			})
 		})
 	})
 }
 
-func (a *studio) allLUTs(l lang, shown *ui.Memo[[]*film.CreatorLook], byAuthor func(*film.CreatorLook)) {
+func (a *studio) lookGrid(l lang, shown *ui.Memo[[]*film.CreatorLook], byAuthor func(*film.CreatorLook), cinema bool) {
 	t := l.t
 	g := a.gallery
+	scroll, label := g.scroll, t("创作者 LUT", "Creator LUTs")
+	if cinema {
+		scroll, label = g.cinema, t("电影机 LUT", "Cinema LUTs")
+	}
 	rule()
 	ui.Row().Style(row, s.Padding(9, 22)).Children(func() {
-		libraryHeading("LUMIX Lab", func() string { return fmt.Sprintf("%d / %d", len(shown.Get()), len(a.community)) })
-		divider()
-		a.photoPicker(l, true)
-		ui.Box().Style(grow)
-		indexSelect(g.category, lutCategories(l), t("分类", "Category")).Style(s.MinWidth(0), s.Width(132), s.Padding(6, 10))
-		indexSelect(g.order, []string{t("下载量", "Downloads"), t("名称", "Name")}, t("排序", "Sort by")).Style(s.MinWidth(0), s.Width(116), s.Padding(6, 10))
+		if cinema {
+			libraryHeading(label, func() string { return strconv.Itoa(len(shown.Get())) })
+			ui.Box().Style(grow)
+		} else {
+			libraryHeading("LUMIX Lab", func() string { return fmt.Sprintf("%d / %d", len(shown.Get()), len(a.community)) })
+			divider()
+			a.photoPicker(l, true)
+			ui.Box().Style(grow)
+			indexSelect(g.category, lutCategories(l), t("分类", "Category")).Style(s.MinWidth(0), s.Width(132), s.Padding(6, 10))
+			indexSelect(g.order, []string{t("下载量", "Downloads"), t("名称", "Name")}, t("排序", "Sort by")).Style(s.MinWidth(0), s.Width(116), s.Padding(6, 10))
+		}
 		a.addGalleryButton(l, shown)
 	})
-	scrollRule(g.scroll)
+	scrollRule(scroll)
 	ui.DynamicOn(func() bool { return len(shown.Get()) == 0 }, func(empty bool) {
 		if empty {
 			emptyLooks(l, func() { g.query.Set(""); g.category.Set(0) })
@@ -247,8 +270,13 @@ func (a *studio) allLUTs(l lang, shown *ui.Memo[[]*film.CreatorLook], byAuthor f
 		}
 		grid := ui.GridView(shown, func(c *film.CreatorLook) string { return c.Code }, func(c *film.CreatorLook, _ ui.ListRow) {
 			a.creatorTile(l, c, func() { a.look.Set(c) }, func() { byAuthor(c) })
-		}).CellSize(218, 198).OnActivate(a.look.Set).ItemLabel(func(c *film.CreatorLook) string { return c.Title })
-		grid.Label(t("创作者 LUT", "Creator LUTs")).TrackScroll(g.scroll).Style(grow, s.Gap(6), s.Padding(8, 16, 14))
+		}).OnActivate(a.look.Set).ItemLabel(func(c *film.CreatorLook) string { return c.Title })
+		if cinema {
+			grid.CellSize(264, 204)
+		} else {
+			grid.CellSize(218, 198)
+		}
+		grid.Label(label).TrackScroll(scroll).Style(grow, s.Gap(6), s.Padding(8, 16, 14))
 	})
 }
 
@@ -361,7 +389,7 @@ func (a *studio) creatorTile(l lang, item *film.CreatorLook, open, byAuthor func
 		ui.ButtonBase().Group().Label(t("预览", "Preview")+" · "+item.Title).Style(grow, s.Width(s.Fill), s.Radius(5), s.Overflow(s.Clip), s.Background(s.Palette.Surface)).OnClick(open).Children(func() {
 			v := item.LUT()
 			hover := s.Of(s.Opacity(0), s.GroupHover(s.Opacity(1)), ui.Animate(&ui.Transition{Animation: feedback, Opacity: true}))
-			a.sampleCover(item, func(pair samplePair) {
+			a.sampleCover(v.CreatorLook(), func(pair samplePair) {
 				a.lookImage(item, pair)
 				ui.Image(func() ui.ImageSource {
 					return a.lutPhoto(v, pair).preview
@@ -369,13 +397,19 @@ func (a *studio) creatorTile(l lang, item *film.CreatorLook, open, byAuthor func
 			})
 
 			badge := s.Of(s.Position(s.Absolute), s.Top(7), s.Padding(2, 6), s.FontSize(12), s.Background(s.RGBA(0, 0, 0, .68)), s.TextColor(s.Hex("#ffffff")), s.Radius(3))
-			ui.Text(styleBadge(l, v)).Style(badge, s.Left(7))
+			if !v.StudioBuiltin() {
+				ui.Text(styleBadge(l, v)).Style(badge, s.Left(7))
+			}
 			ui.Text(t("原图", "Original")).Style(badge, s.Right(7), hover)
 		})
 		ui.Row().Style(row, s.Gap(6)).Children(func() {
 			ui.Column().Style(grow, s.Gap(2)).Children(func() {
 				ui.Text(item.Title).Tooltip(item.Title).Style(s.MaxLines(1), s.FontSize(14), s.FontWeight(s.Bold))
 				ui.Row().Style(row, s.Gap(6)).Children(func() {
+					if item.LUT().StudioBuiltin() {
+						ui.Text(item.Creator).Style(small, s.MaxLines(1))
+						return
+					}
 					ui.ButtonBase().Label(item.Creator).Tooltip(item.Creator).Style(grow, muted, s.Align(s.Start), s.Justify(s.Start), s.Hover(s.TextColor(s.Palette.Accent))).OnClick(byAuthor).Children(func() {
 						ui.Text(item.Creator).Style(s.MaxLines(1), s.FontSize(12), s.Width(s.Fill), s.TextAlign(s.Start))
 					})
@@ -453,6 +487,10 @@ func (a *studio) creatorDetail(l lang, item *film.CreatorLook, byAuthor func()) 
 		ui.Column().Style(s.Width(316), s.Padding(18, 18, 0), s.Gap(12)).Children(func() {
 			ui.Text(item.Title).Style(title)
 			ui.Row().Style(row).Children(func() {
+				if v.StudioBuiltin() {
+					ui.Text(item.Creator).Style(small)
+					return
+				}
 				ui.ButtonBase().Style(grow, s.Justify(s.Start), s.TextColor(s.Palette.Accent)).Label(item.Creator).OnClick(byAuthor).Children(func() { ui.Text(item.Creator).Style(s.MaxLines(1)) })
 				ui.Text(func() string {
 					return fmt.Sprintf(t("%s 次下载", "%s downloads"), downloadLabel(item.Count(a.downloads.Get())))
@@ -461,7 +499,11 @@ func (a *studio) creatorDetail(l lang, item *film.CreatorLook, byAuthor func()) 
 			rule()
 			styleInfo(l, v)
 			rule()
-			creatorOverview(l, item)
+			if v.StudioBuiltin() {
+				ui.Column().Style(grow).Children(func() { ui.Text(t(item.OverviewZH, item.Overview)).Style(s.Width(s.Fill), s.LineHeight(1.55)) })
+			} else {
+				creatorOverview(l, item)
+			}
 			ui.Row().Style(footer).Children(func() { a.addLookButton(l, item, true) })
 		})
 	})

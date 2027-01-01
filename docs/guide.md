@@ -63,11 +63,20 @@ Both RAM and persistent installation require a **USB data cable**.
   </picture>
 </p>
 
-Click Refresh in **Discover** to update the charts for the selected region and download counts. In **All LUTs**, Refresh updates only download counts. Studio stores the results and update times locally. Opening a page or switching regions uses the saved or built-in data.
+Click Refresh in **Discover** to update the charts for the selected region and download counts. In **LUMIX Lab**, Refresh updates only download counts. Studio stores the results and update times locally. Opening a page or switching regions uses the saved or built-in data.
 
 Open a LUT to see its base Photo Style and creator notes offline in English or Chinese. Select **Creator sample** in the photo picker to download and cache the original and graded photos. **Auto photo** uses the creator’s cached original when available and otherwise picks a built-in photo for the LUT. **Discover** compares the creator’s original and graded photos. **My LUTs** previews your edits on the original.
 
-**ARRI LogC3** · Search for **ARRI** in **My LUTs** to find ARRI Classic 709 and ARRI 709 v1. Both are included offline. Existing libraries can select them for sync. Leave Photo Style on **Default** for V-Log L. Studio adapts the [ARRI LogC3 LUT Package](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator) v1.2.1 Rec.709 transforms assuming V-Gamut and LogC3 EI 800. The preview is approximate.
+**Cinema** lets you compare 12 LUTs offline using the same photo. Click a thumbnail and drag the divider to compare with the original. Click + to add a look to **My LUTs**. After syncing, select it under **Cinematic** in the camera LUT menu. Leave Photo Style on **Default** for V-Log L.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/cinema-en-dark.webp" />
+    <img src="assets/cinema-en-light.webp" alt="Cinema LUTs compared on one photo" width="900" />
+  </picture>
+</p>
+
+The [ARRI LogC3](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator) and [ARRI Look Library](https://www.arri.com/en/learn/image-science/arri-look-files) Rec.709 transforms assume V-Gamut and LogC3 EI 800. [Panasonic VariCam](https://pro-av.panasonic.net/en/products/cinema_cameras/previous_models/lut/) looks use the V-Log E-E versions. Studio previews are approximate.
 
 Enable **Auto-switch only** to limit results to LUTs with automatic Photo Style switching. In **My LUTs**, choose a **Photo Style** for each LUT and sync to apply. **Approx.** indicates a similar style. **Unassigned** leaves the current camera style in place until you choose one.
 

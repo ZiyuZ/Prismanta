@@ -75,14 +75,6 @@ func loadLUTs(saved []LUT) ([]LUT, error) {
 	if len(saved) > 0 && len(out) == 0 {
 		return FeaturedLUTs.LUTs()
 	}
-	// Make new built-ins available without opting existing shelves into a write.
-	for _, code := range studioCodes {
-		v := lookup[code].LUT()
-		if len(out) < MaxLibraryItems && !slices.ContainsFunc(out, v.SameLook) {
-			v.Excluded = true
-			out = append(out, v)
-		}
-	}
 	return out, nil
 }
 
@@ -294,12 +286,12 @@ func CameraLUT(data []byte) (LUT, error) {
 			return items[i].LUT(), nil
 		}
 	}
-	catalog, err := catalogByCode()
+	items, err = Cinema()
 	if err != nil {
 		return LUT{}, err
 	}
-	for _, code := range studioCodes {
-		if look := catalog[code].LUT(); look.SameLook(v) {
+	for i := range items {
+		if look := items[i].LUT(); look.SameLook(v) {
 			return look, nil
 		}
 	}

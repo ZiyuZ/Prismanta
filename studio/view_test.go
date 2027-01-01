@@ -354,7 +354,7 @@ func captureStudio(t *testing.T) {
 	snap("creator-vlog")
 	click("返回列表")
 	click("返回发现")
-	click("全部 LUT")
+	click("LUMIX Lab")
 	snap("all-luts")
 	a.gallery.scroll.ScrollTo(0, 78)
 	tt.Advance(time.Second)

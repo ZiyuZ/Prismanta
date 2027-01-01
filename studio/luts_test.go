@@ -45,7 +45,7 @@ func TestChartNavigation(t *testing.T) {
 	if !slices.Equal(before, a.lutOrder.Peek()) {
 		t.Fatal("undo did not restore the shelf")
 	}
-	click("全部 LUT")
+	click("LUMIX Lab")
 	g.query.Set("Ontario")
 	g.order.Set(1)
 	tt.Advance(time.Second)
@@ -54,7 +54,7 @@ func TestChartNavigation(t *testing.T) {
 		t.Fatal("gallery changed chart filters")
 	}
 	click("返回发现")
-	click("全部 LUT")
+	click("LUMIX Lab")
 	if g.query.Peek() != "Ontario" || g.order.Peek() != 1 {
 		t.Fatal("lost gallery filters")
 	}

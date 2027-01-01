@@ -82,7 +82,7 @@ Choose a ratio in **Picture → Aspect** to crop JPEGs to the guides. Select **O
 </p>
 
 - **Films** — Search by name, brand or initials. Both `NC` and `CN` find Classic Neg.
-- **Find LUTs** — Browse weekly and monthly LUMIX Lab charts for all looks, photos or videos in **Discover**. Filter by category in **All LUTs**. Click the toolbar thumbnail to compare looks on the same photo.
+- **Find LUTs** — Browse weekly and monthly LUMIX Lab charts for all looks, photos or videos in **Discover**. Filter by category in **LUMIX Lab** or preview ARRI and Panasonic VariCam looks offline in **Cinema**. Click the toolbar thumbnail to compare looks on the same photo.
 - **Organize LUTs** — Click **+** to add a look to **My LUTs**, or import `.cube` files and ZIP archives there. Check the LUTs to sync, drag to reorder them and click the bookmark to add favorites. The G100D uses a 9³ grid, so results may differ from creator samples.
 
 Connect the camera via USB and select **PC (Storage)**. When you reconnect the same card, Studio reads camera changes automatically if there are no pending edits in Studio. If both sides changed, the sync icon lights up. Click it to review the differences. Select **Use camera settings** to bring changes into Studio or **Write to camera** to apply Studio’s films, LUTs, favorites and preferences to the camera.

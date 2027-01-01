@@ -51,11 +51,11 @@ func TestFeaturedWeeklyChart(t *testing.T) {
 		t.Fatal(err)
 	}
 	chart := CachedRankings("global", nil).Select(0, Browse(items, BrowseOptions{Compatible: true}))
-	if len(list) != featuredCount || len(chart) < len(list) || !FeaturedLUTs.Matches(list, len(items)) {
+	if len(list) != featuredCount || len(chart) < weeklyCount || !FeaturedLUTs.Matches(list, len(items)) {
 		t.Fatal("incomplete featured set")
 	}
 	quickLogs := 0
-	for i, lut := range list {
+	for i, lut := range list[:weeklyCount] {
 		if lut.Code != chart[i].Code || lut.Quick != (i < QuickCount) || lut.Quick != lut.DefaultQuick() {
 			t.Fatal("wrong weekly rank or shortcut", i, lut.Name)
 		}

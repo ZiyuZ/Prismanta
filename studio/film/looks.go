@@ -28,9 +28,10 @@ const (
 	Landscape
 )
 
-// CreatorLook is the offline subset of the LUMIX Lab directory. A saved
+// CreatorLook describes a built-in Cinema or LUMIX Lab look. A saved
 // selection only stores its code and edits, never a second copy of the grid.
 type CreatorLook struct {
+	cinema     bool
 	Code       string      `json:"code"`
 	Title      string      `json:"title"`
 	Creator    string      `json:"creator_name"`
@@ -43,7 +44,8 @@ type CreatorLook struct {
 }
 
 const (
-	featuredCount = 37 + len(studioCodes)
+	weeklyCount   = 37
+	featuredCount = weeklyCount + len(featuredCinema)
 	QuickCount    = 6
 )
 
@@ -58,8 +60,8 @@ var featuredLooks = sync.OnceValues(func() ([]string, error) {
 	for _, code := range offlineRankings()["global"][0] {
 		if look := catalog[code]; look != nil && look.LUT().Adapted() {
 			codes = append(codes, code)
-			if len(codes) == featuredCount-len(studioCodes) {
-				return append(codes, studioCodes[:]...), nil
+			if len(codes) == weeklyCount {
+				return append(codes, featuredCinema[:]...), nil
 			}
 		}
 	}
@@ -126,17 +128,17 @@ var catalogByCode = sync.OnceValues(func() (map[string]*CreatorLook, error) {
 	for i := range items {
 		byCode[items[i].Code] = &items[i]
 	}
-	records, err := decodePack("arri.nlut", arriPack)
-	if err != nil || len(records) != len(studioCodes) {
-		return nil, fmt.Errorf("invalid built-in ARRI LUT pack")
+	items, err = Cinema()
+	if err != nil {
+		return nil, err
 	}
-	for i, code := range studioCodes {
-		byCode[code] = &CreatorLook{Code: code, Title: records[i].Name, Creator: "ARRI", Style: "VLOG", Group: Cinematic, Table: records[i].table}
+	for i := range items {
+		byCode[items[i].Code] = &items[i]
 	}
 	return byCode, nil
 })
 
-func (l LUT) StudioBuiltin() bool { return slices.Contains(studioCodes[:], l.Code) }
+func (l LUT) StudioBuiltin() bool { return l.builtin != nil && l.builtin.cinema }
 
 func (l LUT) CreatorLook() *CreatorLook {
 	if l.StudioBuiltin() {
@@ -189,7 +191,7 @@ func (p LUTPreset) Matches(list []LUT, catalogSize int) bool {
 		}
 	}
 	if p == AllLUTs {
-		return count == catalogSize+len(studioCodes)
+		return count == catalogSize+len(cinemaCatalog)
 	}
 	return count == len(codes)
 }
@@ -211,9 +213,12 @@ func (p LUTPreset) LUTs() ([]LUT, error) {
 	}
 	if p == AllLUTs {
 		items, _ := Community()
-		for i := range items {
-			if !slices.Contains(codes, items[i].Code) {
-				list = append(list, items[i].LUT())
+		cinema, _ := Cinema()
+		for _, items := range [][]CreatorLook{items, cinema} {
+			for i := range items {
+				if !slices.Contains(codes, items[i].Code) {
+					list = append(list, items[i].LUT())
+				}
 			}
 		}
 	}
