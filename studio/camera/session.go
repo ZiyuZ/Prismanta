@@ -28,6 +28,7 @@ var ErrActivation = errors.New("unexpected G100D firmware or activation state")
 
 // A mismatched marker alone cannot identify the installed firmware version.
 var ErrVersionMarker = fmt.Errorf("V1.5 marker mismatch: %w", ErrActivation)
+var ErrVersion0151 = fmt.Errorf("%w (read 0x0151)", ErrVersionMarker)
 var ErrRAMState = fmt.Errorf("unexpected RAM state: %w", ErrActivation)
 var ErrRAMVerify = fmt.Errorf("RAM activation verification failed: %w", ErrActivation)
 var ErrRAMTransfer = fmt.Errorf("RAM activation transfer failed: %w", ErrActivation)
@@ -272,6 +273,9 @@ func (s *session) checkAnchor(anchor uint32) error {
 		return io.ErrUnexpectedEOF
 	}
 	if marker := le.Uint16(b[4:]); marker != 0x0150 {
+		if marker == 0x0151 {
+			return ErrVersion0151
+		}
 		return fmt.Errorf("%w (read 0x%04X)", ErrVersionMarker, marker)
 	}
 	return nil

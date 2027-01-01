@@ -296,6 +296,10 @@ func (a *studio) installError(err error) {
 		msg = t("请保持相机处于工程模式，重新检测或使用 Zadig 安装。", "Keep the camera in service mode. Detect again or install with Zadig.") + driverDetail(err)
 		a.paused(msg, report, action{t("关闭", "Close"), nil}, action{lang(a.english.Peek()).zadigLabel(), a.driverGuide}, action{t("重新检测", "Detect again"), a.startService})
 		return
+	case errors.Is(err, camera.ErrVersion0151):
+		msg = t("当前版本暂不支持机身标记 0x0151。相机若显示 V1.5，无需重复升级或拔电池重试。", "Studio does not yet support firmware marker 0x0151. If the camera shows V1.5, there is no need to reinstall the firmware or reinsert the battery.")
+		a.paused(msg, report, action{t("知道了", "OK"), nil})
+		return
 	case errors.Is(err, camera.ErrVersionMarker):
 		msg = t("未能确认机身为 V1.5。请在相机「设置 → 版本显示」中查看。已是 V1.5 无需升级，请重新装入电池后重试。", "Could not confirm V1.5. Check Setup → Version Disp. on the camera. If already on V1.5, skip the update, reinsert the battery and retry.")
 		a.paused(msg, report, action{t("如何查看版本", "How to check"), func() { a.beginIntent(intentOfficial) }}, action{t("知道了", "OK"), nil})
