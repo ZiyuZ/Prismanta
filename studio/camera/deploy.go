@@ -28,6 +28,7 @@ type Deployment struct {
 	image            []byte
 	before           map[string][]byte
 	prior            snapshot
+	updates          map[uint32]film.Record
 }
 
 func capture(root *os.Root) (map[string][]byte, error) {
@@ -80,7 +81,11 @@ func Prepare(detect Detector, image []byte) (*Deployment, error) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err = decodeIndex(s.index); err != nil {
+		idx, err := decodeIndex(s.index)
+		if err != nil {
+			return nil, err
+		}
+		if d.updates, err = catalogUpdates(idx); err != nil {
 			return nil, err
 		}
 		d.prior = s
@@ -187,7 +192,24 @@ func (d *Deployment) RemoveFirmware() (string, error) {
 	return archive, nil
 }
 
-// A normal update leaves the card's library and preferences untouched.
+// The old firmware can save its stale layout once more when closing the
+// menu to reload. Publish a second, higher revision after the final index.
+func (c catalog) deploymentRevisions(before []byte, l layout, settings []byte) ([]cardFile, error) {
+	if l.revision == 0 || l.revision == ^uint32(0) {
+		return nil, ErrInvalid
+	}
+	files, err := c.revisionFiles(before, l, settings)
+	if err != nil {
+		return nil, err
+	}
+	next := bytes.Clone(settings)
+	l.revision++
+	le.PutUint32(next[4:], l.revision)
+	le.PutUint32(next[8:], checksum(next[12:])^l.revision)
+	return append(files, cardFile{fmt.Sprintf("USER%d.DAT", l.revision%2), next}), nil
+}
+
+// A normal update refreshes known built-in LUTs without applying desktop edits.
 func (d *Deployment) Commit(local film.Shelf, backup bool, report func(Progress)) (film.Shelf, error) {
 	return d.commit(local, false, backup, report)
 }
@@ -231,19 +253,10 @@ func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Pr
 		}
 		settings := l.encode()
 		if d.Existing {
-			revision, err = c.revisionFiles(d.prior.index, l, settings)
+			revision, err = c.deploymentRevisions(d.prior.index, l, settings)
 			if err != nil {
 				return saved, err
 			}
-			// Older firmware can save its stale layout to the next slot
-			// when closing the menu to reload. Publish a second valid
-			// revision after the new index is complete so that save loses.
-			l.revision++
-			if l.revision == 0 {
-				return saved, ErrInvalid
-			}
-			settings = l.encode()
-			revision = append(revision, cardFile{fmt.Sprintf("USER%d.DAT", l.revision%2), settings})
 			files = c.resourceFiles()
 		} else {
 			files = c.initialFiles(settings)
@@ -252,8 +265,20 @@ func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Pr
 		saved = local
 		saved.CameraStamp = stamp(d.Target, c.index, settings)
 		saved.Pending = false
+	} else if d.LUTUpdates() > 0 {
+		c, changes, settings, err := d.refreshLUTs(dir)
+		if err != nil {
+			return saved, err
+		}
+		files, revision = c.resourceFiles(), changes
+		// Only advance an already matching desktop baseline. A different
+		// card, a camera-side edit or a pending local draft stays independent.
+		if local.CameraStamp == stamp(d.Target, d.prior.index, d.prior.settings) {
+			saved = local
+			saved.CameraStamp = stamp(d.Target, c.index, settings)
+		}
 	}
-	if local.HasFilmFavorites() && !supportsFavorites(d.image) {
+	if (!d.Existing || reset) && local.HasFilmFavorites() && !supportsFavorites(d.image) {
 		return saved, ErrFavorites
 	}
 	if p.VideoSettings() && !supportsVideo(d.image) || d.Disabled && !supportsPause(d.image) {
@@ -279,12 +304,21 @@ func (d *Deployment) commit(local film.Shelf, reset, backup bool, report func(Pr
 	if err = writer.publish(files...); err != nil {
 		return saved, err
 	}
-	if reset && d.Existing {
+	if !reset && d.LUTUpdates() > 0 {
+		for _, f := range files {
+			if strings.HasSuffix(f.name, ".LUT") {
+				if err := verifyFile(dir, f.name, f.data); err != nil {
+					return saved, err
+				}
+			}
+		}
+	}
+	if len(revision) > 0 {
 		if err = checkSnapshot(dir, d.prior.index, d.prior.settings); err != nil {
 			return saved, err
 		}
 	}
-	if reset {
+	if len(revision) > 0 || reset {
 		revision = append(revision, cardFile{"BOOT.CFG", cfg})
 	} else if err = writer.publish(cardFile{"BOOT.CFG", cfg}); err != nil {
 		return saved, err
@@ -314,12 +348,12 @@ func (d *Deployment) publishImage(writer *cardWriter, image []byte, version stri
 	if err := verifyFile(dir, "FW.BIN", image); err != nil {
 		return err
 	}
-	if err := writer.publish(revision...); err != nil {
-		return err
-	}
-	// Announce the reset only after both settings slots have been read back.
+	// Validate each index before publishing a layout that depends on it.
 	for _, file := range revision {
-		if file.name == "USER0.DAT" || file.name == "USER1.DAT" {
+		if err := writer.publish(file); err != nil {
+			return err
+		}
+		if file.name != "BOOT.CFG" {
 			if err := verifyFile(dir, file.name, file.data); err != nil {
 				return err
 			}

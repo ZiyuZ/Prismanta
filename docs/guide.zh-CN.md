@@ -82,7 +82,7 @@
 
 [Leica](https://leica-camera.com/en-US/photography/cameras/sl/sl3-black/downloads) 使用 L-Log / BT.2020，[Sony Cine](https://sony-cinematography.com/resources/luts/) 使用 S-Log3 / S-Gamut3.Cine。Hasselblad 分类收录了大疆为哈苏相机提供的 [Mavic 3 Vivid](https://www.dji.com/downloads/softwares/transcoding-mavic-3) 和 [Mavic 4 Pro 标准、Vivid](https://www.dji.com/lut)（D-Log / D-Gamut），不代表哈苏 X 系列 HNCS。所有电影机色表均已适配 V-Log L，Studio 预览仅供参考。
 
-**更新色表**　连接相机后，点击同步，将 Studio 的设置写入存储卡即可更新已选的内置 LUT。此前自行导入的 LUT 如需使用新算法，请重新导入原始 `.cube` 文件。
+**更新色表**　在「更新与管理存储卡」中选择「保留配置并更新」，向导会自动更新卡上的旧版内置 LUT，保留排序、收藏和调节参数。自定义 LUT 不受影响。此前自行导入的 LUT 如需使用新算法，请重新导入原始 `.cube` 文件。
 
 勾选「仅显示可自动切换格调的 LUT」可筛出支持自动切换的项目。在「我的 LUT」中，可为每款 LUT 单独选择「机身格调」，同步后生效。标有「近似」的 LUT 会使用相近的格调，标有「待指定」的 LUT 默认保持机身当前格调。
 

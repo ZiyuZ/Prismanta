@@ -91,7 +91,7 @@ func (w *installation) taskPanel(l lang, task installOperation) {
 		label = t("正在清理更新文件", "Removing update files")
 	case deploying:
 		label = t("正在写入固件和资源", "Writing firmware and library")
-		if w.plan != nil && w.plan.Existing && w.configuration.Peek() == 0 {
+		if w.plan != nil && w.plan.Existing && w.configuration.Peek() == 0 && w.plan.LUTUpdates() == 0 {
 			label = t("正在写入固件", "Writing firmware")
 		}
 	case stagingLoader:
@@ -352,6 +352,10 @@ func (a *studio) installContent(l lang, page wizardPage) {
 					hint(t("恢复本版精选胶片、LUT 和默认机身偏好。保留照片和源文件。", "Restore featured films, LUTs and default camera preferences. Photos and source files are kept."))
 					return
 				}
+				if n := d.LUTUpdates(); n > 0 {
+					hint(l.lutUpdateNotice(n))
+					return
+				}
 				language := t("中文", "Chinese")
 				if d.Preferences.English {
 					language = t("英文", "English")
@@ -420,6 +424,9 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			ui.Text(t("固件已写入，配置已恢复默认。", "Firmware written and defaults restored."))
 		} else {
 			ui.Text(t("固件已写入存储卡。", "Firmware written to the SD card."))
+			if w.updatedLUTs > 0 {
+				hint(l.lutUpdateResult(w.updatedLUTs))
+			}
 		}
 		hint(t("选择「继续调整」可保持连接，调整完再从 Studio 标题栏弹出相机。", "Choose Continue editing to stay connected. Eject the camera from the Studio title bar when done."))
 	case complete:
@@ -518,6 +525,9 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			} else {
 				ui.Text(t("请拔下 USB 线，在机身 Prismanta 菜单中选择「设置 → 固件 → 重新加载固件」。", "Disconnect USB and choose Settings → Firmware → Reload firmware in the Prismanta menu."))
 			}
+		}
+		if w.updatedLUTs > 0 {
+			hint(l.lutUpdateResult(w.updatedLUTs))
 		}
 	}
 }

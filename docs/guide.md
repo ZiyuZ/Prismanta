@@ -82,7 +82,7 @@ The [ARRI LogC3](https://www.arri.com/en/software/postproduction-software/legacy
 
 [Leica](https://leica-camera.com/en-US/photography/cameras/sl/sl3-black/downloads) uses L-Log / BT.2020 and [Sony Cine](https://sony-cinematography.com/resources/luts/) uses S-Log3 / S-Gamut3.Cine. The Hasselblad filter includes DJI’s [Mavic 3 Vivid](https://www.dji.com/downloads/softwares/transcoding-mavic-3) and [Mavic 4 Pro standard and Vivid](https://www.dji.com/lut) looks for Hasselblad cameras (D-Log / D-Gamut). These do not reproduce X System HNCS. All Cinema looks are adapted for V-Log L. Studio previews are approximate.
 
-**Updating LUTs** — Connect the camera and use Sync to write your Studio settings to the card. This updates the selected built-in LUTs. To apply the new conversion to a custom LUT, import the original `.cube` file again.
+**Updating LUTs** — In **Update & manage SD card**, choose **Update and keep settings**. The wizard updates older built-in LUTs on the card and keeps their order, favorites and adjustments. Custom LUTs are unchanged. To apply the new conversion to a custom LUT, import the original `.cube` file again.
 
 Enable **Auto-switch only** to limit results to LUTs with automatic Photo Style switching. In **My LUTs**, choose a **Photo Style** for each LUT and sync to apply. **Approx.** indicates a similar style. **Unassigned** leaves the current camera style in place until you choose one.
 

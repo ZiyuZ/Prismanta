@@ -1,9 +1,25 @@
 package main
 
 import (
+	"fmt"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func (l lang) lutUpdateNotice(n int) string {
+	if n == 1 {
+		return l.t("保留配置时将更新 1 款内置 LUT。", "Keeping settings also updates 1 built-in LUT.")
+	}
+	return fmt.Sprintf(l.t("保留配置时将更新 %d 款内置 LUT。", "Keeping settings also updates %d built-in LUTs."), n)
+}
+
+func (l lang) lutUpdateResult(n int) string {
+	if n == 1 {
+		return l.t("已更新 1 款内置 LUT，设置已保留。", "Updated 1 built-in LUT. Settings kept.")
+	}
+	return fmt.Sprintf(l.t("已更新 %d 款内置 LUT，设置已保留。", "Updated %d built-in LUTs. Settings kept."), n)
+}
 
 // Keep card state independent of the firmware selected for writing.
 func (a *studio) cardPanel(l lang, page wizardPage) {
@@ -66,7 +82,11 @@ func (a *studio) cardPanel(l lang, page wizardPage) {
 		}
 		ui.Text(label+d.Version).Style(s.FontSize(22), s.FontWeight(s.Bold))
 		ui.Switch(w.backup, t("写入前备份固件和启动配置", "Back up firmware and boot settings"))
-		ui.Box().Style(s.Height(2))
+		if n := d.LUTUpdates(); n > 0 {
+			ui.Text(l.lutUpdateNotice(n)).Style(muted)
+		} else {
+			ui.Box().Style(s.Height(2))
+		}
 		button := s.Of(s.Height(46), s.Width(s.Fill), s.FontSize(16), s.FontWeight(s.Bold))
 		ui.PrimaryButton(keep).Style(button).OnClick(func() { w.configuration.Set(0); a.deploy() })
 		ui.Button(reset).Style(button, s.TextColor(dangerText), s.BorderColor(s.LightDark(s.Hex("#d59b9d"), s.Hex("#865456")))).OnClick(func() {

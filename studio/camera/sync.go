@@ -249,8 +249,13 @@ func verifyFile(dir *os.Root, name string, data []byte) error {
 // and layout publication, including when a selected film was removed.
 func transitionIndex(before []byte, next catalog) ([]byte, error) {
 	idx := bytes.Clone(next.index)
+	// A firmware update can reuse unchanged resources without rewriting them.
+	present := make(map[uint32]bool)
+	for offset := indexHeader; offset < len(idx); offset += indexRowSize {
+		present[le.Uint32(idx[offset:])] = true
+	}
 	for offset := indexHeader; offset < len(before); offset += indexRowSize {
-		if next.resources[le.Uint32(before[offset:])] == nil {
+		if !present[le.Uint32(before[offset:])] {
 			idx = append(idx, before[offset:offset+indexRowSize]...)
 		}
 	}

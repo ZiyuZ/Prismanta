@@ -58,30 +58,31 @@ const (
 )
 
 type installation struct {
-	intent                         wizardIntent
-	task                           *ui.Signal[installOperation]
-	transferred                    *ui.Signal[camera.Progress]
-	image                          *ui.Signal[[]byte]
-	plan                           *camera.Deployment
-	backup                         *ui.Signal[bool]
-	selection, configuration       *ui.Signal[int]
-	status                         *ui.Signal[string]
-	reader, waitRemoval, activated bool
-	reactivating                   bool
+	intent                                          wizardIntent
+	task                                            *ui.Signal[installOperation]
+	transferred                                     *ui.Signal[camera.Progress]
+	image                                           *ui.Signal[[]byte]
+	plan                                            *camera.Deployment
+	backup                                          *ui.Signal[bool]
+	selection, configuration                        *ui.Signal[int]
+	status                                          *ui.Signal[string]
+	reader, waitRemoval, activated                  bool
+	reactivating                                    bool
 	persistent, restoring, restoreStageKey, cleaned bool
-	bodyAlreadyPersistent          bool
-	body                           camera.BodyState
-	localPkgs                      *camera.LocalPackages
-	official                       *camera.OfficialFirmware
-	resourcePhase, resourceErr     *ui.Signal[string]
-	resourceCancel                 context.CancelFunc
-	resourceAfter                  func(*camera.LocalPackages)
-	resourceBack                   step
-	archive                        string
-	cardAction                     installOperation
-	ejectErr                       error
-	initialPreset                  int
-	generation                     int
+	bodyAlreadyPersistent                           bool
+	body                                            camera.BodyState
+	localPkgs                                       *camera.LocalPackages
+	official                                        *camera.OfficialFirmware
+	resourcePhase, resourceErr                      *ui.Signal[string]
+	resourceCancel                                  context.CancelFunc
+	resourceAfter                                   func(*camera.LocalPackages)
+	resourceBack                                    step
+	archive                                         string
+	cardAction                                      installOperation
+	ejectErr                                        error
+	initialPreset                                   int
+	updatedLUTs                                     int
+	generation                                      int
 }
 
 func newInstallation() *installation {
@@ -674,6 +675,7 @@ func (a *studio) showReview(plan *camera.Deployment, reader bool) {
 		return
 	}
 	w.plan, w.reader = plan, reader
+	w.updatedLUTs = 0
 	if w.intent == intentOfficial {
 		a.flow.Set(officialReview)
 		return
@@ -732,7 +734,7 @@ func (a *studio) startPersistentInstall() {
 	w.persistent = true
 	w.restoring = false
 	a.ensureLocalPackages(review, func(pkgs *camera.LocalPackages) {
-		if w.plan != nil && w.plan.Existing && !w.plan.Corrupted && w.plan.Installed != "" && !w.plan.Update && w.configuration.Peek() == 0 {
+		if w.plan != nil && w.plan.Existing && !w.plan.Corrupted && w.plan.Installed != "" && !w.plan.Update && w.plan.LUTUpdates() == 0 && w.configuration.Peek() == 0 {
 			a.stageLoaderPackage(pkgs)
 			return
 		}
@@ -752,6 +754,9 @@ func (a *studio) deployCard(pkgs *camera.LocalPackages) {
 	var shelf film.Shelf
 	if !w.plan.Existing {
 		shelf = a.installShelf()
+	} else if !reset && w.plan.LUTUpdates() > 0 {
+		// Pass only the saved baseline, never the editor's unsynced changes.
+		shelf = a.saved.Peek()
 	}
 	a.installTask(deploying, func(report func(camera.Progress)) func() {
 		var saved film.Shelf
@@ -769,11 +774,16 @@ func (a *studio) deployCard(pkgs *camera.LocalPackages) {
 			saveErr = a.saveLocal(saved)
 		}
 		return func() {
+			if !reset {
+				w.updatedLUTs = w.plan.LUTUpdates()
+			}
 			if saved.CameraStamp != "" {
 				if reset {
 					a.resetPreview()
 				}
-				a.useCamera(saved)
+				if !w.plan.Existing || reset {
+					a.useCamera(saved)
+				}
 				a.saved.Set(saved)
 				a.localSaveFailed = saveErr != nil
 				if saveErr != nil {
