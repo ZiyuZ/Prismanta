@@ -47,7 +47,7 @@ func (a *studio) downloadPreference(l lang) {
 						})
 					}
 				})
-				ui.Text(t("仅用于 Prismanta 更新包。版本和 SHA-256 校验值始终从 GitHub 获取。", "For Prismanta updates only. Versions and SHA-256 digests always come from GitHub.")).Style(muted)
+				ui.Text(t("仅用于 Prismanta 更新包。版本信息始终从 GitHub 获取。", "For Prismanta updates only. Release metadata always comes from GitHub.")).Style(muted)
 				ui.Row().Style(row, s.Justify(s.End)).Children(func() {
 					ui.Button(t("取消", "Cancel")).OnClick(func() { a.dialog.Set(nil) })
 					ui.PrimaryButton(t("保存线路", "Save source")).Disabled(func() bool { return !valid() }).OnClick(func() {
@@ -136,7 +136,7 @@ func (a *studio) installUpdate(u release.Update) {
 					return t("正在连接…", "Connecting…")
 				}
 				if p.Done == p.Total {
-					return t("正在校验并安装…", "Verifying and installing…")
+					return t("正在安装…", "Installing…")
 				}
 				return fmt.Sprintf("%s   %.2f / %.2f MiB   %.1f KiB/s", p.Host, float64(p.Done)/(1<<20), float64(p.Total)/(1<<20), p.BytesPerSecond/1024)
 			}).Style(grow, muted)
@@ -159,15 +159,11 @@ func (a *studio) installUpdate(u release.Update) {
 				return
 			}
 			if err != nil {
-				detail := err.Error()
 				if errors.Is(err, release.ErrInterruptedUpdate) {
 					a.notice(t("上次更新未清理完成", "Previous update still present"), t("请关闭其他 Studio 窗口后重试。若仍无法更新，请将完整安装包解压到新目录运行，保留原目录中的 .prismanta-previous。", "Close other Studio windows and retry. If the issue persists, extract the full ZIP into a new folder. Keep .prismanta-previous in the original folder."))
 					return
 				}
-				if errors.Is(err, release.ErrDigest) {
-					detail = t("更新包与 GitHub 的 SHA-256 校验值不符，已丢弃。请切换线路后重试。", "SHA-256 differs from GitHub. The download was discarded. Change sources and retry.")
-				}
-				a.ask(t("更新失败", "Update failed"), detail, a.cancel(), action{t("重试", "Retry"), func() { a.installUpdate(u) }})
+				a.ask(t("更新失败", "Update failed"), err.Error(), a.cancel(), action{t("重试", "Retry"), func() { a.installUpdate(u) }})
 				return
 			}
 			a.finishClose()

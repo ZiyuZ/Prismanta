@@ -2,8 +2,6 @@ package release
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -39,7 +37,6 @@ type Progress struct {
 }
 
 var ErrMirror = errors.New("invalid HTTPS mirror prefix")
-var ErrDigest = errors.New("release SHA-256 mismatch")
 
 func MirrorPrefix(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
@@ -81,17 +78,15 @@ func downloadDir() string {
 	return filepath.Join(base, "Prismanta", "updates")
 }
 
-// Only public release assets may use a mirror. The digest and length always
-// come from the GitHub API, including when resuming across different hosts.
+// Only public release assets may use a mirror. The length always comes from
+// the GitHub API, including when resuming across different hosts.
 func (u Update) fetch(ctx context.Context, client *http.Client, dir string, opts Options, report func(Progress)) ([]byte, error) {
-	hash, ok := strings.CutPrefix(u.asset.Digest, "sha256:")
-	digest, err := hex.DecodeString(hash)
-	if !ok || err != nil || len(digest) != sha256.Size || u.asset.Size <= 0 || u.asset.Size > 192<<20 {
+	if u.asset.Size <= 0 || u.asset.Size > 192<<20 {
 		return nil, invalid
 	}
 	recent := false
 	marker := filepath.Join(dir, "mirror-ok")
-	part := filepath.Join(dir, hash+".part")
+	part := filepath.Join(dir, u.tag+".part")
 	if dir != "" && opts.Route == Auto {
 		if info, err := os.Stat(marker); err == nil {
 			recent = time.Since(info.ModTime()) < 24*time.Hour
@@ -129,10 +124,6 @@ func (u Update) fetch(ctx context.Context, client *http.Client, dir string, opts
 		}
 		if dir != "" {
 			_ = os.Remove(part)
-		}
-		sum := sha256.Sum256(buf)
-		if !strings.EqualFold(hash, hex.EncodeToString(sum[:])) {
-			return nil, ErrDigest
 		}
 		if dir != "" && opts.Route == Auto {
 			if prefix != "" {

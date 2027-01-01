@@ -2,9 +2,7 @@ package release
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -23,7 +21,7 @@ func response(status int, body string) *http.Response {
 		Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}
 }
 func testUpdate(body string) Update {
-	return Update{tag: "v1.0.0", asset: Asset{Name: "test.zip", Size: int64(len(body)), Digest: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(body)))}}
+	return Update{tag: "v1.0.0", asset: Asset{Name: "test.zip", Size: int64(len(body))}}
 }
 
 func TestSources(t *testing.T) {
@@ -89,7 +87,7 @@ func TestUpdateRetryAndIntegrity(t *testing.T) {
 	u := testUpdate(body)
 	c := releaseClient(0)
 	dir := t.TempDir()
-	part := filepath.Join(dir, u.asset.Digest[7:]+".part")
+	part := filepath.Join(dir, u.tag+".part")
 	calls := 0
 	c.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -121,14 +119,6 @@ func TestUpdateRetryAndIntegrity(t *testing.T) {
 	}
 	if _, err := os.Stat(part); !os.IsNotExist(err) {
 		t.Fatal("partial retained")
-	}
-	calls = 0
-	c.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
-		calls++
-		return response(200, "01234wrong"), nil
-	})
-	if _, err := u.fetch(t.Context(), c, dir, Options{Route: Mirror}, nil); !errors.Is(err, ErrDigest) || calls != 1 {
-		t.Fatal("digest mismatch must stop", err, calls)
 	}
 	c.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
 		resp := response(206, "456789")

@@ -34,20 +34,14 @@ if (!$PackageDir) {
 }
 
 $zip = Join-Path $PackageDir $name
-$hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-if ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -ne "$hash  $name") {
-    throw "Invalid checksum for $name"
-}
 
 # Pin the draft to this commit even if main moves before publication.
-gh release create $tag --repo $repo --draft --target $sha --title "Prismanta for LUMIX G100D $tag" @notes $zip "$zip.sha256"
+gh release create $tag --repo $repo --draft --target $sha --title "Prismanta for LUMIX G100D $tag" @notes $zip
 $draft = gh release view $tag --repo $repo --json isDraft,targetCommitish,assets | ConvertFrom-Json
-if (!$draft.isDraft -or $draft.targetCommitish -cne $sha -or $draft.assets.Count -ne 2) {
+if (!$draft.isDraft -or $draft.targetCommitish -cne $sha -or $draft.assets.Count -ne 1) {
     throw "Unexpected draft for $tag. Review it before publishing."
 }
-foreach ($file in $zip,"$zip.sha256") {
-    $asset = $draft.assets | Where-Object name -CEQ (Split-Path -Leaf $file)
-    if ($asset.state -ne 'uploaded' -or $asset.digest -ne "sha256:$((Get-FileHash -LiteralPath $file).Hash)") {
-        throw "Check the uploaded asset before publishing: $file"
-    }
+$asset = $draft.assets | Where-Object name -CEQ $name
+if (!$asset -or $asset.state -ne 'uploaded') {
+    throw "Check the uploaded asset before publishing: $zip"
 }

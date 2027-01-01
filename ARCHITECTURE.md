@@ -4,13 +4,15 @@
 
 The camera firmware uses statically allocated C11 and a small ARM assembly entry point. CMake and Ninja drive ARM GCC on camera, Zig CC for the Windows simulator DLL and Clang or GCC for host sanitizer tests.
 
-Studio and the firmware share the numeric version in `studio/release/VERSION`. After pushing the versioned commit to main, run `just release-draft` from a clean Windows checkout with GitHub CLI authenticated. Pass a Markdown file as the optional argument for custom release notes. The command builds Studio and `G100DLDR.BIN` locally, uploads one ZIP and its SHA-256 sidecar to a draft pinned to that commit, and checks both uploaded digests. Review the draft before publishing. GitHub creates the version tag at publication.
+Studio and the firmware share the numeric version in `studio/release/VERSION`. After pushing the versioned commit to main, run `just release-draft` from a clean Windows checkout with GitHub CLI authenticated. Pass a Markdown file as the optional argument for custom release notes. The command builds Studio and `G100DLDR.BIN` locally and uploads one ZIP to a draft pinned to that commit. Review the draft before publishing. GitHub creates the version tag at publication.
 
 The **Prismanta release** workflow is a manual fallback. Run it on main and select **Create a release draft** to upload a draft, or leave the option unchecked to build artifacts only. Pushing a tag does not start a build. Studio checks the latest stable release and downloads the complete package. Writing to an SD card requires a separate confirmation.
 
-Local firmware and simulator builds append `+dev.<8 hex digits>` to the firmware version. CMake hashes the firmware sources and build inputs, including uncommitted edits. Studio reads the ID from the image and compares the full version with `BOOT.RUN` before backing up a confirmed boot. Upgrade and downgrade checks compare only the numeric version. The packaging script configures a separate build with `PRISMANTA_DEVELOPMENT=OFF` for both rehearsals and releases.
+Local firmware and simulator builds use the numeric version by default. Builds from different edits can carry the same version. Studio compares the full version with `BOOT.RUN` before backing up a confirmed boot. Upgrade and downgrade checks compare only the numeric version.
 
-The first stable release after v0.6.2 retains the nine-entry ZIP for its updater. Later releases ship only prismanta-studio.exe in the ZIP. Packaging checks published version tags for releases and local tags for rehearsals. Users skipping the transition from v0.6.2 need to download Studio manually.
+From v0.6.4 onward the ZIP contains only prismanta-studio.exe. The v0.6.3 updater accepts this format. Users on v0.6.2 or earlier need to download Studio manually.
+
+`just build` refreshes the simulator and, when ARM GCC is available, the camera firmware directly beside Studio in `.local/target/mygo`. Development installs keep their key and recovery packages in `.local/studio-data/persistence`, outside the build tree.
 
 Windows builds embed the driver helper (RCDATA 10) and third-party licenses (20–23). The release build also embeds the matching G100D firmware (11). Development builds read the adjacent BIN to pick up local rebuilds. Manual firmware selection overrides the default in either build.
 

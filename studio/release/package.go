@@ -3,11 +3,8 @@ package release
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 )
@@ -19,29 +16,12 @@ func archiveName(v string) string {
 	return "Prismanta-Studio-" + v + "-windows-x64.zip"
 }
 
-type manifest struct {
-	Tag      string `json:"tag"`
-	Camera   string `json:"camera"`
-	Stock    string `json:"stock"`
-	Layout   string `json:"layout"`
-	Firmware string `json:"firmware"`
-}
-
-func packageManifest(tag, fw string) manifest {
-	return manifest{tag, "DC-G100D", "1.5/MC3231", "PMS2", fw}
-}
-
-// Existing Studio releases read this sidecar inside the distribution.
-func firmwareStamp(v string, image []byte) string {
-	return fmt.Sprintf("%s %x", v, sha256.Sum256(image))
-}
-
 // Bundle creates the complete Studio distribution and in-app update.
-func Bundle(tag, dir, out string, legacy bool) error {
+func Bundle(tag, dir, firmware, out string) error {
 	if !ValidFirmwareVersion(Version) || tag != "v"+Version {
 		return invalid
 	}
-	image, fw, err := readImage(filepath.Join(dir, File))
+	image, fw, err := readImage(firmware)
 	if err != nil {
 		return err
 	}
@@ -64,45 +44,18 @@ func Bundle(tag, dir, out string, legacy bool) error {
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
-	sum := sha256.New()
-	z := zip.NewWriter(io.MultiWriter(tmp, sum))
-	entries := files
-	if legacy {
-		entries = legacyFiles
+	z := zip.NewWriter(tmp)
+	w, err := z.Create(app)
+	if err != nil {
+		return err
 	}
-	for _, name := range entries {
-		w, err := z.Create(name)
-		if err != nil {
-			return err
-		}
-		switch name {
-		case app:
-			_, err = w.Write(exe)
-		case File:
-			_, err = w.Write(image)
-		case File + ".version":
-			_, err = fmt.Fprintln(w, firmwareStamp(Version, image))
-		case "manifest.json":
-			err = json.NewEncoder(w).Encode(packageManifest(tag, Version))
-		default:
-			f, e := os.Open(filepath.Join(dir, name))
-			if e != nil {
-				return e
-			}
-			_, err = io.Copy(w, f)
-			f.Close()
-		}
-		if err != nil {
-			return err
-		}
+	if _, err = w.Write(exe); err != nil {
+		return err
 	}
 	if err = errors.Join(z.Close(), tmp.Close()); err != nil {
 		return err
 	}
 	archive := archiveName(Version)
 	dest := filepath.Join(out, archive)
-	if err = os.Rename(tmp.Name(), dest); err != nil {
-		return err
-	}
-	return os.WriteFile(dest+".sha256", fmt.Appendf(nil, "%x  %s\n", sum.Sum(nil), archive), 0600)
+	return os.Rename(tmp.Name(), dest)
 }

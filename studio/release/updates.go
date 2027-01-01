@@ -4,7 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -19,8 +18,8 @@ const repo = "ZiyuZ/Prismanta"
 const app = "prismanta-studio.exe"
 
 type Asset struct {
-	Name, State, Digest string
-	Size                int64
+	Name, State string
+	Size        int64
 }
 type Listing struct {
 	Tag               string `json:"tag_name"`
@@ -44,9 +43,7 @@ func (item Listing) update() (Update, error) {
 		if a.Name != name {
 			continue
 		}
-		digest, ok := strings.CutPrefix(a.Digest, "sha256:")
-		b, err := hex.DecodeString(digest)
-		if !ok || err != nil || len(b) != 32 || a.State != "uploaded" || a.Size <= 0 || a.Size > 192<<20 {
+		if a.State != "uploaded" || a.Size <= 0 || a.Size > 192<<20 {
 			return Update{}, invalid
 		}
 		return Update{v, item.Tag, a}, nil
@@ -66,7 +63,7 @@ func releaseClient(timeout time.Duration) *http.Client {
 	}}
 }
 
-// Only GitHub supplies the version and digest. Mirrors serve archive bytes.
+// GitHub supplies release metadata. Mirrors serve archive bytes.
 type Checker struct {
 	etag   string
 	latest Listing

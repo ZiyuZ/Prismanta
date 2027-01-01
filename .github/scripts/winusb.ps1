@@ -21,9 +21,12 @@ if ($SignedCatalog) {
     signtool.exe verify /pa /c $SignedCatalog (Join-Path $usbDir 'prismanta.inf') | Out-Host
     Copy-Item -LiteralPath $SignedCatalog -Destination $catalog
 } else {
+    $localTool = Join-Path $usbTarget '../studio-data/wdk/bin/10.0.26100.0/x86/Inf2Cat.exe'
     $inf2cat = Get-Command Inf2Cat.exe -ErrorAction SilentlyContinue
     if ($inf2cat) {
         $tool = $inf2cat.Source
+    } elseif (Test-Path -LiteralPath $localTool) {
+        $tool = $localTool
     } else {
         $version = '10.0.26100.6584'
         $toolsPath = 'c/bin/10.0.26100.0/x86'
@@ -31,9 +34,6 @@ if ($SignedCatalog) {
         if (!(Test-Path -LiteralPath $tool)) {
             $zip = Join-Path $wdk "wdk-$version.zip"
             Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.windows.wdk.x64/$version/microsoft.windows.wdk.x64.$version.nupkg" -OutFile $zip -MaximumRetryCount 3
-            if ((Get-FileHash -LiteralPath $zip).Hash -ne 'C393D03DFB640B5C92F546B32F6770EF68CD3AAF691956E7D66D8E2C28A1B55E') {
-                throw 'Invalid WDK package'
-            }
             & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $wdk $toolsPath
         }
     }

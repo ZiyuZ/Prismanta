@@ -5,7 +5,7 @@ default:
     just --list
 
 # Build the development Studio executable with simulator support.
-build:
+build: _studio-assets
     ./studio/build.ps1 -Mode build
 
 # Build locally and upload a private GitHub release draft for the pushed main commit.
@@ -37,12 +37,11 @@ clean-ui:
 # Launch Studio. --fresh is temporary, --reset clears settings after confirmation.
 studio *args:
     @$studioArgs = '{{replace(args, "'", "''")}}'.Split(' ', [StringSplitOptions]::RemoveEmptyEntries); \
-    if (!($studioArgs -cmatch '^(-h|--help|-V|--version|--dry-run)$')) { \
-        $root = (./studio/target.ps1); \
-        if (!(Test-Path (Join-Path $root 'debug/prismanta_sim.dll'))) { just sim-build; if ($LASTEXITCODE) { exit $LASTEXITCODE } }; \
-        if (!(Test-Path (Join-Path $root 'debug/G100DLDR.BIN')) -and (Get-Command arm-none-eabi-gcc -ErrorAction SilentlyContinue)) { just fw-g100d; if ($LASTEXITCODE) { exit $LASTEXITCODE } } \
-    }; \
+    if (!($studioArgs -cmatch '^(-h|--help|-V|--version|--dry-run)$')) { just _studio-assets; if ($LASTEXITCODE) { exit $LASTEXITCODE } }; \
     ./studio/build.ps1 -Mode run -StudioArgs $studioArgs
+
+_studio-assets: sim-build
+    if (Get-Command arm-none-eabi-gcc -ErrorAction SilentlyContinue) { just fw-g100d; exit $LASTEXITCODE }
 
 # Capture the native desktop and linked camera views.
 snap: sim-build
@@ -71,18 +70,14 @@ sim-build: (_build-camera "sim-zig-cc" "prismanta_sim.dll")
 fw-g100d: (_build-camera "g100d-arm-gcc" "G100DLDR.BIN")
 
 _build-camera preset artifact:
-    cmake --preset {{preset}} -DPRISMANTA_DEVELOPMENT=ON
+    cmake --preset {{preset}}
     cmake --build --preset {{preset}}
     $ErrorActionPreference = 'Stop'; \
     $dir = ./studio/target.ps1 -Preset '{{preset}}'; \
-    $dest = Join-Path (./studio/target.ps1) 'debug'; \
+    $dest = Join-Path (./studio/target.ps1) 'mygo'; \
     New-Item -ItemType Directory -Force -Path $dest | Out-Null; \
     $src = Get-Item -LiteralPath (Join-Path $dir '{{artifact}}'); $dst = Join-Path $dest $src.Name; \
-    if (!(Test-Path -LiteralPath $dst) -or $src.LastWriteTimeUtc -ne (Get-Item -LiteralPath $dst).LastWriteTimeUtc) { Copy-Item -LiteralPath $src.FullName -Destination $dst }; \
-    if ('{{preset}}' -eq 'g100d-arm-gcc') { \
-        $studio = Join-Path (./studio/target.ps1) 'mygo'; \
-        if (Test-Path -LiteralPath (Join-Path $studio 'prismanta-studio.exe')) { Copy-Item -LiteralPath $src.FullName -Destination (Join-Path $studio $src.Name) } \
-    }
+    if (!(Test-Path -LiteralPath $dst) -or $src.LastWriteTimeUtc -ne (Get-Item -LiteralPath $dst).LastWriteTimeUtc) { Copy-Item -LiteralPath $src.FullName -Destination $dst }
 
 # Build Prismanta core host tests with ASan/UBSan
 sim-test:

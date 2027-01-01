@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $env:GOCACHE = Join-Path $out 'cache'
 $env:CGO_ENABLED = '1'
 $env:CC = 'zig cc -target x86_64-windows-gnu'
-$dll = Join-Path $root 'debug/prismanta_sim.dll'
+$dll = Join-Path $out 'prismanta_sim.dll'
 if (Test-Path -LiteralPath $dll) { $env:PRISMANTA_TEST_DLL = $dll }
 if ($Mode -eq 'snap') {
     $env:PRISMANTA_SNAP_DIR = Join-Path $out 'screenshots'
@@ -21,15 +21,6 @@ if ($Mode -eq 'run' -and ($StudioArgs -cmatch '^(-h|--help|-V|--version)$')) {
     exit $LASTEXITCODE
 }
 $exe = Join-Path $out 'prismanta-studio.exe'
-if (!$Package) {
-    foreach ($name in 'G100DLDR.BIN','prismanta_sim.dll') {
-        $src = Join-Path $root "debug/$name"
-        $dst = Join-Path $out $name
-        if ((Test-Path -LiteralPath $src) -and (!(Test-Path -LiteralPath $dst) -or (Get-Item -LiteralPath $src).LastWriteTimeUtc -gt (Get-Item -LiteralPath $dst).LastWriteTimeUtc)) {
-            Copy-Item -LiteralPath $src -Destination $dst
-        }
-    }
-}
 $device = & ./.github/scripts/winusb.ps1 -SignedCatalog $env:PRISMANTA_RELEASE_CAT
 $resource = Join-Path $out 'studio.res'
 $rc = Join-Path $out 'studio.rc'
