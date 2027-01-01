@@ -523,7 +523,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			} else if w.plan != nil && w.plan.Preferences.UpdateMode == film.OnMenu {
 				ui.Text(t("请拔下 USB 线，打开 Prismanta 菜单即可加载新固件。", "Disconnect USB and open the Prismanta menu to load the new firmware."))
 			} else {
-				ui.Text(t("请拔下 USB 线，在机身 Prismanta 菜单中选择「设置 → 固件 → 重新加载固件」。", "Disconnect USB and choose Settings → Firmware → Reload firmware in the Prismanta menu."))
+				ui.Text(t("请拔下 USB 线，在机身 Prismanta 菜单中选择「设置 → 系统 → 重新加载固件」。", "Disconnect USB and choose Settings → System → Reload firmware in the Prismanta menu."))
 			}
 		}
 		if w.updatedLUTs > 0 {

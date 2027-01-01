@@ -230,6 +230,7 @@ static int test_dials(prismanta_app_t *app) {
     prismanta_app_on_key(app, PRISMANTA_KEY_LEFT);
     if (app->tab_index != PRISMANTA_TAB_PREFS || app->row_index != 17u) return 40;
     prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
+    prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
     prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
     const uint8_t update = app->update_mode;
     prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
@@ -239,11 +240,11 @@ static int test_dials(prismanta_app_t *app) {
     prismanta_app_on_key(app, PRISMANTA_KEY_FN2);
     prismanta_app_on_key(app, PRISMANTA_KEY_FN2);
     prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
-    prismanta_app_on_key(app, PRISMANTA_KEY_REAR_NEXT);
+    prismanta_app_on_key(app, PRISMANTA_KEY_REAR_PREV);
     prismanta_app_on_key(app, PRISMANTA_KEY_DOWN);
     const uint8_t accent = app->accent_mode, restore = app->auto_apply;
     prismanta_app_on_key(app, PRISMANTA_KEY_RIGHT);
-    if (app->row_index != 10u || app->auto_apply == restore) return 51;
+    if (app->row_index != 11u || app->auto_apply == restore) return 51;
     prismanta_app_on_touch(app, 248, 510, PRISMANTA_TOUCH_DOWN);
     if (app->auto_apply) return 52;
     prismanta_app_on_touch(app, 110, 30, PRISMANTA_TOUCH_DOWN);

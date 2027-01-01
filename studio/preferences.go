@@ -110,9 +110,8 @@ func (p preferences) reset(english bool) {
 
 func frequencyLabel(n int) string { return fmt.Sprintf("%d.%d Hz", n/10, n%10) }
 
-func (p preferences) video(l lang) {
+func (p preferences) enhancements(l lang) {
 	t := l.t
-	ui.Switch(p.separate, t("照片和视频分别记忆色彩设置", "Remember separate photo and video looks"))
 	ui.Switch(p.extended, t("延长录像时长", "Extend recording time"))
 	ui.Switch(p.gate, t("Open Gate（4K 4:3）", "Open Gate (4K 4:3)"))
 	ui.Switch(p.scan, t("同步扫描（视频 M / S 模式）", "Synchro Scan (video M / S)"))
@@ -165,31 +164,32 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 				ui.Sidebar(section, func() {
 					ui.SidebarItem("controls", settingsIcon, t("操作", "Controls"))
 					ui.SidebarItem("display", panelIcon, t("显示", "Display"))
-					ui.SidebarItem("startup", cameraIcon, t("启动", "Startup"))
-					ui.SidebarItem("video", glyph("M1 4H10V12H1Z M10 7L15 4V12L10 9"), t("视频", "Video"))
-					ui.SidebarItem("firmware", syncIcon, t("固件", "Firmware"))
+					ui.SidebarItem("color", cubeIcon, t("色彩", "Color"))
+					ui.SidebarItem("enhance", cameraIcon, t("增强", "Enhance"))
+					ui.SidebarItem("system", syncIcon, t("系统", "System"))
 				}).Style(s.Width(156), s.Height(s.Fill))
 				ui.Column().Style(grow, s.Gap(8)).Children(func() {
 					ui.DynamicOn(section.Get, func(group string) {
 						switch group {
 						case "controls":
-							choice(t("唤起按键", "Trigger key"), p.key, film.Keys...)
+							choice(t("菜单快捷键", "Menu key"), p.key, film.Keys...)
 							choice(t("按键方式", "Press type"), p.press, t("短按", "Short press"), t("长按", "Long press"))
 							ui.Switch(p.half, t("半按快门退出菜单", "Half-press shutter to close the menu"))
-							ui.Switch(p.temporary, t("切换效果时还原微调", "Reset adjustments when switching effects"))
+							choice(t("菜单入口", "Open menu to"), p.open, l.openOptions()...)
 						case "display":
-							choice(t("机身菜单语言", "Menu language"), p.language, "简体中文", "English")
 							choice(t("菜单背景透明度", "Menu background transparency"), p.transparency, l.transparencyOptions()...)
 							choice(t("自动收起效果列表", "Auto-hide effect list"), p.hide, l.hideOptions()...)
 							choice(t("取景时显示当前效果", "Effect in live view"), p.info, l.infoOptions()...)
 							choice(t("菜单文字大小", "Menu text size"), p.large, t("标准", "Standard"), t("大", "Large"))
-						case "startup":
-							choice(t("默认打开页面", "Open menu to"), p.open, l.openOptions()...)
-							choice(t("启动提示", "Startup notice"), p.boot, l.bootOptions()...)
+						case "color":
+							ui.Switch(p.separate, t("照片和视频分别保存效果和微调", "Keep separate looks and adjustments for photos and video"))
+							ui.Switch(p.temporary, t("切换效果时还原微调", "Reset adjustments when switching effects"))
 							ui.Switch(p.restore, t("开机时恢复上次使用的胶片或 LUT", "Restore the last film or LUT on startup"))
-						case "video":
-							p.video(l)
-						case "firmware":
+						case "enhance":
+							p.enhancements(l)
+						case "system":
+							choice(t("机身菜单语言", "Menu language"), p.language, "简体中文", "English")
+							choice(t("启动提示", "Startup notice"), p.boot, l.bootOptions()...)
 							options := make([]string, len(modeValues))
 							for i, mode := range modeValues {
 								options[i] = l.updateMode(mode)

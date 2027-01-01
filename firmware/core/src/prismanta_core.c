@@ -79,10 +79,11 @@ static int pm_card_w(const prismanta_app_t *a) { return a->large_text ? 169 : 14
 
 
 /* PREFS */
-enum { PREF_KEY, PREF_PRESS, PREF_SHUTTER, PREF_TUNE,
+enum { PREF_KEY, PREF_PRESS, PREF_SHUTTER, PREF_OPEN,
        PREF_TRANSPARENCY, PREF_HIDE, PREF_INFO, PREF_SIZE,
-       PREF_OPEN, PREF_RESTORE, PREF_BOOT, PREF_SEPARATE, PREF_LIMIT, PREF_GATE, PREF_SCAN,
-       PREF_HZ, PREF_UPDATE, PREF_RELOAD, PREF_EFC,
+       PREF_SEPARATE, PREF_TUNE, PREF_RESTORE,
+       PREF_EFC, PREF_LIMIT, PREF_GATE, PREF_SCAN, PREF_HZ,
+       PREF_BOOT, PREF_UPDATE, PREF_RELOAD,
        PREF_RATIO,
        PREF_STAMP, PREF_FONT, PREF_ORDER, PREF_STAMP_SIZE, PREF_CORNER, PREFS_ROWS };
 _Static_assert(PREFS_ROWS <= 31, "Settings position must fit pref_row");
@@ -2000,8 +2001,8 @@ static void pm_draw_tab_tune(const prismanta_app_t *a, pm_layer_t *fb) {
 
 /* Camera preferences */
 /* Browsing groups and items never changes a preference. */
-static const uint8_t pm_pref_groups[] = {PREF_KEY, PREF_TRANSPARENCY, PREF_OPEN, PREF_SEPARATE,
-                                         PREF_UPDATE, PREF_RATIO, PREF_STAMP, PREFS_ROWS};
+static const uint8_t pm_pref_groups[] = {PREF_KEY, PREF_TRANSPARENCY, PREF_SEPARATE, PREF_EFC,
+                                         PREF_BOOT, PREF_RATIO, PREF_STAMP, PREFS_ROWS};
 enum { SETTINGS_GROUPS = 5, PREF_GROUPS = 7 };
 static int pm_group_base(const prismanta_app_t *a) {
     return a->tab_index == PRISMANTA_TAB_PICTURE ? SETTINGS_GROUPS : 0;
@@ -2019,7 +2020,7 @@ static bool pm_scan_visible(const prismanta_app_t *a) {
 }
 static int pm_group_rows(const prismanta_app_t *a, int group) {
     return pm_pref_groups[group+1]-pm_pref_groups[group] -
-           (pm_pref_groups[group] == PREF_SEPARATE && !pm_scan_visible(a));
+           (pm_pref_groups[group+1] == PREF_HZ+1 && !pm_scan_visible(a));
 }
 static void pm_frequency(prismanta_app_t *a, int delta) {
     prismanta_library_t *l = pm_lib(a);
@@ -2041,6 +2042,16 @@ static int pm_pref_count(int row) {
 static int pm_pref_first(int row, int selected) {
     return row == PREF_RATIO ? pm_clamp_i32(selected-2,0,PM_RATIO_COUNT-5) : 0;
 }
+/* The saved flag bits are independent of menu order. */
+static uint8_t pm_video_flag(int row) {
+    switch (row) {
+        case PREF_SEPARATE: return PM_VIDEO_SEPARATE;
+        case PREF_LIMIT: return PM_VIDEO_EXTEND;
+        case PREF_GATE: return PM_VIDEO_GATE;
+        case PREF_SCAN: return PM_VIDEO_SCAN;
+        default: return 0u;
+    }
+}
 static int pm_pref_index(const prismanta_app_t *a, int row) {
     if (row == PREF_RATIO) return pm_lib(a) ? pm_lib(a)->editing_frame.ratio : 0;
     if (row >= PREF_STAMP) {
@@ -2054,8 +2065,8 @@ static int pm_pref_index(const prismanta_app_t *a, int row) {
             default: return s.corner;
         }
     }
-    if (row >= PREF_SEPARATE && row <= PREF_SCAN)
-        return pm_lib(a) && (pm_lib(a)->editing.flags & (1u << (row-PREF_SEPARATE)));
+    const uint8_t mask = pm_video_flag(row);
+    if (mask) return pm_lib(a) && (pm_lib(a)->editing.flags & mask);
     switch (row) {
         case PREF_KEY: return prismanta_trigger_index(a->trigger_mode);
         case PREF_PRESS: return pm_trigger_hold(a->trigger_mode);
@@ -2095,10 +2106,10 @@ static void pm_set_pref(prismanta_app_t *a, int row, unsigned i) {
         }
         return;
     }
-    if (row >= PREF_SEPARATE && row <= PREF_SCAN) {
+    const uint8_t mask = pm_video_flag(row);
+    if (mask) {
         prismanta_library_t *l = pm_lib(a);
         if (l) {
-            const uint8_t mask = (uint8_t)(1u << (row-PREF_SEPARATE));
             l->editing.flags = (uint8_t)((l->editing.flags & ~mask) | (i ? mask : 0u));
         }
         return;
@@ -2180,7 +2191,7 @@ static const char *const pm_pref_help[PREFS_ROWS][2] = {
     [PREF_KEY] = {"取景时打开菜单的按键","Key to open Prismanta in live view"},
     [PREF_PRESS] = {"短按或长按打开菜单","Tap or hold to open the menu"},
     [PREF_SHUTTER] = {"半按退出时确认设置","A half-press applies changes on exit"},
-    [PREF_TUNE] = {"选择还原后切换效果即清除微调","Reset clears edits when you switch looks"},
+    [PREF_TUNE] = {"还原时清除上次的微调","Reset clears the previous adjustments"},
     [PREF_TRANSPARENCY] = {"高透明度可显示更多取景画面","High reveals more of the live view"},
     [PREF_HIDE] = {"转动拨轮再次显示列表","Turn a dial to show the list again"},
     [PREF_INFO] = {"短暂模式下确认后显示 2 s","Brief shows the look for 2 s"},
@@ -2188,14 +2199,14 @@ static const char *const pm_pref_help[PREFS_ROWS][2] = {
     [PREF_OPEN] = {"按快捷键时打开的页面","Choose the opening page"},
     [PREF_RESTORE] = {"关闭后开机时使用原厂色彩","When off, start without a film or LUT"},
     [PREF_BOOT] = {"开机提示的显示时长","Startup message duration"},
-    [PREF_SEPARATE] = {"独立时切换拍摄模式自动切换效果和微调","Separate looks follow the shooting mode"},
+    [PREF_SEPARATE] = {"独立时按拍摄模式保存效果和微调","Separate saves each mode's look and edits"},
     [PREF_LIMIT] = {"延长单次录像时长并保留原厂温度保护","Extend recording time and keep thermal protection"},
     [PREF_GATE] = {"使用 MP4 录制 4:3 视频时请关闭 4K 照片","Use MP4 and turn off 4K Photo for 4:3 video"},
     [PREF_SCAN] = {"微调快门频率可减少视频闪烁","Fine-tune shutter to reduce flicker"},
     [PREF_HZ] = {"仅在视频 M / S 模式生效","Video M / S mode only"},
     [PREF_UPDATE] = {"仅提示模式下打开菜单时显示更新提示","Notify only shows a message on menu open"},
     [PREF_RELOAD] = {"重载卡上的 Prismanta 固件","Reload Prismanta from the card"},
-    [PREF_EFC] = {"切换后自动更新原厂快门菜单","Refreshes stock Shutter Type menu when toggled"}
+    [PREF_EFC] = {"开启后在原厂快门菜单中选择 EFC","Select EFC in the camera shutter menu"}
 };
 static const char *const pm_pref_hint[PREFS_ROWS][2] = {
     [PREF_STAMP] = {"日期只印在 JPEG 上","The date appears on the JPEG only"},
@@ -2208,7 +2219,7 @@ static const char *const pm_pref_hint[PREFS_ROWS][2] = {
     [PREF_SCAN] = {"仅在视频 M / S 模式生效","Video M / S mode only"},
     [PREF_HZ] = {"SET + 拨轮 0.1 Hz / 左右键 10 Hz","SET + dial 0.1 Hz / L/R 10 Hz"},
     [PREF_UPDATE] = {"设置新固件的自动加载方式","Choose when to load new firmware from the card"},
-    [PREF_EFC] = {"启用 EFC 快门模式","Unlock EFC shutter for 3rd-party lenses"}
+    [PREF_EFC] = {"第三方电子镜头可使用电子前帘快门","Enable EFC for third-party electronic lenses"}
 };
 
 static void pm_draw_pref_help(const prismanta_app_t *a, pm_layer_t *fb, int row, uint8_t lang) {
@@ -2219,7 +2230,7 @@ static void pm_draw_pref_help(const prismanta_app_t *a, pm_layer_t *fb, int row,
         const prismanta_library_t *l = pm_lib(a);
         if (row > PREF_STAMP && !l->editing_stamp.color)
             title = pm_tr(lang,"选择颜色后开启日期印记","Choose a color to turn on the date stamp");
-    } else if (!a->pref_help && row != PREF_GATE && row != PREF_SCAN && row != PREF_HZ) return;
+    } else if (!a->pref_help && row != PREF_EFC && row != PREF_GATE && row != PREF_SCAN && row != PREF_HZ) return;
     const char *detail = a->pref_help ? pm_pref_help[row][lang] : NULL;
     if (!title) {
         title = detail;
@@ -2239,15 +2250,15 @@ static void pm_draw_pref_help(const prismanta_app_t *a, pm_layer_t *fb, int row,
 
 static void pm_draw_tab_prefs(const prismanta_app_t *a, pm_layer_t *fb) {
     static const char *const groups[][2] = {
-        {"操作","Controls"},{"显示","Display"},{"启动","Startup"},{"视频","Video"},{"固件","Firmware"},
+        {"操作","Controls"},{"显示","Display"},{"色彩","Color"},{"增强","Enhance"},{"系统","System"},
         {"画幅","Aspect"},{"日期印记","Date stamp"}
     };
     static const char *const items[PREFS_ROWS][2] = {
-        {"菜单快捷键","Menu key"},{"按键方式","Press"},{"半按快门","Half-press"},{"微调","Tune"},
+        {"菜单快捷键","Menu key"},{"按键方式","Press"},{"半按快门","Half-press"},{"菜单入口","Open to"},
         {"透明度","Transparency"},{"自动收起","Auto-hide"},{"效果显示","Show effect"},{"文字大小","Text size"},
-        {"菜单入口","Open to"},{"开机恢复","Restore"},{"启动提示","Notice"},
-        {"色彩","Color"},{"录像时长","Rec. time"},{"Open Gate","Open Gate"},{"同步扫描","Sync scan"},{"快门频率","Shutter Hz"},
-        {"加载新固件","Load new firmware"},{"重新加载固件","Reload firmware"},{"EFC 快门","3rd-party EFC"},
+        {"照片与视频","Photo / Video"},{"切换效果","Switch looks"},{"开机恢复","Restore on boot"},
+        {"电子前帘","EFC"},{"录像时长","Rec. time"},{"Open Gate","Open Gate"},{"同步扫描","Sync scan"},{"快门频率","Shutter Hz"},
+        {"启动提示","Startup notice"},{"加载新固件","Load new firmware"},{"重新加载固件","Reload firmware"},
         {NULL,NULL},
         {"颜色","Color"},{"字体","Font"},{"日期格式","Date format"},{"字号","Size"},{"位置","Position"}
     };
@@ -2260,7 +2271,7 @@ static void pm_draw_tab_prefs(const prismanta_app_t *a, pm_layer_t *fb) {
                    base+i == group, a->focus == PM_FOCUS_TOP);
     if (a->focus == PM_FOCUS_TOP) pm_q_pointer(fb, CONTENT_X+(group-base)*step+step/2);
     const int first = pm_pref_groups[group], count = pm_group_rows(a,group);
-    const bool unavailable = (first == PREF_SEPARATE && !pm_lib(a)) ||
+    const bool unavailable = ((pm_video_flag(row) || row == PREF_HZ) && !pm_lib(a)) ||
         (first >= PREF_RATIO && (!pm_lib(a) || pm_lib(a)->movie || a->grain_unavailable || a->texture_unavailable));
     if (!unavailable) pm_draw_pref_help(a,fb,row,lang);
     if (row == PREF_RATIO) {

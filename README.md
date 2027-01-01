@@ -60,13 +60,13 @@ In shooting mode, briefly press **Fn4** to open the menu with the default shortc
 You can change the menu shortcut in Prismanta **Settings** on the camera or **Preferences** in Studio. Firmware updates preserve the camera’s shortcut by default. Choose **Film Simulation** or **LUT** and press **MENU/SET**.
 
 - **The front dial changes the top tab without moving the yellow frame.** Press up/down to move the frame. Use the rear dial or left/right to change the highlighted option. When only one row is adjustable, either dial works. You can also tap the screen.
-- **Settings → Startup → Open to** defaults to **Last position**. Reopening the menu restores the last page and highlighted row. Restarting the camera or reloading the firmware resets the menu to Home.
+- **Settings → Controls → Open to** defaults to **Last position**. Reopening the menu restores the last page and highlighted row. Restarting the camera or reloading the firmware resets the menu to Home.
 - In Film Simulation and LUT, press up to browse categories and down to return to the list.
 - Hold **MENU/SET** on a film or LUT to add or remove a favorite. Press briefly to confirm. Look for the yellow bookmark and the **Favorites** category at the start of each list.
 - Hold **Fn3** in the menu to see the current Photo Style without the Prismanta look. Release to return to your preview. In the simulator, hold **3**.
 - Press **Fn1** to fine-tune the current look. For films with multiple scans, choose **Version** to switch between them. Press **MENU/SET** or half-press the shutter to apply and exit. Press **Back** to cancel the current change.
 - Only one film simulation or LUT can be active at a time. Choose **No Film Simulation** or **No LUT** to turn it off.
-- **Settings** starts on the middle row on your first visit. Press up to choose a tab or down to edit a value. Press **MENU/SET** to enter the next row. On the value row, press **MENU/SET** to apply and exit or **Back** to cancel. Press **DISP** to show or hide help for the selected item. Open the **Firmware** tab to see the version.
+- **Settings** starts on the middle row on your first visit. Press up to choose a tab or down to edit a value. Press **MENU/SET** to enter the next row. On the value row, press **MENU/SET** to apply and exit or **Back** to cancel. Press **DISP** to show or hide help for the selected item. Select **System → Reload firmware** to see the version.
 
 Choose a ratio in **Picture → Aspect** to crop JPEGs to the guides. Select **Original** to keep the full image. Press **Fn1** to hide the menu and **MENU/SET** to apply. The date stamp stays inside the frame. Shoot RAW+JPEG to keep the full RAW.
 
@@ -99,9 +99,9 @@ Studio checks for updates at startup by default. You can also choose **Preferenc
 
 1. Connect via USB and select **PC (Storage)**, or insert an existing Prismanta card into a reader, choose **Use card reader** and select the root of the card.
 2. Check the drive and version, then select **Update and keep settings** or **Rewrite and keep settings** for the same version. Open **More actions** to disable or enable Prismanta, restore a backup or remove a staged package.
-3. For USB, choose **Continue editing** to return to Studio or **Eject safely**. After editing, click the eject icon next to Sync. If changes are pending, choose **Sync and eject** or **Eject without syncing**. Disconnect USB and wait a moment in live view. If the firmware doesn't load automatically, open the Prismanta menu and select **Settings → Firmware → Reload firmware**. For a reader, safely eject the card, insert it with the camera off and then switch on.
+3. For USB, choose **Continue editing** to return to Studio or **Eject safely**. After editing, click the eject icon next to Sync. If changes are pending, choose **Sync and eject** or **Eject without syncing**. Disconnect USB and wait a moment in live view. If the firmware doesn't load automatically, open the Prismanta menu and select **Settings → System → Reload firmware**. For a reader, safely eject the card, insert it with the camera off and then switch on.
 
-Under **Settings → Firmware → Load new firmware**, choose **Live view** (the default) or **Menu open** to load updates automatically. You can also select **Notify only** or **Off**. Updates keep your existing preference.
+Under **Settings → System → Load new firmware**, choose **Live view** (the default) or **Menu open** to load updates automatically. You can also select **Notify only** or **Off**. Updates keep your existing preference.
 
 [Download sources and verification](https://github.com/ZiyuZ/Prismanta/blob/main/docs/guide.md#downloads) · [Reset settings and restore the default library](https://github.com/ZiyuZ/Prismanta/blob/main/docs/guide.md#reset)
 
