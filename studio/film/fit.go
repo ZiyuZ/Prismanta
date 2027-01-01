@@ -2,6 +2,7 @@ package film
 
 import (
 	"math"
+	"math/rand/v2"
 	"sync"
 )
 
@@ -81,6 +82,8 @@ var cameraFit = sync.OnceValue(func() *fitModel {
 	return m
 })
 
+type fitColor [3]float64
+
 // Fit the interpolated image, not just the values at the 729 grid points.
 // Keep neutral nodes fixed and regularize weakly sampled boundary nodes
 // toward the direct conversion. The last passes solve in 6-bit codes.
@@ -88,12 +91,13 @@ func fitGrid(grade func(int, int, int) (int, int, int)) []byte {
 	table := grid(grade)
 	m := cameraFit()
 	// Accumulate Aᵀb in fractional output codes, including the shorter final cell.
-	type color [3]float64
-	rhs := make([]color, 729)
-	for _, p := range m.points {
+	targets := make([][3]byte, len(m.points))
+	rhs := make([]fitColor, 729)
+	for idx, p := range m.points {
 		r, g, b := grade(p.rgb[0], p.rgb[1], p.rgb[2])
+		targets[idx] = [3]byte{byte(r), byte(g), byte(b)}
 		y := .299*float64(r) + .587*float64(g) + .114*float64(b)
-		target := color{y, 128 + (float64(b)-y)/1.772, 128 + (float64(r)-y)/1.402}
+		target := fitColor{y, 128 + (float64(b)-y)/1.772, 128 + (float64(r)-y)/1.402}
 		for c, x := range target {
 			q := x / 4
 			if x > 224 {
@@ -104,7 +108,7 @@ func fitGrid(grade func(int, int, int) (int, int, int)) []byte {
 			}
 		}
 	}
-	x := make([]color, 729)
+	x := make([]fitColor, 729)
 	for i := range x {
 		for c := range 3 {
 			x[i][c] = float64(table[i*3+c])
@@ -145,5 +149,84 @@ func fitGrid(grade func(int, int, int) (int, int, int)) []byte {
 			table[i*3+c] = byte(v)
 		}
 	}
+	candidate := m.refine(table, x, targets)
+	if improvesGrid(grade, Record{table: table}, Record{table: candidate}) {
+		return candidate
+	}
 	return table
+}
+
+// Correct the remaining RGB error after clipping. Keep the nine gray nodes
+// fixed and stay within four codes of the regularized solution. This runs
+// only during import, never on the camera or on a preview frame.
+func (m *fitModel) refine(table []byte, x []fitColor, targets [][3]byte) []byte {
+	candidate := make([]byte, len(table))
+	for range 8 {
+		var update [729]fitColor
+		for i, p := range m.points {
+			var q fitColor
+			for j, n := range p.nodes {
+				for c := range 3 {
+					q[c] += x[n][c] * p.weights[j]
+				}
+			}
+			// Float approximation of decode and rgb. The shifts in rgb truncate
+			// the two added chroma terms and the subtracted green term.
+			for c, v := range q {
+				q[c] = max(4*v, 224+(v-56)*31/7)
+			}
+			y, u, v := q[0], q[1]-128, q[2]-128
+			diff := func(val float64, c int) float64 {
+				return min(16, max(-16, float64(targets[i][c])-min(255, max(0, val))))
+			}
+			r, g, b := diff(y+1.402*v-.5, 0), diff(y-.344136*u-.714136*v+.5, 1), diff(y+1.772*u-.5, 2)
+			dy := .299*r + .587*g + .114*b
+			delta := fitColor{dy / 4, (b - dy) / 7.088, (r - dy) / 5.608}
+			for j, n := range p.nodes {
+				for c := range 3 {
+					update[n][c] += p.weights[j] * delta[c]
+				}
+			}
+		}
+		for i := range x {
+			if i%81 == 4*9+4 {
+				continue
+			}
+			for c := range 3 {
+				base := float64(table[3*i+c])
+				val := x[i][c] + .43*(update[i][c]-.1*(x[i][c]-base))/(m.diag[i]+.25)
+				x[i][c] = min(63, base+4, max(0, base-4, val))
+			}
+		}
+	}
+	for i, node := range x {
+		for c, v := range node {
+			candidate[3*i+c] = byte(math.Round(v))
+		}
+	}
+	return candidate
+}
+
+// Compare the actual quantized grids on independent samples. A gain
+// across the full gamut must not conceal a loss in muted or warm colors.
+func improvesGrid(grade func(int, int, int) (int, int, int), before, after Record) bool {
+	var delta [3]int
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 1024 {
+		g := 36 + rng.IntN(144)
+		samples := [3][3]int{
+			{rng.IntN(256), rng.IntN(256), rng.IntN(256)},
+			{g + rng.IntN(49) - 24, g, g + rng.IntN(49) - 24},
+			{g + 8 + rng.IntN(16), g, g - 4 - rng.IntN(13)},
+		}
+		for j, p := range samples {
+			r, g, b := grade(p[0], p[1], p[2])
+			distance := func(rec Record) int {
+				a, t, c := rec.sample(p[0], p[1], p[2])
+				return max(a-r, r-a) + max(t-g, g-t) + max(c-b, b-c)
+			}
+			delta[j] += distance(after) - distance(before)
+		}
+	}
+	return delta[0] < 0 && delta[1] <= 0 && delta[2] <= 0
 }

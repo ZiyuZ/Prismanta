@@ -74,11 +74,26 @@ func (rec Record) adjusted(p Tune) Record {
 		rec.table = grid(nil)
 		return rec
 	}
+	rec.table = grid(rec.transform(p))
+	return rec
+}
+
+func (rec Record) transform(p Tune) func(int, int, int) (int, int, int) {
+	if p.VLog && p.Warm == 0 && p.Tint == 0 && p.Contrast == 0 && p.Shadows == 0 && p.Highlights == 0 {
+		return func(r, g, b int) (int, int, int) {
+			x, y, z := rec.sample(sdrToLog(r, g, b))
+			if p.Strength == 100 {
+				return x, y, z
+			}
+			mix := func(a, b int) int { return clip((100*a + (b-a)*p.Strength + 50) / 100) }
+			return mix(r, x), mix(g, y), mix(b, z)
+		}
+	}
 	mix := func(in, out int) int {
 		m := (in-128)*100 + (out-in)*p.Strength
 		return clip((m*(50+p.Contrast) + 128*5000 + 2500) / 5000)
 	}
-	rec.table = grid(func(r, g, b int) (int, int, int) {
+	return func(r, g, b int) (int, int, int) {
 		ri, gi, bi := clip((r*2+3*p.Warm)/2), clip((g*100+77*p.Tint)/100), clip((b*40-51*p.Warm)/40)
 		if p.VLog {
 			ri, gi, bi = sdrToLog(ri, gi, bi)
@@ -92,14 +107,7 @@ func (rec Record) adjusted(p Tune) Record {
 		}
 		delta := amount * d * (128 - d) / 512
 		return clip(r + delta), clip(g + delta), clip(b + delta)
-	})
-	return rec
-}
-
-func vlog(c int) int {
-	curve := [...]int{32, 35, 39, 45, 52, 59, 65, 71, 77, 83, 88, 93, 97, 101, 105, 109, 113, 116, 119, 122, 125, 128, 131, 133, 136, 138, 141, 143, 145, 147, 149, 151, 153}
-	i, t := c>>3, c&7
-	return (curve[i]*(8-t) + curve[i+1]*t + 4) >> 3
+	}
 }
 
 // A nil grade gives the identity grid. An RGB round trip would clip
@@ -121,21 +129,31 @@ func grid(grade func(int, int, int) (int, int, int)) []byte {
 	return table
 }
 
-// Match pm_sdr_to_log for previews, standalone exports and non-Log input.
-// Invert the Classic 709 neutral ramp at V-Log codes 32..224 so that the
-// display LUT does not roll off SDR highlights a second time.
+// Precompute both curves once for the per-pixel V-Log preview.
+var logCodes, logOffsets = func() ([256]int, [256]int) {
+	var codes, offsets [256]int
+	curve := [...]int{32, 35, 39, 45, 52, 59, 65, 71, 77, 83, 88, 93, 97, 101, 105, 109, 113, 116, 119, 122, 125, 128, 131, 133, 136, 138, 141, 143, 145, 147, 149, 151, 153}
+
+	anchors := [...]int{4, 28, 80, 140, 204, 242, 255}
+	for c := range codes {
+		i, t := c>>3, c&7
+		codes[c] = (curve[i]*(8-t) + curve[i+1]*t + 4) >> 3
+		// Invert the Classic 709 neutral ramp at V-Log codes 32..224.
+		i = 1
+		for c > anchors[i] {
+			i++
+		}
+		span := anchors[i] - anchors[i-1]
+		offsets[c] = 32*i + ((max(c, anchors[i-1])-anchors[i-1])*32+span/2)/span - codes[c]
+	}
+	return codes, offsets
+}()
+
+// Match pm_sdr_to_log. A shared offset preserves simulated log chroma.
 func sdrToLog(r, g, b int) (int, int, int) {
 	y, _, _ := ycc(r, g, b)
-	anchors := [...]int{4, 28, 80, 140, 204, 242, 255}
-	i := 1
-	for y > anchors[i] {
-		i++
-	}
-	span := anchors[i] - anchors[i-1]
-	target := 32*i + ((max(y, anchors[0])-anchors[i-1])*32+span/2)/span
-	// A shared offset preserves the chroma of the simulated log input.
-	delta := target - vlog(y)
-	return clip(vlog(r) + delta), clip(vlog(g) + delta), clip(vlog(b) + delta)
+	delta := logOffsets[y]
+	return clip(logCodes[r] + delta), clip(logCodes[g] + delta), clip(logCodes[b] + delta)
 }
 
 // Render consumes an opaque photo and never changes its pixels. Superseded slider
@@ -144,7 +162,15 @@ func (rec Record) Render(ctx context.Context, src *image.RGBA, p Tune) (*image.R
 	if p.Strength == 0 {
 		return src, nil
 	}
-	tuned := rec.adjusted(p)
+	// Apply the log conversion directly to SDR photo pixels, keeping
+	// the original SDR value for the strength blend. Exports still use
+	// adjusted because they must fit the camera grid.
+	var sample func(int, int, int) (int, int, int)
+	if p.VLog {
+		sample = rec.transform(p)
+	} else {
+		sample = rec.adjusted(p).sample
+	}
 	dst := image.NewRGBA(src.Bounds())
 	for y := range src.Rect.Dy() {
 		if err := ctx.Err(); err != nil {
@@ -153,7 +179,7 @@ func (rec Record) Render(ctx context.Context, src *image.RGBA, p Tune) (*image.R
 		in := src.Pix[y*src.Stride:]
 		out := dst.Pix[y*dst.Stride:]
 		for x := 0; x < dst.Stride; x += 4 {
-			r, g, b := tuned.sample(int(in[x]), int(in[x+1]), int(in[x+2]))
+			r, g, b := sample(int(in[x]), int(in[x+1]), int(in[x+2]))
 			out[x], out[x+1], out[x+2], out[x+3] = byte(r), byte(g), byte(b), 255
 		}
 	}
