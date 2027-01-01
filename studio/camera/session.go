@@ -261,24 +261,41 @@ func (s *session) block(base uint32) ([]byte, error) {
 	}
 	return b[4+(base-start) : 1028], nil
 }
-func (s *session) checkAnchor(anchor uint32) error {
+func (s *session) readAnchor(anchor uint32) (uint16, error) {
 	frame := make([]byte, 16)
 	frame[0], frame[3] = 8, 0x9b
 	le.PutUint32(frame[4:], anchor)
 	b, err := s.exchange(frame)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if len(b) < 6 {
-		return io.ErrUnexpectedEOF
+		return 0, io.ErrUnexpectedEOF
 	}
-	if marker := le.Uint16(b[4:]); marker != 0x0150 {
+	return le.Uint16(b[4:]), nil
+}
+func (s *session) checkAnchor(anchor uint32) error {
+	marker, err := s.readAnchor(anchor)
+	if err != nil {
+		return err
+	}
+	if marker != 0x0150 {
 		if marker == 0x0151 {
 			return ErrVersion0151
 		}
 		return fmt.Errorf("%w (read 0x%04X)", ErrVersionMarker, marker)
 	}
 	return nil
+}
+func (s *session) checkRAMAnchor(anchor uint32) (uint16, error) {
+	marker, err := s.readAnchor(anchor)
+	if err != nil {
+		return 0, err
+	}
+	if marker != 0x0150 && marker != 0x0151 {
+		return 0, fmt.Errorf("%w (read 0x%04X)", ErrVersionMarker, marker)
+	}
+	return marker, nil
 }
 func (s *session) writeSlot(i int) error {
 	if i < 0 || i >= len(installation) {
@@ -346,9 +363,16 @@ func (s *session) preflight(afterRead func()) ([]byte, []byte, error) {
 		return nil, nil, err
 	}
 	afterRead()
-	for _, anchor := range []uint32{0x04b181e2, 0x04b60000} {
-		if err = s.checkAnchor(anchor); err != nil {
+	var first uint16
+	for i, anchor := range []uint32{0x04b181e2, 0x04b60000} {
+		marker, err := s.checkRAMAnchor(anchor)
+		if err != nil {
 			return nil, nil, err
+		}
+		if i == 0 {
+			first = marker
+		} else if marker != first {
+			return nil, nil, fmt.Errorf("%w (read 0x%04X vs 0x%04X)", ErrVersionMarker, first, marker)
 		}
 		afterRead()
 	}

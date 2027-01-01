@@ -70,7 +70,7 @@ func (s *session) readSequence(pause func(time.Duration), delay time.Duration, p
 		base  uint32
 	}{{stageWords, stageBase}, {2, mountBase}} {
 		for range batch.count {
-			if err := s.checkAnchor(0x04b181e2); err != nil {
+			if _, err := s.checkRAMAnchor(0x04b181e2); err != nil {
 				return err
 			}
 			if delay > 0 {
