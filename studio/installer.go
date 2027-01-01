@@ -293,8 +293,8 @@ func (a *studio) installError(err error) {
 		msg = t("驱动证书清理失败，请按照 WinUSB 文档检查 Windows 证书存储。", "Driver certificate cleanup failed. Check Windows certificate stores as described in the WinUSB guide.")
 		msg += driverDetail(err)
 	case a.flow.Peek() == driver:
-		msg = t("请保持相机处于工程模式，重新检测或按指南手动安装。", "Keep the camera in service mode and detect again or use the manual guide.") + driverDetail(err)
-		a.paused(msg, report, action{t("关闭", "Close"), nil}, action{t("手动安装指南", "Manual guide"), a.driverGuide}, action{t("重新检测", "Detect again"), a.startService})
+		msg = t("请保持相机处于工程模式，重新检测或使用 Zadig 安装。", "Keep the camera in service mode. Detect again or install with Zadig.") + driverDetail(err)
+		a.paused(msg, report, action{t("关闭", "Close"), nil}, action{lang(a.english.Peek()).zadigLabel(), a.driverGuide}, action{t("重新检测", "Detect again"), a.startService})
 		return
 	case errors.Is(err, camera.ErrActivation):
 		msg = t("机身版本或状态不匹配。请确认原厂固件为 V1.5，断开 USB 并重新装入电池后重试。", "Unexpected firmware or camera state. Check for stock V1.5, disconnect USB, remove and reinsert the battery, then retry.")

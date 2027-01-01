@@ -9,7 +9,8 @@ static PCCERT_CONTEXT sign_catalog(const BYTE *cat, DWORD length, BYTE **out, DW
     PCCERT_CONTEXT cert=NULL;
     PCCTL_CONTEXT ctl=NULL;
     BOOL ok=FALSE;
-    BYTE name[512], basic[]={0x30,3,1,1,255}, usage[]={3,2,2,0x84};
+    // The catalog signer is an end entity. It never issues certificates.
+    BYTE name[512], basic[]={0x30,0}, usage[]={3,2,7,0x80};
     BYTE eku[]={0x30,10,6,8,43,6,1,5,5,7,3,3};
     CERT_NAME_BLOB subject={sizeof(name),name};
     CERT_EXTENSION ext[]={

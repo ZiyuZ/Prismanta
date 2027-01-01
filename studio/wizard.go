@@ -411,7 +411,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 				hint(t("已取消安装。可重试或手动安装。", "Installation canceled. Retry or install manually."))
 			}
 		})
-		ui.Button(t("手动安装指南", "Manual installation guide")).OnClick(a.driverGuide)
+		ui.Button(l.zadigLabel()).OnClick(a.driverGuide)
 
 	case cardWritten:
 		heading(t("现在安全弹出相机吗？", "Eject the camera now?"))
@@ -664,10 +664,13 @@ func (a *studio) menuShortcut(l lang) {
 	ui.Text(l.shortcut(a.installedPreferences()) + l.t(" 打开菜单。", " to open the menu."))
 }
 
+func (l lang) zadigLabel() string { return l.t("用 Zadig 手动安装", "Install with Zadig") }
+
 func (a *studio) driverGuide() {
 	t := lang(a.english.Peek()).t
-	a.ask(t("手动安装 WinUSB", "Install WinUSB manually"),
-		t("保持相机处于工程模式。\n\n1. 打开 Zadig，选择 Options → List All Devices。\n2. 仅选择 USB ID 为 04DA:2370 的设备。找不到就停止，请勿选择 04DA:2372（存储模式）。\n3. 选择 WinUSB 并安装。完成后回到 Studio，点击「重新检测」。",
-			"Keep the camera in service mode.\n\n1. In Zadig, choose Options → List All Devices.\n2. Select only USB ID 04DA:2370. Stop if missing. Never select 04DA:2372 (storage).\n3. Install WinUSB, return to Studio and click Detect again."),
-		action{t("关闭", "Close"), nil}, action{t("打开 Zadig 官网", "Open Zadig website"), func() { openExternalURL("https://zadig.akeo.ie/") }})
+	a.dialog.Set(&dialog{title: t("用 Zadig 安装 WinUSB", "Install WinUSB with Zadig"), detail: t("保持相机处于工程模式。\n\n1. 打开 Zadig，选择 Options → List All Devices。\n2. 仅选择 USB ID 为 04DA:2370 的设备。找不到就停止，请勿选择 04DA:2372（存储模式）。\n3. 选择 WinUSB 并安装。完成后回到 Studio，点击「重新检测」。",
+		"Keep the camera in service mode.\n\n1. In Zadig, choose Options → List All Devices.\n2. Select only USB ID 04DA:2370. Stop if missing. Never select 04DA:2372 (storage).\n3. Install WinUSB, return to Studio and click Detect again."),
+		body: func() {
+			ui.Button(t("打开 Zadig 官网", "Open Zadig website")).OnClick(func() { openExternalURL("https://zadig.akeo.ie/") })
+		}, actions: []action{{t("关闭", "Close"), nil}, {t("重新检测", "Detect again"), a.startService}}})
 }
