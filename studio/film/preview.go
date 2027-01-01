@@ -64,6 +64,10 @@ func (rec Record) sample(r, g, b int) (int, int, int) {
 }
 
 func (rec Record) adjusted(p Tune) Record {
+	return rec.tunedGrid(p, func(r, g, b int) (int, int, int) { return vlog(r), vlog(g), vlog(b) })
+}
+
+func (rec Record) tunedGrid(p Tune, logInput func(int, int, int) (int, int, int)) Record {
 	// JPEG effects are spatial. They must never trigger a second pass over
 	// the colour grid, including when the user explicitly turns them off.
 	p.Diffusion, p.Halation = 0, 0
@@ -81,7 +85,7 @@ func (rec Record) adjusted(p Tune) Record {
 	rec.table = grid(func(r, g, b int) (int, int, int) {
 		ri, gi, bi := clip((r*2+3*p.Warm)/2), clip((g*100+77*p.Tint)/100), clip((b*40-51*p.Warm)/40)
 		if p.VLog {
-			ri, gi, bi = vlog(ri), vlog(gi), vlog(bi)
+			ri, gi, bi = logInput(ri, gi, bi)
 		}
 		x, z, w := rec.sample(ri, gi, bi)
 		r, g, b = mix(r, x), mix(g, z), mix(b, w)
@@ -121,13 +125,32 @@ func grid(grade func(int, int, int) (int, int, int)) []byte {
 	return table
 }
 
+// The fallback camera curve maps display white to 60% V-Log. Feeding that
+// into a display LUT compresses the highlights of an SDR photo a second time.
+// Use one approximate inverse SDR tone curve for every look. The anchors
+// are neutral output codes from the Classic 709 grid at V-Log 32..224.
+// This approximation is for screen previews only, never for card data.
+func previewLog(r, g, b int) (int, int, int) {
+	y, _, _ := ycc(r, g, b)
+	anchors := [...]int{4, 28, 80, 140, 204, 242, 255}
+	i := 1
+	for y > anchors[i] {
+		i++
+	}
+	span := anchors[i] - anchors[i-1]
+	target := 32*i + ((max(y, anchors[0])-anchors[i-1])*32+span/2)/span
+	// A shared offset preserves the chroma of the simulated log input.
+	delta := target - vlog(y)
+	return clip(vlog(r) + delta), clip(vlog(g) + delta), clip(vlog(b) + delta)
+}
+
 // Render consumes an opaque photo and never changes its pixels. Superseded slider
 // requests can stop at the next row without blocking the window.
 func (rec Record) Render(ctx context.Context, src *image.RGBA, p Tune) (*image.RGBA, error) {
 	if p.Strength == 0 {
 		return src, nil
 	}
-	tuned := rec.adjusted(p)
+	tuned := rec.tunedGrid(p, previewLog)
 	dst := image.NewRGBA(src.Bounds())
 	for y := range src.Rect.Dy() {
 		if err := ctx.Err(); err != nil {
