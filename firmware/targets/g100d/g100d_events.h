@@ -17,6 +17,7 @@ typedef struct {
     atomic_uint head, tail, writing, overflow;
     atomic_uint ready, capture, missed, compare;
     atomic_uint display_budget;
+    atomic_uint hide_on_press, shutter_down, suspended;
     atomic_uint mode, clock_ms, gesture, since_ms, reset_scan;
     /* Only the scan callback updates the physical key history. */
     uint32_t physical, blocked, released_key, released_ms;

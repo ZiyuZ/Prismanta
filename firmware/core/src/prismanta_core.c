@@ -2031,7 +2031,7 @@ static int pm_pref_count(int row) {
         case PREF_RATIO: return PM_RATIO_COUNT;
         case PREF_KEY: return PRISMANTA_TRIGGER_KEYS;
         case PREF_HIDE: case PREF_OPEN: case PREF_STAMP: case PREF_CORNER: return 4;
-        case PREF_ORDER: case PREF_STAMP_SIZE: return 3;
+        case PREF_SHUTTER: case PREF_ORDER: case PREF_STAMP_SIZE: return 3;
         case PREF_FONT: return PM_STAMP_FONTS;
         case PREF_INFO: case PREF_BOOT: case PREF_TRANSPARENCY: return 3;
         case PREF_UPDATE: return PRISMANTA_UPDATE_COUNT;
@@ -2117,7 +2117,7 @@ static void pm_set_pref(prismanta_app_t *a, int row, unsigned i) {
     switch (row) {
         case PREF_KEY: a->trigger_mode = prismanta_trigger_pairs[i][pm_trigger_hold(a->trigger_mode)]; break;
         case PREF_PRESS: a->trigger_mode = prismanta_trigger_pairs[prismanta_trigger_index(a->trigger_mode)][i]; break;
-        case PREF_SHUTTER: a->half_shutter_exit = i != 0; break;
+        case PREF_SHUTTER: a->half_shutter_exit = (unsigned)i & 3u; break;
         case PREF_TUNE: a->temporary_tune = i != 0; break;
         case PREF_TRANSPARENCY: a->transparency = pm_transparency_order[i] & 3u; break;
         case PREF_HIDE: a->hide_after = i & 3u; break;
@@ -2156,7 +2156,7 @@ static const char *pm_pref_value(const prismanta_app_t *a, int row, int i) {
         case PREF_CORNER: return corners[i][lang != 0u];
         case PREF_STAMP_SIZE: return sizes[i][lang != 0u];
         case PREF_PRESS: return i ? pm_tr(lang,"长按","Long") : pm_tr(lang,"短按","Short");
-        case PREF_SHUTTER: return i ? pm_tr(lang,"退出菜单","Close menu") : pm_tr(lang,"保持菜单","Keep open");
+        case PREF_SHUTTER: return i == 2 ? pm_tr(lang,"临时隐藏","Hide temporarily") : i ? pm_tr(lang,"退出菜单","Close menu") : pm_tr(lang,"保持菜单","Keep open");
         case PREF_TUNE: return i ? pm_tr(lang,"还原微调","Reset edits") : pm_tr(lang,"保留微调","Keep edits");
         case PREF_TRANSPARENCY: return levels[i][lang != 0u];
         case PREF_HIDE: return i ? delay[i] : off;
@@ -2190,7 +2190,7 @@ static const char *const pm_pref_help[PREFS_ROWS][2] = {
     [PREF_CORNER] = {"日期印在画面内  竖拍时随照片转动","Inside the frame, rotating with the photo"},
     [PREF_KEY] = {"取景时打开菜单的按键","Key to open Prismanta in live view"},
     [PREF_PRESS] = {"短按或长按打开菜单","Tap or hold to open the menu"},
-    [PREF_SHUTTER] = {"半按退出时确认设置","A half-press applies changes on exit"},
+    [PREF_SHUTTER] = {"临时隐藏时松开快门返回菜单","Release the shutter to return after hiding"},
     [PREF_TUNE] = {"还原时清除上次的微调","Reset clears the previous adjustments"},
     [PREF_TRANSPARENCY] = {"高透明度可显示更多取景画面","High reveals more of the live view"},
     [PREF_HIDE] = {"转动拨轮再次显示列表","Turn a dial to show the list again"},
@@ -2463,7 +2463,7 @@ void prismanta_app_init(prismanta_app_t *app, const prismanta_hal_t *hal) {
     app->accent_mode = (uint8_t)PRISMANTA_ACCENT_AMBER;
     app->update_mode = (uint8_t)PRISMANTA_UPDATE_AUTO;
     app->auto_apply = 1u;
-    app->half_shutter_exit = 1u;
+    app->half_shutter_exit = 2u;
     app->update_available = 0u;
     app->reload_requested = 0u;
 }
@@ -3034,7 +3034,7 @@ static void pm_key_impl(prismanta_app_t *a, prismanta_key_t key) {
         return;
     }
     if (key == PRISMANTA_KEY_HALF_PRESS) {
-        if (a->half_shutter_exit) prismanta_app_close_menu(a);
+        if (a->half_shutter_exit == 1u) prismanta_app_close_menu(a);
         return;
     }
     if (key == PRISMANTA_KEY_BACK) {

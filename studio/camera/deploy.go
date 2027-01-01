@@ -120,7 +120,7 @@ func config(p film.Preferences, old []byte) []byte {
 	}
 	var text bytes.Buffer
 	text.Grow(len(old) + 64)
-	fmt.Fprintf(&text, "lang=%d\ntrigger=%s_%s\nauto_apply=%d\nhalf_shutter_exit=%d\n", flag(p.English), key, press, flag(p.RestoreLast), flag(p.HalfExit))
+	fmt.Fprintf(&text, "lang=%d\ntrigger=%s_%s\nauto_apply=%d\nhalf_shutter_exit=%d\n", flag(p.English), key, press, flag(p.RestoreLast), p.HalfMode())
 	for line := range strings.SplitSeq(string(old), "\n") {
 		k, _, _ := strings.Cut(line, "=")
 		switch strings.TrimSpace(k) {

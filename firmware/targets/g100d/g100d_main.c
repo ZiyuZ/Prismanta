@@ -1573,7 +1573,7 @@ static bool boot_initialize(void) {
     g_app.lang_id = g_boot_cfg.lang_id;
     g_app.trigger_mode = g_boot_cfg.trigger_mode;
     g_app.auto_apply = g_boot_cfg.auto_apply;
-    g_app.half_shutter_exit = g_boot_cfg.half_shutter_exit;
+    g_app.half_shutter_exit = g_boot_cfg.half_shutter_exit & 3u;
     (void)prismanta_library_mount(&g_app, &g_library, &workspace, profile_read, layout_write, &g_swatches);
     atomic_store(&g_events.mode, g_app.trigger_mode);
 
@@ -1696,7 +1696,9 @@ static void ui_task(uint32_t argument) {
                 g_library.frame.body = g_library.editing_frame.body = aspect;
             }
         }
-        bool changed = g100d_dispatch(&g_events, &g_app, now, shooting);
+        const bool resume = !atomic_load(&g_events.suspended) ||
+                            (!atomic_load(&photo_busy) && !atomic_load(&photo_pending));
+        bool changed = g100d_dispatch(&g_events, &g_app, now, shooting && resume);
         const bool opened = g_app.menu_open && !was_menu_open;
         if (opened || !shooting) {
             zero_bytes(&info, sizeof(info));
@@ -1791,7 +1793,7 @@ static void ui_task(uint32_t argument) {
             painted = NULL;
         }
         const bool announce = pending && now - ready_since >= 350u;
-        if (g_app.menu_open || announce || showing) {
+        if (!atomic_load(&g_events.suspended) && (g_app.menu_open || announce || showing)) {
             const bool acquiring = !atomic_load(&g_events.display_budget);
             g100d_hold_display(&g_events, true);
             if (acquiring) {

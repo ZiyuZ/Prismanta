@@ -97,7 +97,7 @@ func (l layout) encode() []byte {
 	le.PutUint16(b[12:], uint16(len(l.rows)-l.films))
 	b[18] = triggers[slices.Index(film.Keys, p.Key)][flag(p.Hold)]
 	// Bit 4 is reserved for the retired dial swap option.
-	b[19] = flag(p.RestoreLast) | flag(p.HalfExit)<<1 | byte(p.Transparency)<<2 |
+	b[19] = flag(p.RestoreLast) | flag(p.HalfExit)<<1 | flag(p.HalfHide)<<4 | byte(p.Transparency)<<2 |
 		flag(p.LargeText)<<5 | flag(p.TemporaryTune)<<6
 	b[20], b[21], b[22] = l.accent, flag(p.English)|flag(l.efc)<<1, byte(p.UpdateMode)
 	b[20] |= l.frame << 2
@@ -155,7 +155,7 @@ func decodeLayout(b []byte, file int) (layout, error) {
 		return layout{}, ErrInvalid
 	}
 	l.prefs = film.Preferences{
-		RestoreLast: b[19]&1 != 0, HalfExit: b[19]&2 != 0, Transparency: int(b[19] >> 2 & 3),
+		RestoreLast: b[19]&1 != 0, HalfExit: b[19]&2 != 0, HalfHide: b[19]&16 != 0, Transparency: int(b[19] >> 2 & 3),
 		LargeText: b[19]&32 != 0, TemporaryTune: b[19]&64 != 0,
 		HideAfter: int(b[23] & 3), EffectInfo: int(b[23] >> 2 & 3), OpenPage: int(b[23] >> 4 & 3), BootNotice: int(b[23] >> 6),
 		English: b[21]&1 != 0, UpdateMode: int(b[22]),

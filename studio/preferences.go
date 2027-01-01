@@ -11,11 +11,11 @@ import (
 )
 
 type preferences struct {
-	language, key, press, transparency, update *ui.Signal[int]
-	restore, half, temporary                   *ui.Signal[bool]
-	hide, info, open, boot, large              *ui.Signal[int]
-	separate, extended, gate, scan             *ui.Signal[bool]
-	hz                                         *ui.Signal[int]
+	language, key, half, press, transparency, update *ui.Signal[int]
+	restore, temporary                               *ui.Signal[bool]
+	hide, info, open, boot, large                    *ui.Signal[int]
+	separate, extended, gate, scan                   *ui.Signal[bool]
+	hz                                               *ui.Signal[int]
 }
 
 // Keep presentation order independent of PMS2's numeric values.
@@ -54,7 +54,7 @@ func makePrefs(p film.Preferences) preferences {
 		language: ui.NewSignal(option(p.English)), key: ui.NewSignal(slices.Index(film.Keys, p.Key)),
 		press: ui.NewSignal(option(p.Hold)), transparency: ui.NewSignal(slices.Index(transparencyValues, p.Transparency)),
 		update:  ui.NewSignal(slices.Index(modeValues, p.UpdateMode)),
-		restore: ui.NewSignal(p.RestoreLast), half: ui.NewSignal(p.HalfExit),
+		restore: ui.NewSignal(p.RestoreLast), half: ui.NewSignal(p.HalfMode()),
 		temporary: ui.NewSignal(p.TemporaryTune),
 		hide:      ui.NewSignal(p.HideAfter), info: ui.NewSignal(p.EffectInfo), open: ui.NewSignal(p.OpenPage),
 		boot: ui.NewSignal(p.BootNotice), large: ui.NewSignal(option(p.LargeText)),
@@ -66,7 +66,7 @@ func (p preferences) value() film.Preferences {
 	return film.Preferences{
 		English: p.language.Get() == 1, Key: film.Keys[p.key.Get()], Hold: p.press.Get() == 1,
 		Transparency: transparencyValues[p.transparency.Get()], UpdateMode: modeValues[p.update.Get()],
-		RestoreLast: p.restore.Get(), HalfExit: p.half.Get(),
+		RestoreLast: p.restore.Get(), HalfExit: p.half.Get() == 1, HalfHide: p.half.Get() == 2,
 		TemporaryTune: p.temporary.Get(), LargeText: p.large.Get() == 1,
 		SeparateVideo: p.separate.Get(), ExtendedRecording: p.extended.Get(), OpenGate: p.gate.Get(),
 		SynchroScan: p.scan.Get(), ShutterHz10: p.hz.Get(),
@@ -75,6 +75,9 @@ func (p preferences) value() film.Preferences {
 }
 func (l lang) transparencyOptions() []string {
 	return []string{l.t("低", "Low"), l.t("中", "Medium"), l.t("高", "High")}
+}
+func (l lang) halfOptions() []string {
+	return []string{l.t("保持菜单", "Keep open"), l.t("退出菜单", "Close menu"), l.t("临时隐藏", "Hide temporarily")}
 }
 func (l lang) hideOptions() []string { return []string{l.t("关", "Off"), "1 s", "2 s", "3 s"} }
 func (l lang) infoOptions() []string {
@@ -94,7 +97,7 @@ func (p preferences) reset(english bool) {
 	p.transparency.Set(slices.Index(transparencyValues, defaults.Transparency))
 	p.update.Set(slices.Index(modeValues, defaults.UpdateMode))
 	p.restore.Set(defaults.RestoreLast)
-	p.half.Set(defaults.HalfExit)
+	p.half.Set(defaults.HalfMode())
 	p.temporary.Set(defaults.TemporaryTune)
 	p.large.Set(option(defaults.LargeText))
 	p.hide.Set(defaults.HideAfter)
@@ -174,7 +177,7 @@ func (a *studio) preferences(l lang, enter s.Attr) {
 						case "controls":
 							choice(t("菜单快捷键", "Menu key"), p.key, film.Keys...)
 							choice(t("按键方式", "Press type"), p.press, t("短按", "Short press"), t("长按", "Long press"))
-							ui.Switch(p.half, t("半按快门退出菜单", "Half-press shutter to close the menu"))
+							choice(t("半按快门", "Half-press"), p.half, l.halfOptions()...)
 							choice(t("菜单入口", "Open menu to"), p.open, l.openOptions()...)
 						case "display":
 							choice(t("菜单背景透明度", "Menu background transparency"), p.transparency, l.transparencyOptions()...)

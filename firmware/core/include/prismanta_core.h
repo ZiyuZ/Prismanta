@@ -183,7 +183,7 @@ typedef struct {
     bool texture_unavailable : 1;
     bool home : 1;
     bool auto_apply : 1;
-    bool half_shutter_exit : 1;
+    uint8_t half_shutter_exit : 2; /* 0 keep, 1 exit, 2 hide */
     uint8_t transparency : 2;  /* prismanta_transparency_t */
     bool collapsed : 1;
     uint8_t tune_first : 4;     /* First visible parameter, zero based. */

@@ -11,6 +11,7 @@ void g100d_events_enable(g100d_events_t *events, bool enabled) {
         g100d_hold_display(events, false);
         atomic_store(&events->ready, 0u);
         atomic_store(&events->capture, 0u);
+        atomic_store(&events->suspended, 0u);
         atomic_store(&events->compare, 0u);
         atomic_store(&events->tail, atomic_load(&events->head));
         atomic_store(&events->reset_scan, 1u);
@@ -94,6 +95,16 @@ void g100d_scan_keys(g100d_events_t *q, uint32_t p[6], bool live,
     const uint32_t held = (p[0] | p[1]) & ~p[3];
     const uint32_t prev = q->physical;
     q->physical = held;
+    const bool down = (held & G100D_KEY_S1) != 0u;
+    atomic_store(&q->shutter_down, down);
+    if (down && atomic_load(&q->capture) && atomic_load(&q->hide_on_press))
+        atomic_store(&q->suspended, 1u);
+    if (atomic_load(&q->suspended)) {
+        atomic_store(&q->compare, 0u);
+        q->blocked = 0u;
+        q->last_keys = q->last_dial = 0u;
+        return; /* Pass the entire shutter gesture through to the camera. */
+    }
     const uint32_t dial = p[5] & (G100D_FRONT_DIAL_PREV | G100D_FRONT_DIAL_NEXT);
     if (!scan_ready(q) || !live) {
         atomic_store(&q->gesture, IDLE);
@@ -164,7 +175,7 @@ void g100d_scan_keys(g100d_events_t *q, uint32_t p[6], bool live,
 }
 
 bool g100d_post_touch(g100d_events_t *q, const uint16_t *packet) {
-    if (!packet || !atomic_load(&q->capture)) return false;
+    if (atomic_load(&q->suspended) || !packet || !atomic_load(&q->capture)) return false;
     if (packet[4] <= 3u) post(q, 0u, 0u, packet[0], packet[1], packet[4]);
     return true;
 }
@@ -174,6 +185,16 @@ bool g100d_dispatch(g100d_events_t *q, prismanta_app_t *app, uint32_t now, bool 
     atomic_store(&q->missed, 0u);
     if (!atomic_load(&q->ready)) return false;
     const bool overflow = atomic_exchange(&q->overflow, 0u) != 0u;
+    if (atomic_load(&q->suspended)) {
+        atomic_store(&q->tail, atomic_load(&q->head));
+        if (!overflow && app->menu_open && (!live || atomic_load(&q->shutter_down))) return false;
+        q->input.held = 0u;
+        q->input.pending_set = q->input.touch_down = q->input.wait_release = 0u;
+        if (app->comparing) prismanta_app_on_key(app, PRISMANTA_KEY_FN3_UP);
+        atomic_store(&q->suspended, 0u);
+        app->collapsed = false;
+        app->display_ms = (uint16_t)(1000u * app->hide_after);
+    }
     if (overflow || !live) {
         const bool changed = overflow || app->menu_open;
         atomic_store(&q->gesture, IDLE);
@@ -213,6 +234,7 @@ bool g100d_dispatch(g100d_events_t *q, prismanta_app_t *app, uint32_t now, bool 
     }
     prismanta_library_input_batch(app, false);
     atomic_store(&q->mode, app->trigger_mode);
+    atomic_store(&q->hide_on_press, app->half_shutter_exit == 2u);
     atomic_store(&q->capture, app->menu_open);
     return changed;
 }

@@ -34,8 +34,18 @@ func (t Tune) Valid(grain int) bool {
 		t.Shadows >= -3 && t.Shadows <= 3 && t.Highlights >= -3 && t.Highlights <= 3
 }
 
+func (p Preferences) HalfMode() int {
+	if p.HalfHide {
+		return 2
+	}
+	if p.HalfExit {
+		return 1
+	}
+	return 0
+}
+
 type Preferences struct {
-	English, Hold, RestoreLast, HalfExit                    bool
+	English, Hold, RestoreLast, HalfExit, HalfHide          bool
 	LargeText, TemporaryTune                                bool
 	SeparateVideo, ExtendedRecording, OpenGate, SynchroScan bool
 	ShutterHz10                                             int // Tenths of a Hz
@@ -76,7 +86,7 @@ func (p Preferences) VideoSettings() bool {
 }
 
 func DefaultPreferences(english bool) Preferences {
-	return Preferences{English: english, Key: "Fn4", RestoreLast: true, HalfExit: true, ShutterHz10: DefaultHz10, UpdateMode: Auto}
+	return Preferences{English: english, Key: "Fn4", RestoreLast: true, HalfHide: true, ShutterHz10: DefaultHz10, UpdateMode: Auto}
 }
 
 type Shelf struct {

@@ -197,7 +197,7 @@ void g100d_boot_cfg_defaults(g100d_boot_cfg_t *out) {
     out->lang_id = 0u;           /* ZH default */
     out->trigger_mode = PRISMANTA_TRIGGER_FN4_CLICK;
     out->auto_apply = 1u;        /* ON */
-    out->half_shutter_exit = 1u; /* ON */
+    out->half_shutter_exit = 2u;
 }
 
 int g100d_parse_cfg(const char *buf, size_t len, g100d_boot_cfg_t *out) {
@@ -255,7 +255,8 @@ int g100d_parse_cfg(const char *buf, size_t len, g100d_boot_cfg_t *out) {
         } else if (g100d_ieq(key, key_len, "auto_apply")) {
             applied += g100d_parse_bool(val, val_len, &out->auto_apply);
         } else if (g100d_ieq(key, key_len, "half_shutter_exit")) {
-            applied += g100d_parse_bool(val, val_len, &out->half_shutter_exit);
+            if (val_len == 1u && val[0] == '2') { out->half_shutter_exit = 2u; ++applied; }
+            else applied += g100d_parse_bool(val, val_len, &out->half_shutter_exit);
         }
     }
 

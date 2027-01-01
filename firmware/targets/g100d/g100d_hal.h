@@ -149,7 +149,7 @@ typedef struct {
     uint8_t lang_id;           /* 0 = ZH (default), 1 = EN */
     uint8_t trigger_mode;      /* prismanta_trigger_mode_t */
     uint8_t auto_apply;        /* 0 = OFF, 1 = ON */
-    uint8_t half_shutter_exit; /* 0 = OFF, 1 = ON */
+    uint8_t half_shutter_exit; /* 0 keep, 1 exit, 2 hide */
 } g100d_boot_cfg_t;
 
 typedef enum {

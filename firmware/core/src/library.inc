@@ -180,7 +180,7 @@ static void lib_pack_photo(uint8_t *s, unsigned bits) {
     s[11] = (uint8_t)((s[11] & 15u) | ((bits >> 6) << 4));
 }
 static uint8_t lib_controls(const prismanta_app_t *a) {
-    return (uint8_t)(a->auto_apply | (a->half_shutter_exit << 1) | (a->transparency << 2) |
+    return (uint8_t)(a->auto_apply | (a->half_shutter_exit == 2u ? 16u : a->half_shutter_exit * 2u) | (a->transparency << 2) |
                      (a->large_text << 5) | (a->temporary_tune << 6));
 }
 static uint8_t lib_display(const prismanta_app_t *a) {
@@ -188,7 +188,7 @@ static uint8_t lib_display(const prismanta_app_t *a) {
 }
 static void lib_preferences(prismanta_app_t *a, uint8_t controls, uint8_t display) {
     a->auto_apply = controls & 1u;
-    a->half_shutter_exit = (controls & 2u) != 0u;
+    a->half_shutter_exit = (controls & 16u) ? 2u : ((controls >> 1) & 1u);
     a->transparency = (controls >> 2) & 3u;
     if (a->transparency >= PRISMANTA_TRANSPARENCY_COUNT)
         a->transparency = PRISMANTA_TRANSPARENCY_MEDIUM;

@@ -403,7 +403,7 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 	add(t("菜单语言", "Menu language"), language(c.English), language(d.English))
 	add(t("加载新固件", "Load new firmware"), l.updateMode(c.UpdateMode), l.updateMode(d.UpdateMode))
 	add(t("开机恢复上次效果", "Restore on startup"), toggle(c.RestoreLast), toggle(d.RestoreLast))
-	add(t("半按快门退出菜单", "Half-press to exit"), toggle(c.HalfExit), toggle(d.HalfExit))
+	add(t("半按快门", "Half-press"), l.halfOptions()[c.HalfMode()], l.halfOptions()[d.HalfMode()])
 	cFilms, cQuick := selectionCounts(p.Camera)
 	lFilms, lQuick := selectionCounts(p.Local)
 	number(t("胶片数量", "Films"), cFilms, lFilms)
