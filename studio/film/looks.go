@@ -28,7 +28,7 @@ const (
 	Landscape
 )
 
-// CreatorLook describes a built-in Cinema or LUMIX Lab look. A saved
+// CreatorLook describes a preset from Looks or LUMIX Lab. A saved
 // selection only stores its code and edits, never a second copy of the grid.
 type CreatorLook struct {
 	PreviousID   uint32      `json:"previous_id,omitempty"` // Card resource in v0.5.3.

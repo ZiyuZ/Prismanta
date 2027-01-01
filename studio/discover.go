@@ -140,7 +140,7 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 	}
 	ui.Column().Style(grow, enter, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(row, s.Height(50), s.Padding(0, 16), s.NoShrink(true)).Children(func() {
-			ui.Segmented(a.lutTab, t("发现", "Discover"), "LUMIX Lab", t("电影机", "Cinema"), t("我的 LUT", "My LUTs")).
+			ui.Segmented(a.lutTab, t("发现", "Discover"), "LUMIX Lab", t("风格模拟", "Looks"), t("我的 LUT", "My LUTs")).
 				FillEqually().Label(t("LUT 视图", "LUT view")).Style(s.Width(384)).OnChange(func() { a.look.Set(nil) })
 			ui.DynamicOn(a.lutTab.Get, func(tab int) {
 				if tab == myLUTsTab {
@@ -256,7 +256,7 @@ func (a *studio) lookGrid(l lang, shown *ui.Memo[[]*film.CreatorLook], byAuthor 
 	g := a.gallery
 	scroll, label := g.scroll, t("创作者 LUT", "Creator LUTs")
 	if cinema {
-		scroll, label = g.cinema, t("电影机 LUT", "Cinema LUTs")
+		scroll, label = g.cinema, t("风格模拟", "Looks")
 	}
 	rule()
 	ui.Row().Style(row, s.Padding(9, 22)).Children(func() {
