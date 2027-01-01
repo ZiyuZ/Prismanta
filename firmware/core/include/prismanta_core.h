@@ -185,7 +185,6 @@ typedef struct {
     bool auto_apply : 1;
     uint8_t half_shutter_exit : 2; /* 0 keep, 1 exit, 2 hide */
     uint8_t transparency : 2;  /* prismanta_transparency_t */
-    bool collapsed : 1;
     uint8_t tune_first : 4;     /* First visible parameter, zero based. */
     uint8_t tune_row : 4;       /* Last selected parameter in Tune (1-based). */
     bool peek_mode : 1;         /* Full-bleed DISP peek */
@@ -204,6 +203,7 @@ typedef struct {
     bool lut_top : 1;
     bool comparing : 1;         /* Fn3 held, never persisted. */
     bool efc_unlock : 1;        /* Unlock EFC shutter for 3rd-party electronic lenses. */
+    bool collapsed : 1;
 } prismanta_app_t;
 
 /* Small read-only overlay shared by the LCD task and the simulator. */

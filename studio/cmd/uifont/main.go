@@ -82,6 +82,22 @@ func render(face *font.Face, r rune, size int) (image.Rectangle, int, []byte) {
 	return box.Sub(image.Pt(size, 2*size)), advance, data
 }
 
+func requiredGlyphs() []rune {
+	chars := []rune(legacy)
+	for c := ' '; c <= '~'; c++ {
+		chars = append(chars, c)
+	}
+	for _, name := range []string{"prismanta_core.c", "library.inc", "library_menu.inc"} {
+		for _, r := range source("src/" + name) {
+			if r >= '一' && r <= '鿿' {
+				chars = append(chars, r)
+			}
+		}
+	}
+	slices.Sort(chars)
+	return slices.Compact(chars)
+}
+
 func main() {
 	if len(os.Args) != 2 {
 		log.Fatal("usage: uifont NotoSansSC-VF.ttf")
@@ -101,19 +117,7 @@ func main() {
 	if _, err = fmt.Sscanf(header, "%du", &size); err != nil || size < 1 || size > 127 {
 		log.Fatal("invalid font size")
 	}
-	chars := []rune(legacy)
-	for c := ' '; c <= '~'; c++ {
-		chars = append(chars, c)
-	}
-	for _, name := range []string{"prismanta_core.c", "library.inc", "library_menu.inc"} {
-		for _, r := range source("src/" + name) {
-			if r >= '一' && r <= '鿿' {
-				chars = append(chars, r)
-			}
-		}
-	}
-	slices.Sort(chars)
-	chars = slices.Compact(chars)
+	chars := requiredGlyphs()
 	var out, masks bytes.Buffer
 	out.WriteString(`/* Generated from Noto Sans SC.
  * Copyright 2014-2021 Adobe. SIL OFL 1.1, see UI_FONT_LICENSE.txt. */

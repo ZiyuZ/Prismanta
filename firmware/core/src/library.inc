@@ -180,8 +180,9 @@ static void lib_pack_photo(uint8_t *s, unsigned bits) {
     s[11] = (uint8_t)((s[11] & 15u) | ((bits >> 6) << 4));
 }
 static uint8_t lib_controls(const prismanta_app_t *a) {
-    return (uint8_t)(a->auto_apply | (a->half_shutter_exit == 2u ? 16u : a->half_shutter_exit * 2u) | (a->transparency << 2) |
-                     (a->large_text << 5) | (a->temporary_tune << 6));
+    const unsigned shutter = a->half_shutter_exit == 2u ? 16u : a->half_shutter_exit * 2u;
+    return (uint8_t)(a->auto_apply | shutter | ((unsigned)a->transparency << 2) |
+                     ((unsigned)a->large_text << 5) | ((unsigned)a->temporary_tune << 6));
 }
 static uint8_t lib_display(const prismanta_app_t *a) {
     return (uint8_t)(a->hide_after | (a->effect_info << 2) | (a->open_page << 4) | (a->boot_notice << 6));
