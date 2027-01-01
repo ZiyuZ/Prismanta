@@ -56,11 +56,11 @@ func (a *studio) filmWorkspace(l lang, enter s.Attr) {
 func (a *studio) filmGrid(l lang, detail *ui.Signal[string]) {
 	t, filter := l.t, a.browseFilter
 	_, options, shown := a.filmRows(l, false)
-	ui.Row().Style(row, s.Padding(9, 22)).Children(func() {
-		libraryHeading(t("胶片", "Films"), func() string { return fmt.Sprintf("%d / %d", len(a.selectedFilms()), len(a.slots)) }).Tooltip(t("已选 / 全部", "Selected / Total"))
+	ui.Row().Style(row, s.Padding(9, 16)).Children(func() {
+		libraryHeading(t("胶片", "Films"), func() string { return fmt.Sprintf("%d / %d", len(a.selectedFilms()), len(a.slots)) }).Style(s.NoShrink(true)).Tooltip(t("已选 / 全部", "Selected / Total"))
 		ui.Box().Style(grow)
 		indexSelect(filter.category, options, t("分类", "Category")).Style(s.Width(148))
-		ui.Segmented(filter.scope, t("全部", "All"), t("已选", "Selected"), t("未选", "Unused"), t("收藏", "Favorites")).FillEqually().Label(t("胶片筛选", "Film filter"))
+		ui.Segmented(filter.scope, t("全部", "All"), t("已选", "Selected"), t("未选", "Unused"), t("收藏", "Favorites")).FillEqually().Label(t("胶片筛选", "Film filter")).Style(s.Width(368), s.NoShrink(true))
 	})
 	scrollRule(a.filmScroll)
 	open := func(name string) {

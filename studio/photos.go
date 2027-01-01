@@ -304,13 +304,17 @@ func (a *studio) currentFilmName() string {
 	return a.selected.Get()
 }
 
+func (a *studio) filmSampleIndex(name string) int {
+	return int(a.slots[name].Family) % len(samplePhotos)
+}
+
 func (a *studio) filmPhoto(name string) *photo {
 	i := a.sample.Get()
 	switch i {
 	case randomSample:
 		i = a.randomPhotoFor(name)
 	case autoSample:
-		i = film.SceneCity
+		i = a.filmSampleIndex(name)
 	}
 	return a.samplePhoto(i)
 }

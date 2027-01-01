@@ -237,9 +237,6 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 		if i == autoSample && cinema() {
 			return randomSample
 		}
-		if !byScene && i == autoSample {
-			return film.SceneCity
-		}
 		return i
 	}
 	label := func(i int) string {
@@ -264,8 +261,12 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 			ui.Spinner().Style(s.Width(16), s.Height(16))
 			ui.Text(t("正在下载", "Downloading"))
 		}, func() {
-			ui.DynamicOn(func() bool { return selected(a.sample.Get()) == randomSample }, func(random bool) {
-				if random {
+			ui.DynamicOn(func() int { return selected(a.sample.Get()) }, func(mode int) {
+				if mode == autoSample && !byScene {
+					ui.Icon(cubeIcon)
+					return
+				}
+				if mode == randomSample {
 					ui.Icon(shuffleIcon)
 					return
 				}
@@ -273,7 +274,7 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 			})
 			ui.Text(func() string {
 				i := selected(a.sample.Get())
-				if i == autoSample && a.samples.Get().before != nil {
+				if byScene && i == autoSample && a.samples.Get().before != nil {
 					return author
 				}
 				return label(i)
@@ -284,12 +285,12 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 	ui.Popover(button, open, func(panel ui.Element) {
 		panel.Style(s.Padding(6), s.Gap(3))
 		active := selected(a.sample.Peek())
+		filmGrid := a.page.Peek() == 1 && a.filmTab.Peek() == filmLibraryTab && a.filmDetail.Peek() == ""
 		ui.Row().Style(row, s.Gap(4)).Children(func() {
 			command(shuffleIcon, label(randomSample), func() {
 				a.reshufflePhotos()
 				choose(randomSample)
 			}).Tooltip(t("为每款效果随机选图，再点一次换一组", "Shuffle the sample photos for each look")).Style(s.When(active == randomSample, s.TextColor(s.Palette.Accent)))
-			filmGrid := a.page.Peek() == 1 && a.filmTab.Peek() == filmLibraryTab && a.filmDetail.Peek() == ""
 			lutGrid := a.page.Peek() == 2 && a.lutTab.Peek() != myLUTsTab && a.look.Peek() == nil
 			if active == randomSample && !filmGrid && !lutGrid {
 				command(sampleIcon, t("固定这张", "Use this photo"), func() {
@@ -297,7 +298,14 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 				})
 			}
 		})
-		if byScene && !cinema() {
+		if !byScene {
+			ui.Row().Style(row, s.Gap(4)).Children(func() {
+				command(cubeIcon, label(autoSample), func() { choose(autoSample) }).Tooltip(t("为每款胶片固定分配一张内置照片", "Use a consistent sample photo for each film")).Style(s.When(active == autoSample, s.TextColor(s.Palette.Accent)))
+				if active == autoSample && !filmGrid {
+					command(sampleIcon, t("固定这张", "Use this photo"), func() { choose(a.filmSampleIndex(a.currentFilmName())) })
+				}
+			})
+		} else if !cinema() {
 			ui.Row().Style(row, s.Gap(4)).Children(func() {
 				ui.Dynamic(func() {
 					p, item := a.samples.Get(), a.currentLUT().CreatorLook()
@@ -322,6 +330,9 @@ func (a *studio) photoPicker(l lang, byScene bool) {
 					}
 				})
 			})
+		}
+		if !byScene {
+			ui.Text(t("同图对比", "Same photo for all films")).Style(small, s.Padding(4, 6))
 		}
 		const columns = 5
 		for start := 0; start < len(samplePhotos); start += columns {
