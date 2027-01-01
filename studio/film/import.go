@@ -69,6 +69,10 @@ func readPath(path string, budget *int64, limit int) ([]LUT, error) {
 		}
 		var items []LUT
 		for _, file := range archive.File {
+			// The official bundle also contains HDR and cinema display transforms.
+			if strings.HasPrefix(file.Name, "ARRI_LogC3_v1-2-1_LUT_Package/LUTs/") && arri709(filepath.Base(file.Name)) == "" {
+				continue
+			}
 			if !strings.EqualFold(filepath.Ext(file.Name), ".cube") || strings.HasPrefix(file.Name, "__MACOSX/") || strings.HasPrefix(filepath.Base(file.Name), "._") {
 				continue
 			}
