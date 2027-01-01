@@ -129,8 +129,8 @@ func readCube(name string, input io.Reader) (LUT, error) {
 			return LUT{}, ErrInvalid
 		}
 	}
-	if label := arri709(filepath.Base(name)); label != "" && style == "" {
-		l := custom(label, grid(c.fromVLog), true)
+	if label, transform := cinemaInput(filepath.Base(name), title); label != "" && style == "" {
+		l := custom(label, transform.compose(&c), true)
 		l.Base = "VLOG"
 		return l, nil
 	}

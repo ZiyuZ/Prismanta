@@ -67,7 +67,9 @@
 
 打开 LUT 可离线查看基础照片格调和中英文作者介绍。在选图菜单中选择「作者样片」可下载并缓存原图和成片。「自动选图」优先使用已缓存的作者原图，没有时按 LUT 匹配内置照片。「发现」详情页可对比作者的原图和成片，「我的 LUT」在原图上实时预览调整效果。
 
-**电影机**　点击「ARRI」或「Panasonic」按厂商筛选。批量加入只添加当前筛选结果中尚未加入的 LUT。默认随机分配 15 张内置照片，每款 LUT 各用一张。再次点击「随机照片」可换一组。选择一张缩略图、打开自己的照片，或在详情页选择「固定这张」，即可用同一张照片比较不同效果。点击缩略图可拖动分界线对比原图，点击 ＋ 加入「我的 LUT」。同步后在机身 LUT 菜单的「电影感」分类中选择。机身格调保持「默认」即可自动切换到 V-Log L。
+**电影机**　按厂商筛选 24 款内置 LUT。点击缩略图可拖动分界线对比原图，点击 ＋ 加入「我的 LUT」。批量加入只添加筛选结果中尚未加入的 LUT。同步后在机身 LUT 菜单的「电影感」分类中选择，格调保持「默认」即可自动切换到 V-Log L。
+
+点击「随机照片」可重新分配 15 张内置样片。选择单张照片、打开自己的照片，或在详情页选择「固定这张」，即可用同一张照片比较不同效果。
 
 <p align="center">
   <picture>
@@ -76,7 +78,9 @@
   </picture>
 </p>
 
-色表来源为 [ARRI LogC3](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator)、[ARRI Look Library](https://www.arri.com/en/learn/image-science/arri-look-files) 和 [Panasonic VariCam](https://pro-av.panasonic.net/en/products/cinema_cameras/previous_models/lut/)。ARRI 的 Rec.709 转换按 V-Gamut 和 LogC3 EI 800 适配，VariCam 使用 V-Log E-E 版本。Studio 预览仅供参考。
+色表来源为 [ARRI LogC3](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator)、[ARRI Look Library](https://www.arri.com/en/learn/image-science/arri-look-files) 和 [Panasonic VariCam](https://pro-av.panasonic.net/en/products/cinema_cameras/previous_models/lut/)。ARRI 的 Rec.709 转换按 V-Gamut 和 LogC3 EI 800 适配，VariCam 使用 V-Log E-E 版本。
+
+[Leica](https://leica-camera.com/en-US/photography/cameras/sl/sl3-black/downloads) 使用 L-Log / BT.2020，[Sony Cine](https://sony-cinematography.com/resources/luts/) 使用 S-Log3 / S-Gamut3.Cine。Hasselblad 分类收录的是大疆为 Mavic 3 哈苏 L2D-20c 相机提供的 [DJI Mavic 3 Vivid](https://www.dji.com/downloads/softwares/transcoding-mavic-3)（D-Log / D-Gamut），不代表哈苏 X 系列 HNCS。所有色表均已适配 V-Log L，Studio 预览仅供参考。
 
 勾选「仅显示可自动切换格调的 LUT」可筛出支持自动切换的项目。在「我的 LUT」中，可为每款 LUT 单独选择「机身格调」，同步后生效。标有「近似」的 LUT 会使用相近的格调，标有「待指定」的 LUT 默认保持机身当前格调。
 

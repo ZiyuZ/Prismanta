@@ -67,7 +67,9 @@ Click Refresh in **Discover** to update the charts for the selected region and d
 
 Open a LUT to see its base Photo Style and creator notes offline in English or Chinese. Select **Creator sample** in the photo picker to download and cache the original and graded photos. **Auto photo** uses the creator’s cached original when available and otherwise picks a built-in photo for the LUT. **Discover** compares the creator’s original and graded photos. **My LUTs** previews your edits on the original.
 
-**Cinema** includes 15 LUTs. Select **ARRI** or **Panasonic** to filter by manufacturer. The Add button only adds missing LUTs from the current selection. Each LUT starts with a different photo. Select **Random photos** to shuffle again. To compare looks on a single image, select a thumbnail, open a local photo or choose **Use this photo** in the detail view. Click a thumbnail and drag the divider to compare with the original. Click + to add a look to **My LUTs**. After syncing, select it under **Cinematic** in the camera LUT menu. Leave Photo Style on **Default** for V-Log L.
+**Cinema** includes 24 offline LUTs. Filter by manufacturer, open a thumbnail to compare with the original, or click + to add a look to **My LUTs**. The bulk action adds only missing looks from the current selection. After syncing, select **Cinematic** in the camera LUT menu. Leave Photo Style on **Default** for V-Log L.
+
+Select **Random photos** to shuffle the 15 samples. To compare looks on one image, select a thumbnail in the photo picker, open a local photo or choose **Use this photo** in the detail view.
 
 <p align="center">
   <picture>
@@ -76,7 +78,9 @@ Open a LUT to see its base Photo Style and creator notes offline in English or C
   </picture>
 </p>
 
-The [ARRI LogC3](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator) and [ARRI Look Library](https://www.arri.com/en/learn/image-science/arri-look-files) Rec.709 transforms assume V-Gamut and LogC3 EI 800. [Panasonic VariCam](https://pro-av.panasonic.net/en/products/cinema_cameras/previous_models/lut/) looks use the V-Log E-E versions. Studio previews are approximate.
+The [ARRI LogC3](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator) and [ARRI Look Library](https://www.arri.com/en/learn/image-science/arri-look-files) Rec.709 transforms assume V-Gamut and LogC3 EI 800. [Panasonic VariCam](https://pro-av.panasonic.net/en/products/cinema_cameras/previous_models/lut/) looks use the V-Log E-E versions.
+
+[Leica](https://leica-camera.com/en-US/photography/cameras/sl/sl3-black/downloads) uses L-Log / BT.2020 and [Sony Cine](https://sony-cinematography.com/resources/luts/) uses S-Log3 / S-Gamut3.Cine. The Hasselblad filter lists [DJI Mavic 3 Vivid](https://www.dji.com/downloads/softwares/transcoding-mavic-3) (D-Log / D-Gamut) for the Hasselblad L2D-20c camera. This does not reproduce X System HNCS. All looks are adapted for V-Log L. Studio previews are approximate.
 
 Enable **Auto-switch only** to limit results to LUTs with automatic Photo Style switching. In **My LUTs**, choose a **Photo Style** for each LUT and sync to apply. **Approx.** indicates a similar style. **Unassigned** leaves the current camera style in place until you choose one.
 
