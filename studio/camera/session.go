@@ -393,13 +393,13 @@ func runSession(device transport, expected Progress, inspect bool, pause func(ti
 	}
 	for i := stageWords; i < stageWords+2; i++ {
 		if err = s.writeSlot(i); err != nil {
-			return Activation{}, fmt.Errorf("%w: %v", ErrActivation, err)
+			return Activation{}, fmt.Errorf("%w: %w", ErrActivation, err)
 		}
 		pause(writeDelay)
 	}
 	mount, err = s.block(mountBase)
 	if err != nil {
-		return Activation{}, fmt.Errorf("%w: %v", ErrActivation, err)
+		return Activation{}, fmt.Errorf("%w: %w", ErrActivation, err)
 	}
 	if _, ok, err := remaining(stage, mount); err != nil || !ok {
 		return Activation{}, ErrActivation

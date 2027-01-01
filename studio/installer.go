@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -58,6 +59,8 @@ const (
 )
 
 type installation struct {
+	trace                                           []string
+	lastService                                     camera.ServiceState
 	intent                                          wizardIntent
 	task                                            *ui.Signal[installOperation]
 	transferred                                     *ui.Signal[camera.Progress]
@@ -265,6 +268,10 @@ func (a *studio) handleService(state camera.ServiceState) bool {
 		w.status.Set("remove")
 		return false
 	}
+	if state != w.lastService {
+		w.lastService = state
+		w.record("usb=" + string(state))
+	}
 	w.status.Set(string(state))
 	if a.dialog.Peek() != nil {
 		return false
@@ -289,12 +296,16 @@ func (a *studio) handleService(state camera.ServiceState) bool {
 func (a *studio) installError(err error) {
 	t := lang(a.english.Peek()).t
 	msg := err.Error()
+	report := a.installReport(err)
+	if a.setup != nil {
+		a.setup.record("failed=" + stepNames[a.flow.Peek()])
+	}
 	switch {
 	case errors.Is(err, camera.ErrCleanup):
 		msg = t("驱动证书清理失败，请按照 WinUSB 文档检查 Windows 证书存储。", "Driver certificate cleanup failed. Check Windows certificate stores as described in the WinUSB guide.")
 	case errors.Is(err, camera.ErrActivation):
 		msg = t("机身版本或状态不匹配。请确认原厂固件为 V1.5，断开 USB 并重新装入电池后重试。", "Unexpected firmware or camera state. Check for stock V1.5, disconnect USB, remove and reinsert the battery, then retry.")
-		a.ask(t("安装暂停", "Installation paused"), msg, a.cancel(), action{t("查看原厂版本", "Check firmware version"), func() { a.beginIntent(intentOfficial) }})
+		a.paused(msg, report, a.cancel(), action{t("查看原厂版本", "Check firmware version"), func() { a.beginIntent(intentOfficial) }})
 		return
 	case errors.Is(err, camera.ErrUpdatePresent):
 		msg = t("卡根目录已有固件文件。请先移走其他升级包，或换一张已用相机格式化的卡。", "A firmware file is already on the card. Move it off the card or use another camera-formatted card.")
@@ -319,7 +330,7 @@ func (a *studio) installError(err error) {
 	case errors.Is(err, camera.ErrInstall), errors.Is(err, camera.ErrInvalid):
 		msg = t("无法识别存储卡上的固件、更新包或资源库，未覆盖现有配置。", "Unrecognized firmware, update package or library. Existing settings were preserved.")
 	}
-	a.notice(t("安装暂停", "Installation paused"), msg)
+	a.paused(msg, report, action{t("知道了", "OK"), nil})
 }
 func (a *studio) chooseReader() {
 	if !a.setup.intent.allowsReader() || a.flow.Peek() != connect || a.dryRun {
@@ -651,6 +662,7 @@ func (a *studio) installTask(task installOperation, work func(func(camera.Progre
 	w.generation++
 	token := w.generation
 	w.transferred.Set(camera.Progress{})
+	w.record("start=" + operationNames[task])
 	w.task.Set(task)
 	go func() {
 		done := work(func(p camera.Progress) {
@@ -662,6 +674,9 @@ func (a *studio) installTask(task installOperation, work func(func(camera.Progre
 		})
 		c.Post(func() {
 			a.writing = false
+			if p := w.transferred.Peek(); p.Total > 0 {
+				w.record(fmt.Sprintf("progress=%d/%d", p.Done, p.Total))
+			}
 			w.task.Set(idle)
 			done()
 		})
@@ -967,8 +982,8 @@ func (a *studio) finishCardTask(err error) {
 	w := a.setup
 	switch {
 	case err != nil:
-		a.openInstaller()
 		a.installError(err)
+		a.openInstaller()
 	case w.reader:
 		a.flow.Set(complete)
 	case w.intent == intentManageCard && w.archive == "" && w.cardAction == idle:
@@ -1049,6 +1064,7 @@ func (a *studio) bindDriver() {
 				a.installError(err)
 				return
 			}
+			a.setup.record("driver=" + string(state))
 			switch state {
 			case camera.DriverRestart:
 				a.notice("WinUSB", t("请重启 Windows 后重试。", "Restart Windows and retry."))
@@ -1069,6 +1085,9 @@ func (a *studio) activate() {
 			err = camera.ErrActivation
 		}
 		return func() {
+			if result.State != "" {
+				w.record(fmt.Sprintf("activation=%s progress=%d/%d", result.State, result.Progress.Done, result.Progress.Total))
+			}
 			if errors.Is(err, camera.ErrInterfaceUnavailable) {
 				w.status.Set("busy")
 				return
