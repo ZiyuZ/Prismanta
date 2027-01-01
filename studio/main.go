@@ -131,7 +131,8 @@ type studio struct {
 	nextID                        int
 	importing                     *ui.Signal[bool]
 	lutIndex                      *ui.Signal[int]
-	lutTab                        *ui.Signal[int]
+	filmTab, lutTab               *ui.Signal[int]
+	filmScroll                    *ui.ScrollState
 	filmFilter                    *libraryFilter
 	lutFilter                     *libraryFilter
 	gallery                       *galleryState
@@ -177,7 +178,7 @@ func openStudio(path string, english bool) (*studio, error) {
 	}), prefs: makePrefs(shelf.Preferences),
 		selected: ui.NewSignal(names[0]), page: ui.NewSignal(0), sample: ui.NewSignal(autoSample), photoOrder: ui.NewSignal(shufflePhotos()), english: ui.NewSignal(english),
 		compare: ui.NewSignal(false), wipe: ui.NewSignal(50.0), local: ui.NewSignal[*photo](nil), camera: body,
-		logo: logo, maximized: ui.NewSignal(false), community: community, lutTab: ui.NewSignal(discoverTab), refreshing: ui.NewSignal(false),
+		logo: logo, maximized: ui.NewSignal(false), community: community, filmTab: ui.NewSignal(filmLibrary), filmScroll: ui.NewScrollState(), lutTab: ui.NewSignal(discoverTab), refreshing: ui.NewSignal(false),
 		luts: map[int]*lutSlot{}, lutOrder: ui.NewSignalFunc([]int{}, slices.Equal), lutIndex: ui.NewSignal(0), lastLUT: ui.NewSignal(false), importing: ui.NewSignal(false)}
 	a.downloads = ui.NewSignalFunc[map[string]int](nil, maps.Equal)
 	a.filmFilter, a.lutFilter = newLibraryFilter(), newLibraryFilter()

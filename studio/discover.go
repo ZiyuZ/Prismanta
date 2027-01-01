@@ -140,7 +140,7 @@ func (a *studio) lutWorkspace(l lang, enter s.Attr) {
 	}
 	ui.Column().Style(grow, enter, s.Background(s.Palette.Background)).Children(func() {
 		ui.Row().Style(row, s.Height(50), s.Padding(0, 16), s.NoShrink(true)).Children(func() {
-			ui.Segmented(a.lutTab, t("发现", "Discover"), "LUMIX Lab", t("风格模拟", "Looks"), t("我的 LUT", "My LUTs")).
+			ui.Segmented(a.lutTab, t("排行", "Rankings"), "LUMIX Lab", t("风格模拟", "Looks"), t("我的 LUT", "My LUTs")).
 				FillEqually().Label(t("LUT 视图", "LUT view")).Style(s.Width(384)).OnChange(func() { a.look.Set(nil) })
 			ui.DynamicOn(a.lutTab.Get, func(tab int) {
 				if tab == myLUTsTab {
@@ -396,24 +396,35 @@ func (a *studio) lookImage(item *film.CreatorLook, pair samplePair) {
 	preview(func() request { return request{a.lutPhoto(v, pair).thumb, &record, v.Tune()} }, ui.Cover)
 }
 
-func (a *studio) creatorTile(l lang, item *film.CreatorLook, open, byAuthor func()) {
+type originalOverlay func(func() ui.ImageSource)
+
+func galleryPreview(l lang, name, tag string, open func(), draw func(original originalOverlay)) {
 	t := l.t
+	ui.ButtonBase().Group().Label(t("预览", "Preview")+" · "+name).Style(grow, s.Width(s.Fill), s.Radius(5), s.Overflow(s.Clip), s.Background(s.Palette.Surface)).OnClick(open).Children(func() {
+		hover := s.Of(s.Opacity(0), s.GroupHover(s.Opacity(1)), ui.Animate(&ui.Transition{Animation: feedback, Opacity: true}))
+		draw(func(source func() ui.ImageSource) {
+			ui.Image(source).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Insets(0), s.Width(s.Fill), s.Height(s.Fill), hover)
+		})
+		badge := s.Of(s.Position(s.Absolute), s.Top(7), s.Padding(2, 6), s.FontSize(12), s.Background(s.RGBA(0, 0, 0, .68)), s.TextColor(s.Hex("#ffffff")), s.Radius(3))
+		if tag != "" {
+			ui.Text(tag).Style(badge, s.Left(7))
+		}
+		ui.Text(t("原图", "Original")).Style(badge, s.Right(7), hover)
+	})
+}
+
+func (a *studio) creatorTile(l lang, item *film.CreatorLook, open, byAuthor func()) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(6)).Children(func() {
-		ui.ButtonBase().Group().Label(t("预览", "Preview")+" · "+item.Title).Style(grow, s.Width(s.Fill), s.Radius(5), s.Overflow(s.Clip), s.Background(s.Palette.Surface)).OnClick(open).Children(func() {
-			v := item.LUT()
-			hover := s.Of(s.Opacity(0), s.GroupHover(s.Opacity(1)), ui.Animate(&ui.Transition{Animation: feedback, Opacity: true}))
+		v := item.LUT()
+		tag := ""
+		if !v.StudioBuiltin() {
+			tag = styleBadge(l, v)
+		}
+		galleryPreview(l, item.Title, tag, open, func(original originalOverlay) {
 			a.sampleCover(v.CreatorLook(), func(pair samplePair) {
 				a.lookImage(item, pair)
-				ui.Image(func() ui.ImageSource {
-					return a.lutPhoto(v, pair).preview
-				}).Fit(ui.Cover).Style(s.Position(s.Absolute), s.Insets(0), s.Width(s.Fill), s.Height(s.Fill), hover)
+				original(func() ui.ImageSource { return a.lutPhoto(v, pair).preview })
 			})
-
-			badge := s.Of(s.Position(s.Absolute), s.Top(7), s.Padding(2, 6), s.FontSize(12), s.Background(s.RGBA(0, 0, 0, .68)), s.TextColor(s.Hex("#ffffff")), s.Radius(3))
-			if !v.StudioBuiltin() {
-				ui.Text(styleBadge(l, v)).Style(badge, s.Left(7))
-			}
-			ui.Text(t("原图", "Original")).Style(badge, s.Right(7), hover)
 		})
 		ui.Row().Style(row, s.Gap(6)).Children(func() {
 			ui.Column().Style(grow, s.Gap(2)).Children(func() {

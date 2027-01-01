@@ -108,7 +108,7 @@ func (a *studio) workspaceKeys() {
 		})
 	}
 	ui.Shortcut(ui.Cmd, ui.KeyB, func() {
-		if a.flow.Peek() == desktop && a.page.Peek() != 3 && !(a.page.Peek() == 2 && a.lutTab.Peek() != myLUTsTab) {
+		if a.flow.Peek() == desktop && a.page.Peek() != 3 && !(a.page.Peek() == 1 && a.filmTab.Peek() == filmBrowse) && !(a.page.Peek() == 2 && a.lutTab.Peek() != myLUTsTab) {
 			a.togglePane()
 		}
 	})

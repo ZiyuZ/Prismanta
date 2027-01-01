@@ -100,7 +100,7 @@ func (a *studio) chartList(l lang, shown *ui.Memo[[]*film.CreatorLook]) {
 	}
 	ui.Shortcut(0, ui.KeyEscape, back)
 	ui.Row().Style(row, s.Height(54), s.Padding(0, 16), s.NoShrink(true)).Children(func() {
-		command(backIcon, t("返回发现", "Back to Discover"), back)
+		command(backIcon, t("返回排行", "Back to Rankings"), back)
 		divider()
 		ui.DynamicOn(g.chart.Get, func(group int) {
 			name := t("搜索结果", "Search results")

@@ -65,7 +65,7 @@ func (a *studio) view() {
 						} else if page == 3 {
 							a.preferences(lang(en), enter)
 						} else {
-							a.editor(lang(en), enter)
+							a.filmWorkspace(lang(en), enter)
 						}
 					})
 				})
@@ -82,7 +82,10 @@ type request struct {
 }
 
 func (a *studio) filmRequest(src *image.RGBA) request {
-	f := a.slots[a.selected.Get()]
+	return a.slots[a.selected.Get()].previewRequest(src)
+}
+
+func (f *slot) previewRequest(src *image.RGBA) request {
 	entry := f.entry()
 	return request{src, &f.Versions[entry.Version], entry.Tune}
 }

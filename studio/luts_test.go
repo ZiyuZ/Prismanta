@@ -49,11 +49,11 @@ func TestChartNavigation(t *testing.T) {
 	g.query.Set("Ontario")
 	g.order.Set(1)
 	tt.Advance(time.Second)
-	click("发现")
+	click("排行")
 	if g.search.Peek() != "Zell Am See" || !tt.HasText("综合周榜 · 全球") {
 		t.Fatal("gallery changed chart filters")
 	}
-	click("返回发现")
+	click("返回排行")
 	click("LUMIX Lab")
 	if g.query.Peek() != "Ontario" || g.order.Peek() != 1 {
 		t.Fatal("lost gallery filters")

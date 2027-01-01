@@ -126,7 +126,7 @@ func (a *studio) emptyLibrary(l lang, isLUT bool) {
 				ui.Button(t("导入本地 LUT", "Import LUTs")).Disabled(a.importing.Get).OnClick(func() { a.chooseLUTs(l) })
 			} else if len(a.lutOrder.Get()) == 0 {
 				ui.Text(t("还没有添加 LUT", "No LUTs yet")).Style(title)
-				ui.Button(t("浏览 LUT", "Discover LUTs")).OnClick(func() { a.look.Set(nil); a.lutTab.Set(discoverTab) })
+				ui.Button(t("查看排行", "View rankings")).OnClick(func() { a.look.Set(nil); a.lutTab.Set(discoverTab) })
 			} else if f.scope.Get() == 1 && len(a.quickIDs()) == 0 {
 				ui.Text(t("还没有收藏的 LUT", "No favorite LUTs yet")).Style(title)
 				ui.Button(t("查看全部 LUT", "View all LUTs")).OnClick(func() { f.clear(); a.paneHidden.Set(false) })
@@ -432,10 +432,9 @@ func (a *studio) choosePhoto() {
 var checkIcon = glyph("M2.5 8.5L6 12L13.5 4")
 var plusIcon = glyph("M2 8H14 M8 2V14")
 
-func (a *studio) filmList(l lang) func() bool {
+func (a *studio) filmRows(l lang) ([]string, []string, *ui.Memo[[]string]) {
 	t := l.t
 	filter := a.filmFilter
-	c := ui.Current()
 	cats := []string{t("全部分类", "All categories"), t("负片", "Negative"), t("反转片", "Slide"), t("电影", "Cinema"), t("黑白", "Monochrome"), t("即时成像", "Instant"), 7: t("特殊胶片", "Special")}
 	// The card format reserves 6 for Digital. Only offer populated categories.
 	var options []string
@@ -462,6 +461,45 @@ func (a *studio) filmList(l lang) func() bool {
 		}
 		return out
 	}, slices.Equal)
+	return cats, options, shown
+}
+
+func (a *studio) filmActions(l lang, name string) {
+	t, f, c := l.t, a.slots[name], ui.Current()
+	favoriteButton(l, name, f.favorite, f.included)
+	ui.ButtonBase().Label(t("切换胶片选择", "Toggle film")+" · "+name).Style(flatButton, s.Width(26), s.Height(28), s.Radius(5), s.Dynamic(func() s.Attr {
+		if f.included.Get() {
+			return s.TextColor(marker)
+		}
+		return muted
+	})).Tooltip(func() string {
+		if f.included.Get() {
+			return t("取消选择", "Deselect film")
+		}
+		return t("同步到相机", "Sync to camera")
+	}).OnClick(func() {
+		if f.included.Peek() && len(a.selectedFilms()) == 1 {
+			c.Toast(t("请至少保留一种胶片", "Keep at least one film"))
+			return
+		}
+		f.included.Set(!f.included.Peek())
+		if !f.included.Peek() {
+			f.favorite.Set(false)
+		}
+	}).Children(func() {
+		ui.Icon(func() *ui.SVG {
+			if f.included.Get() {
+				return checkIcon
+			}
+			return plusIcon
+		})
+	})
+}
+
+func (a *studio) filmList(l lang) func() bool {
+	t := l.t
+	filter := a.filmFilter
+	cats, options, shown := a.filmRows(l)
 	ui.Column().Style(pane).Children(func() {
 		ui.Row().Style(row, s.Padding(0, 4), s.Height(28)).Children(func() {
 			libraryHeading(t("胶片库", "Films"), func() string {
@@ -483,34 +521,7 @@ func (a *studio) filmList(l lang) func() bool {
 					ui.Text(name).Tooltip(name).Style(s.FontSize(14), s.FontWeight(s.Bold), s.MaxLines(1))
 					ui.Text(cats[f.Category]).Style(s.FontSize(12), s.Opacity(0.72))
 				})
-				favoriteButton(l, name, f.favorite, f.included)
-				ui.ButtonBase().Label(t("切换胶片选择", "Toggle film")+" · "+name).Style(flatButton, s.Width(26), s.Height(28), s.Radius(5), s.Dynamic(func() s.Attr {
-					if f.included.Get() {
-						return s.TextColor(marker)
-					}
-					return muted
-				})).Tooltip(func() string {
-					if f.included.Get() {
-						return t("取消选择", "Deselect film")
-					}
-					return t("同步到相机", "Sync to camera")
-				}).OnClick(func() {
-					if f.included.Peek() && len(a.selectedFilms()) == 1 {
-						c.Toast(t("请至少保留一种胶片", "Keep at least one film"))
-						return
-					}
-					f.included.Set(!f.included.Peek())
-					if !f.included.Peek() {
-						f.favorite.Set(false)
-					}
-				}).Children(func() {
-					ui.Icon(func() *ui.SVG {
-						if f.included.Get() {
-							return checkIcon
-						}
-						return plusIcon
-					})
-				})
+				a.filmActions(l, name)
 			})
 		}).Select(a.selected).RowHeight(54).RowLabel(identity).MoveAnimation(ui.Snappy).Reorder(move)
 		list.Label(t("胶片顺序", "Film order")).Style(grow)
