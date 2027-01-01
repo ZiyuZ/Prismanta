@@ -177,10 +177,10 @@ func (a *studio) shortcuts(l lang) {
 						}
 						return
 					}
-					a.filmTab.Set(filmLibrary)
+					a.filmTab.Set(myFilmsTab)
 					a.filmFilter.clear()
 					if filmFav {
-						a.filmFilter.scope.Set(3)
+						a.filmFilter.scope.Set(1)
 					}
 					a.paneHidden.Set(false)
 					a.page.Set(page)
@@ -193,7 +193,7 @@ func (a *studio) shortcuts(l lang) {
 				ui.Row().Style(grow, s.Align(s.Stretch), s.Gap(5)).Children(func() {
 					if n == 0 {
 						if page == 1 {
-							ui.Button(t("选择胶片", "Choose films")).OnClick(func() { a.filmTab.Set(filmBrowse); a.filmFilter.clear(); a.paneHidden.Set(false); a.page.Set(1) })
+							ui.Button(t("选择胶片", "Choose films")).OnClick(func() { a.filmTab.Set(filmLibraryTab); a.browseFilter.clear(); a.paneHidden.Set(false); a.page.Set(1) })
 						} else {
 							ui.Button(t("选择 LUT", "Choose LUTs")).OnClick(func() { a.openMyLUT(-1) })
 						}
