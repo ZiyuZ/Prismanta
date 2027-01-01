@@ -184,7 +184,10 @@ func (p LUTPreset) Matches(list []LUT, catalogSize int) bool {
 			}
 			continue
 		}
-		if (p != AllLUTs && !slices.Contains(codes, v.Code)) || v.Quick != slices.Contains(codes[:QuickCount], v.Code) {
+		if p != AllLUTs && !slices.Contains(codes, v.Code) {
+			if v.Quick {
+				continue
+			}
 			return false
 		}
 		if v.Code != "" {
@@ -230,20 +233,24 @@ func (p LUTPreset) LUTs() ([]LUT, error) {
 // in Studio. A preset never removes a user's imports.
 func (p LUTPreset) Select(current []LUT) []LUT {
 	preset, _ := p.LUTs() // Studio has already loaded the catalog.
-	positions := make(map[string]int, len(preset))
-	for i, v := range preset {
-		positions[v.key()] = i
+	// Preserve user order and favorites. Append only missing preset entries.
+	wanted := make(map[string]bool, len(preset))
+	for _, v := range preset {
+		wanted[v.key()] = true
 	}
-	for _, v := range current {
-		if i, ok := positions[v.key()]; ok {
-			v.Excluded, v.Quick = false, preset[i].Quick
-			preset[i] = v
-		} else {
-			v.Excluded, v.Quick = p != AllLUTs, false
-			preset = append(preset, v)
+	result := slices.Clone(current)
+	for i, v := range result {
+		key := v.key()
+		result[i].Excluded = p != AllLUTs && !v.Quick && !wanted[key]
+		delete(wanted, key)
+	}
+	for _, v := range preset {
+		if wanted[v.key()] {
+			v.Quick = false
+			result = append(result, v)
 		}
 	}
-	return preset
+	return result
 }
 
 type BrowseOptions struct {

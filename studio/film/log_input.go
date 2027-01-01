@@ -13,41 +13,27 @@ func arri709(name string) string {
 	return ""
 }
 
-// Match only the manufacturers' display transforms, not their camera viewing LUTs.
-func cinemaInput(name, title string) (string, logInput) {
-	if label := arri709(name); label != "" {
-		return label, arriInput
-	}
-	switch name {
-	case "Leica_Cine_Rec2020_LLog_to_Rec709_Gamma24_65_.cube":
-		return "Leica Cine", leicaInput
-	case "Leica_Pure_Rec2020_LLog_to_Rec709_Gamma24_65.cube":
-		return "Leica Pure", leicaInput
-	case "Leica_Spectra_Rec2020_LLog_to_Rec709_Gamma24_65.cube":
-		return "Leica Spectra", leicaInput
-	case "Classic_Rec709.cube":
-		if title == "Software Leica Camera LUT Film V6.3 Rec709 Gamma 2.4" {
-			return "Leica Classic", leicaInput
-		}
-	case "Slog3-S-Gamut3.Cine_To_s709_V200.cube":
-		return "Sony s709", sonyInput
-	case "SL3SG3CtoCool_709.cube":
-		return "BURANO Cool", sonyInput
-	case "SL3SG3CtoWarm_709.cube":
-		return "BURANO Warm", sonyInput
-	case "SL3SG3CtoVintage_709.cube":
-		return "BURANO Vintage", sonyInput
-	case "DJI Mavic 4 Pro D-Log to Rec.709 vivid V1.cube":
-		return "Mavic 4 Pro Vivid", djiInput
-	case "DJI Mavic 4 Pro D-Log to Rec.709 V1.cube":
-		return "Mavic 4 Pro", djiInput
-	case "DJI Mavic 3 D-Log to Rec.709 vivid V1.cube":
-		return "Mavic 3 Vivid", djiInput
-	}
-	return "", logInput{}
+// Identify published display transforms by file content, including renamed
+// copies. Never apply a log conversion just because a custom LUT shares a name.
+var displayTransforms = map[string]struct {
+	label string
+	input logInput
+}{
+	"29212a71808ab22f2819b904b3730fa4231b5841d883e43ec17610096dc38879": {"ARRI Classic 709", arriInput},
+	"241aff344709aa90b468f8658144888db38f29f9aa1b3c0d917cf327ca3b354e": {"ARRI 709 v1", arriInput},
+	"2a9145b2cc33a188dd208c62ee647c3e58e45904f319404a31344a1df07d35bb": {"Leica Cine", leicaInput},
+	"775fda1cdc3e4e4c929c096f51b0c3f6aa0629bf9ff1dcfd250f69e8691b32d3": {"Leica Pure", leicaInput},
+	"db63646152f28ef6544eebfc2d2e1ebfd3900397c6cb4bf4a92edfe788531a7d": {"Leica Spectra", leicaInput},
+	"129ae7c9ead6f228cdb576e526a92492d609613e7f077a66c2e07c7a73c81cea": {"Leica Classic", leicaInput},
+	"79f33e0dba22f5e2e9710ef58c6ca3d331304a6dc2b66b5ed5047145acc37a4d": {"Sony s709", sonyInput},
+	"ea12a69096cffba29f1c7eb4878f6025d60e8bf35880223ffa19ee764b8a6c00": {"BURANO Cool", sonyInput},
+	"0b9db0c9446e50f0024860bd4930514674130a553e419781a473e7e9d20ea641": {"BURANO Warm", sonyInput},
+	"54191fe29b49babed8e14cb18e5ce347468e034cf27603c808b34174dfb65c6f": {"BURANO Vintage", sonyInput},
+	"4f6a8b09849b09af3faf8af0fd7646b5c68658bd9f27170480fd4074cb7fbfbe": {"Mavic 4 Pro Vivid", djiInput},
+	"ca8bc7d3bf382512ed9501137c8b88d1829ae9b22a84965d7d2e1339f615de72": {"Mavic 4 Pro", djiInput},
+	"5cd863a4776a6c2c6adea662d5ff1f06a032a6853506f1b1cd5b5bd910270a90": {"Mavic 3 Vivid", djiInput},
 }
 
-// D65 scene-linear transforms: inverse(target RGB to XYZ) * V-Gamut to XYZ.
 // Do not clip negative components before encoding the destination log curve.
 type logInput struct {
 	matrix [3][3]float64

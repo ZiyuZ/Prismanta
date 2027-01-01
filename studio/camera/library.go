@@ -3,6 +3,7 @@ package camera
 import (
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/ZiyuZ/Prismanta/studio/film"
@@ -22,11 +23,7 @@ func stamp(v Volume, idx, settings []byte) string {
 // first actual card read, once the resource IDs are needed.
 var stocksByName = sync.OnceValues(func() (map[string]film.Film, error) {
 	films, err := film.Library()
-	idx := make(map[string]film.Film, len(films))
-	for _, f := range films {
-		idx[f.Name] = f
-	}
-	return idx, err
+	return film.WithAliases(films), err
 })
 
 // Film IDs hash the full NLUT. Recognize the previous release on read,
@@ -44,6 +41,37 @@ var stocksByID = sync.OnceValues(func() (map[uint32]film.Film, error) {
 	}
 	return idx, err
 })
+
+// Convert the previous card's positional scan selectors before reading a shelf
+// or carrying over its independent video grade. Leave snapshot bytes intact.
+func (l *layout) compactScans(idx []indexRow) (bool, error) {
+	stocks, err := stocksByID()
+	if err != nil {
+		return false, err
+	}
+	first := map[byte]uint32{}
+	for _, m := range idx {
+		if m[4] != 0 && m[5] == 0 && first[m[7]] == 0 {
+			first[m[7]] = m.id()
+		}
+	}
+	changed := false
+	for i := 0; i < l.films; i++ {
+		r := &l.rows[i]
+		f, ok := stocks[r.id()]
+		if !ok || f.PreviousScan(1) == 1 {
+			continue
+		}
+		if first[f.Family] == resourceID(f.Versions[1].Pack(), true) {
+			continue
+		}
+		changed = true
+		for _, at := range []int{9, 16} {
+			r[at] = r[at]&7 | byte(f.PreviousScan(int(r[at]>>3))<<3)
+		}
+	}
+	return changed, nil
+}
 
 func (p *Plan) HasFilmUpdate(name string) bool {
 	if id, ok := previousFilmIDs[name]; ok {
@@ -118,6 +146,16 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 	for _, r := range old.rows {
 		previous[r.id()] = r
 	}
+	if !slices.ContainsFunc(s.Films, func(e film.Entry) bool { return e.Name == film.PreviousHPS && !e.Excluded }) {
+		hps := resourceID(stocks[film.PreviousHPS].Versions[0].Pack(), true)
+		if legacy, ok := previous[hps]; ok {
+			hp := resourceID(stocks[film.HP5].Versions[0].Pack(), true)
+			l.remapSelection(hps, hp)
+			if _, exists := previous[hp]; !exists {
+				previous[hp] = legacy
+			}
+		}
+	}
 	for _, e := range s.Films {
 		if e.Excluded {
 			continue
@@ -130,6 +168,7 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 		if err != nil {
 			return c, l, err
 		}
+		f = f.ForScans(e.Version, int(previous[id][16]>>3))
 		for _, scan := range f.Versions[1:] {
 			if _, err = c.add(scan, 0, f.Family, 0); err != nil {
 				return c, l, err
@@ -203,7 +242,7 @@ func signed3(b byte) int { return (int(b&7) ^ 4) - 4 }
 // Import the camera's order, variants and preferences. Keep locally
 // available, unselected films and LUTs in the editor.
 func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]byte, error)) (film.Shelf, error) {
-	s := film.Shelf{Preferences: l.prefs}
+	s := film.Shelf{Preferences: l.prefs, CompactScans: true}
 	stocks, err := stocksByID()
 	if err != nil {
 		return s, err

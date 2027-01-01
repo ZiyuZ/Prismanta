@@ -27,7 +27,7 @@ func TestCatalog(t *testing.T) {
 		seen[f.Name] = true
 		scans += len(f.Versions) - 1
 	}
-	if len(films) != 101 || scans != 213 || films[0].Name != "Classic Neg" || films[1].Name != "Portra 400" || len(films[1].Versions) != 4 {
+	if len(films) != 100 || scans != 205 || films[0].Name != "Classic Neg" || films[1].Name != "Portra 400" || len(films[1].Versions) != 4 {
 		t.Fatalf("unexpected catalog: %d films, %d scans", len(films), scans)
 	}
 }

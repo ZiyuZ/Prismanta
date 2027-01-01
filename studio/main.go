@@ -36,6 +36,7 @@ type slot struct {
 }
 
 func makeSlot(f film.Film, e film.Entry) *slot {
+	f = f.ForScans(e.Version, 0)
 	names := []string{f.Name}
 	for _, scan := range f.Versions[1:] {
 		names = append(names, scan.Name)
@@ -66,7 +67,7 @@ func (f *slot) entry() film.Entry {
 
 func (f *slot) reset() {
 	e := f.Initial()
-	e.Grain = 1 // Explicitly turn off grain even on cards with older defaults.
+	e.Grain, e.Tune.Diffusion, e.Tune.Halation = 1, 1, 1 // 0 preserves the card value.
 	f.apply(e)
 }
 
@@ -108,6 +109,7 @@ type studio struct {
 	writing                       bool
 	window                        *mygo.Window
 	path                          string
+	catalog                       map[string]film.Film
 	slots                         map[string]*slot
 	order                         *ui.Signal[[]string]
 	saved                         *ui.Signal[film.Shelf]
@@ -155,10 +157,7 @@ func openStudio(path string, english bool) (*studio, error) {
 	if err != nil {
 		return nil, err
 	}
-	byName := map[string]film.Film{}
-	for _, f := range films {
-		byName[f.Name] = f
-	}
+	byName := film.WithAliases(films)
 	slots := map[string]*slot{}
 	var names []string
 	for _, e := range shelf.Films {
@@ -173,7 +172,7 @@ func openStudio(path string, english bool) (*studio, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &studio{checking: ui.NewSignal(false), flow: ui.NewSignal(desktop), firmware: ui.NewSignal(""), paneWidth: ui.NewSignal(paneWidth), paneHidden: ui.NewSignal(false), dialog: ui.NewSignal[*dialog](nil), reload: ui.NewSignal(0), path: path, slots: slots, order: ui.NewSignalFunc(names, slices.Equal), saved: ui.NewSignalFunc(shelf, func(a, b film.Shelf) bool {
+	a := &studio{checking: ui.NewSignal(false), flow: ui.NewSignal(desktop), firmware: ui.NewSignal(""), paneWidth: ui.NewSignal(paneWidth), paneHidden: ui.NewSignal(false), dialog: ui.NewSignal[*dialog](nil), reload: ui.NewSignal(0), path: path, catalog: byName, slots: slots, order: ui.NewSignalFunc(names, slices.Equal), saved: ui.NewSignalFunc(shelf, func(a, b film.Shelf) bool {
 		return a.Pending == b.Pending && a.CameraStamp == b.CameraStamp && a.Equal(b)
 	}), prefs: makePrefs(shelf.Preferences),
 		selected: ui.NewSignal(names[0]), page: ui.NewSignal(0), sample: ui.NewSignal(autoSample), photoOrder: ui.NewSignal(shufflePhotos()), english: ui.NewSignal(english),

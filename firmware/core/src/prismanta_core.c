@@ -2451,7 +2451,7 @@ void prismanta_app_init(prismanta_app_t *app, const prismanta_hal_t *hal) {
     app->last_lut_index = 1u;
     app->film_cursor = 0u;
     app->lut_cursor = 0u;
-    app->lut_strength = 90u;
+    app->lut_strength = 100u;
     app->wb_warm = 0;
     app->wb_tint = 0;
     app->contrast = 0;

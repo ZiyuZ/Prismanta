@@ -643,7 +643,7 @@ func cameraDiagram(st step) {
 
 func (a *studio) installLibrary(l lang, hint func(string)) {
 	t, w := l.t, a.setup
-	options := []string{t("精选", "Featured"), t("全部", "All")}
+	options := []string{t("精选和收藏", "Featured + favorites"), t("全部", "All")}
 	if w.initialPreset == customPreset {
 		options = append(options, t("我的配置", "Custom"))
 	}

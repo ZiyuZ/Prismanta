@@ -92,7 +92,9 @@ Enable **Auto-switch only** to limit results to LUTs with automatic Photo Style 
 
 ## Featured LUTs, defaults and resetting Studio
 
-To use the featured LUTs, go to **Preferences → Library**, select **Featured** next to **LUTs to sync**, then sync with the camera. Studio keeps your other LUTs and edits.
+Choose **Featured + favorites** in **Preferences → Library**, then sync. Studio keeps your favorite films and LUTs, existing order and adjustments. Use **Restore picks** in the favorites row to replace your favorites with the recommended ones.
+
+**Reset** on an individual film or LUT turns off JPEG grain, diffusion and halation after syncing. Choose **Keep** for any effect you want to leave unchanged on the camera.
 
 **Preferences → Restore library and preferences** resets films, LUTs and camera preferences in Studio, removing added and imported entries. Your original files stay intact. The camera changes only after you sync.
 

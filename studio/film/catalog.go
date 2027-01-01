@@ -4,15 +4,15 @@ package film
 const defaultFilmFavorites = 6
 
 var featured = [...]int{
-	0, 2, 1, 5, 98, 18, // Classic Neg, Portra, Classic Chrome, Gold, Fortia, Acros
+	0, 2, 1, 5, 97, 18, // Classic Neg, Portra, Classic Chrome, Gold, Fortia, Acros
 	13, 10,
-	14, 21, 22, 23, 4, 7, 19, 83, 88,
+	14, 21, 22, 23, 4, 7, 19, 82, 87,
 	3, 29, 6, 8, 34, 42, // Portra 160/800, UltraMax, Superia, Reala, ProNeg Hi
 	11, 12, 46, 52, // Provia, Kodachrome, Astia, E100VS
 	15, 16, 17, 59, // CineStill 50D, Vision3, Eterna
-	20, 64, 63, 69, 70, 71, 74, // HP5, T-Max, Delta, FP4, XP2
-	84, 90, 94, 93, // FP-3000B, 690, PX-70, PX-680
-	41, 48, 67, 96, 97, // redscale, cross process, infrared, sepia
+	20, 64, 63, 69, 70, 71, 73, // HP5, T-Max, Delta, FP4, XP2
+	83, 89, 93, 92, // FP-3000B, 690, PX-70, PX-680
+	41, 48, 67, 95, 96, // redscale, cross process, infrared, sepia
 }
 
 // The pack stores the main records in catalog order, then each stock's
@@ -42,14 +42,14 @@ var catalog = [...]stock{
 	{"Vision3 250D", "KODAK", "250", 3, 0},
 	{"Eterna 250D", "FUJIFILM", "250", 3, 0},
 	{"Acros 100", "FUJIFILM", "100", 4, 4},
-	{"Tri-X 400", "KODAK", "400", 4, 5},
+	{"Tri-X 400", "KODAK", "400", 4, 4},
 	{"HP5 Plus 400", "ILFORD", "400", 4, 4},
 	{"GR Positive", "RICOH", "", 2, 0},
 	{"GR Negative", "RICOH", "", 1, 0},
 	{"GR Hi-Contrast B&W", "RICOH", "", 4, 0},
-	{"Kodak Portra 160 NC", "KODAK", "160", 1, 4},
-	{"Kodak Portra 160 VC", "KODAK", "160", 1, 4},
-	{"Kodak Portra 400 NC", "KODAK", "400", 1, 3},
+	{"Kodak Portra 160 NC", "KODAK", "160", 1, 3},
+	{"Kodak Portra 160 VC", "KODAK", "160", 1, 3},
+	{"Kodak Portra 400 NC", "KODAK", "400", 1, 2},
 	{"Kodak Portra 400 VC", "KODAK", "400", 1, 3},
 	{"Kodak Portra 400 UC", "KODAK", "400", 1, 3},
 	{"Kodak Portra 800", "KODAK", "800", 1, 4},
@@ -93,12 +93,11 @@ var catalog = [...]stock{
 	{"Kodak HIE Infrared", "KODAK", "", 7, 0},
 	{"Ilford Delta 100", "ILFORD", "100", 4, 0},
 	{"Ilford Delta 400", "ILFORD", "400", 4, 0},
-	{"Ilford Delta 3200 B", "ILFORD", "3200", 4, 4},
+	{"Ilford Delta 3200 B", "ILFORD", "3200", 4, 3},
 	{"Ilford FP4 Plus 125", "ILFORD", "125", 4, 0},
 	{"Pan F Plus 50", "ILFORD", "50", 4, 0},
-	{"Ilford HPS 800", "ILFORD", "800", 4, 0},
 	{"Ilford XP2", "ILFORD", "400", 4, 0},
-	{"Fuji Neopan 1600 B", "FUJIFILM", "1600", 4, 4},
+	{"Fuji Neopan 1600 B", "FUJIFILM", "1600", 4, 3},
 	{"X-T3 Mono", "FUJIFILM", "", 4, 3},
 	{"Agfa APX 25", "AGFA", "25", 4, 0},
 	{"Agfa APX 100", "AGFA", "100", 4, 0},
@@ -111,9 +110,9 @@ var catalog = [...]stock{
 	{"Polaroid 664", "POLAROID", "", 5, 0},
 	{"Polaroid 665", "POLAROID", "", 5, 8},
 	{"Polaroid 667", "POLAROID", "", 5, 0},
-	{"Polaroid 669", "POLAROID", "", 5, 10},
+	{"Polaroid 669", "POLAROID", "", 5, 9},
 	{"Polaroid 672", "POLAROID", "", 5, 0},
-	{"Polaroid 690", "POLAROID", "", 5, 15},
+	{"Polaroid 690", "POLAROID", "", 5, 14},
 	{"Polaroid Polachrome", "POLAROID", "", 5, 0},
 	{"PX-100UV+ Cold", "POLAROID", "", 5, 11},
 	{"Polaroid PX-680", "POLAROID", "", 5, 15},

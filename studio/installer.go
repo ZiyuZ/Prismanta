@@ -685,7 +685,7 @@ func (a *studio) showReview(plan *camera.Deployment, reader bool) {
 	featured, all := true, true
 	for _, v := range a.slots {
 		on := v.included.Peek()
-		featured = featured && on == v.Featured
+		featured = featured && on == (v.Featured || v.favorite.Peek())
 		all = all && on
 	}
 	list := a.lutEntries()
@@ -713,10 +713,7 @@ func (a *studio) installShelf() film.Shelf {
 	choice := a.setup.selection.Get()
 	if choice != a.setup.initialPreset {
 		for i, e := range s.Films {
-			s.Films[i].Excluded = choice != allPreset && !a.slots[e.Name].Featured
-			if s.Films[i].Excluded {
-				s.Films[i].Favorite = false
-			}
+			s.Films[i].Excluded = choice != allPreset && !e.Favorite && !a.slots[e.Name].Featured
 		}
 		s.LUTs = film.LUTPreset(choice).Select(s.LUTs)
 	}

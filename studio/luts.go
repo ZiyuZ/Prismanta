@@ -270,18 +270,18 @@ func (a *studio) lutControls(l lang, i int) {
 			ui.ButtonBase().Label(remove).Tooltip(remove).Style(flatButton, s.Width(30), s.Height(30), s.Radius(6)).OnClick(func() { a.removeLUT(i, l) }).Children(func() { ui.Icon(trashIcon) })
 
 			command(resetIcon, t("重置", "Reset"), func() {
-				v.diffusion.Set(0)
-				v.halation.Set(0)
+				v.diffusion.Set(1)
+				v.halation.Set(1)
 				v.shadows.Set(0)
 				v.highlights.Set(0)
-				v.grain.Set(0)
+				v.grain.Set(1)
 				v.strength.Set(100)
 				v.style.Set(int(film.StyleAuto))
 				if v.source.Base == "" {
 					v.input.Set(0)
 				}
 			}).Disabled(func() bool {
-				return v.style.Get() == int(film.StyleAuto) && v.grain.Get() == 0 && v.entry().Tune() == (film.Tune{Strength: 100, VLog: v.source.Base == "VLOG"})
+				return v.style.Get() == int(film.StyleAuto) && v.grain.Get() == 1 && v.entry().Tune() == (film.Tune{Strength: 100, Diffusion: 1, Halation: 1, VLog: v.source.Base == "VLOG"})
 			})
 		})
 		ui.Row().Style(s.Gap(28), s.Align(s.Center)).Children(func() {

@@ -26,6 +26,7 @@ Before editing, read the relevant recipes in `justfile`. If `.local/AGENTS.md` e
 
 ## Data and verification
 
+- Preserve source colors by default. Do not add subjective grading or effects without user choice. Base automatic color conversions on verified source data or explicit metadata.
 - Regenerate disposable development data. Skip migrations for unpublished formats and support at most the previous published format. Protect photos, user work and production data.
 - Focus regression coverage on real failures such as lost card settings. Preserve runtime safety checks and firmware memory limits.
 - Distinguish build results and simulator observations from behavior verified on a physical camera.

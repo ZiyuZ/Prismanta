@@ -77,13 +77,21 @@ func Library() ([]Film, error) {
 		versions[0] = records[i]
 		copy(versions[1:], records[scan:end])
 		scan = end
+		// Leave retired family 74 (Ilford HPS 800) unassigned.
+		family := byte(i + 1)
+		if family >= 74 {
+			family++
+		}
 		stocks[i] = Film{
 			Name: s.Name, Brand: s.Brand, ISO: s.ISO,
-			Family: byte(i + 1), Category: s.Category,
+			Family: family, Category: s.Category,
 			Default: Tune{Strength: 100}, Versions: versions,
 		}
 	}
 
+	if scan != len(records) {
+		return nil, fmt.Errorf("unexpected film record count %d", len(records))
+	}
 	films := make([]Film, 0, len(stocks))
 	for rank, i := range featured {
 		stocks[i].DefaultFavorite = rank < defaultFilmFavorites

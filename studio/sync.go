@@ -409,6 +409,9 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 	number(t("胶片数量", "Films"), cFilms, lFilms)
 	number(t("LUT 数量", "LUTs"), film.Included(p.Camera.LUTs), film.Included(p.Local.LUTs))
 	number(t("收藏总数", "Favorites"), cQuick, lQuick)
+	if p.CompactScans {
+		add(t("胶片库", "Film library"), t("旧版", "Previous"), t("合并重复色表", "Merge duplicate tables"))
+	}
 	if n := p.LUTUpdates(); n > 0 {
 		add(t("LUT 色表", "LUT tables"), fmt.Sprintf(t("%d 款旧版", "%d previous"), n), t("更新色表", "Update tables"))
 	}
@@ -450,6 +453,9 @@ func (a *studio) syncRows(p *camera.Plan, l lang) []*syncRow {
 		}
 		if x.Version != y.Version {
 			scans := a.slots[x.Name].scans
+			if x.Version >= len(scans) {
+				scans = append(scans, a.catalog[x.Name].Versions[x.Version].Name)
+			}
 			add(t("扫描版本", "Scan")+name, scans[x.Version], scans[y.Version])
 		}
 		add(t("收藏", "Favorite")+name, toggle(x.Quick), toggle(y.Quick))
@@ -602,8 +608,14 @@ func (a *studio) saveLocal(s film.Shelf) error {
 func (a *studio) useCamera(s film.Shelf) {
 	a.clearLibraryFilters()
 	names := make([]string, 0, len(s.Films))
+	delete(a.slots, film.PreviousHPS)
 	for _, e := range s.Films {
 		f := a.slots[e.Name]
+		stock := a.catalog[e.Name].ForScans(e.Version, 0)
+		if f == nil || len(stock.Versions) != len(f.scans) {
+			f = makeSlot(stock, e)
+			a.slots[e.Name] = f
+		}
 		f.included.Set(!e.Excluded)
 		f.favorite.Set(e.Favorite && !e.Excluded)
 		f.apply(e)

@@ -84,8 +84,9 @@ type Shelf struct {
 	LUTs        []LUT
 	Preferences Preferences
 	// Disk metadata. Saving a draft never acknowledges a camera write.
-	Pending     bool   `json:",omitempty"`
-	CameraStamp string `json:",omitempty"`
+	CompactScans bool
+	Pending      bool   `json:",omitempty"`
+	CameraStamp  string `json:",omitempty"`
 }
 
 func (s Shelf) HasFilmFavorites() bool {
@@ -121,10 +122,14 @@ func Load(path string, films []Film, english bool) (Shelf, error) {
 	if !shelf.Preferences.Valid() {
 		return Shelf{}, errors.New("invalid camera preferences")
 	}
-	byName := make(map[string]Film, len(films))
-	for _, f := range films {
-		byName[f.Name] = f
+	byName := WithAliases(films)
+	if !fresh && !shelf.CompactScans {
+		for i, e := range shelf.Films {
+			shelf.Films[i].Version = byName[e.Name].PreviousScan(e.Version)
+		}
+		shelf.Films = MergeHPS(shelf.Films)
 	}
+	shelf.CompactScans = true
 	for i, e := range shelf.Films {
 		if e.Excluded {
 			shelf.Films[i].Favorite = false
@@ -150,6 +155,7 @@ func Load(path string, films []Film, english bool) (Shelf, error) {
 }
 
 func Save(path string, shelf Shelf) error {
+	shelf.CompactScans = true
 	data, err := json.MarshalIndent(shelf, "", "  ")
 	if err != nil {
 		return err

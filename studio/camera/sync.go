@@ -68,6 +68,7 @@ type Plan struct {
 	Target        Volume
 	Camera, Local film.Shelf
 	Conflict      bool
+	CompactScans  bool
 	detect        Detector
 	before        snapshot
 }
@@ -179,12 +180,21 @@ func Inspect(detect Detector, local film.Shelf) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	compact, err := s.layout.compactScans(idx)
+	if err != nil {
+		return nil, err
+	}
 	incoming, err := readShelf(local, idx, s.layout, func(id uint32) ([]byte, error) { return read(dir, lutName(id), 2220) })
 	if err != nil {
 		return nil, err
 	}
+	if !s.layout.prefs.SeparateVideo {
+		n := len(incoming.Films)
+		incoming.Films = film.MergeHPS(incoming.Films)
+		compact = compact || len(incoming.Films) != n
+	}
 	incoming.CameraStamp = stamp(v, s.index, s.settings)
-	return &Plan{Target: v, Camera: incoming, Local: local, detect: detect, before: s, Conflict: local.CameraStamp != incoming.CameraStamp}, nil
+	return &Plan{Target: v, Camera: incoming, Local: local, detect: detect, before: s, CompactScans: compact, Conflict: local.CameraStamp != incoming.CameraStamp}, nil
 }
 
 func checkSnapshot(dir *os.Root, index, settings []byte) error {
