@@ -64,10 +64,6 @@ func (rec Record) sample(r, g, b int) (int, int, int) {
 }
 
 func (rec Record) adjusted(p Tune) Record {
-	return rec.tunedGrid(p, func(r, g, b int) (int, int, int) { return vlog(r), vlog(g), vlog(b) })
-}
-
-func (rec Record) tunedGrid(p Tune, logInput func(int, int, int) (int, int, int)) Record {
 	// JPEG effects are spatial. They must never trigger a second pass over
 	// the colour grid, including when the user explicitly turns them off.
 	p.Diffusion, p.Halation = 0, 0
@@ -85,7 +81,7 @@ func (rec Record) tunedGrid(p Tune, logInput func(int, int, int) (int, int, int)
 	rec.table = grid(func(r, g, b int) (int, int, int) {
 		ri, gi, bi := clip((r*2+3*p.Warm)/2), clip((g*100+77*p.Tint)/100), clip((b*40-51*p.Warm)/40)
 		if p.VLog {
-			ri, gi, bi = logInput(ri, gi, bi)
+			ri, gi, bi = sdrToLog(ri, gi, bi)
 		}
 		x, z, w := rec.sample(ri, gi, bi)
 		r, g, b = mix(r, x), mix(g, z), mix(b, w)
@@ -125,12 +121,10 @@ func grid(grade func(int, int, int) (int, int, int)) []byte {
 	return table
 }
 
-// The fallback camera curve maps display white to 60% V-Log. Feeding that
-// into a display LUT compresses the highlights of an SDR photo a second time.
-// Use one approximate inverse SDR tone curve for every look. The anchors
-// are neutral output codes from the Classic 709 grid at V-Log 32..224.
-// This approximation is for screen previews only, never for card data.
-func previewLog(r, g, b int) (int, int, int) {
+// Match pm_sdr_to_log for previews, standalone exports and non-Log input.
+// Invert the Classic 709 neutral ramp at V-Log codes 32..224 so that the
+// display LUT does not roll off SDR highlights a second time.
+func sdrToLog(r, g, b int) (int, int, int) {
 	y, _, _ := ycc(r, g, b)
 	anchors := [...]int{4, 28, 80, 140, 204, 242, 255}
 	i := 1
@@ -150,7 +144,7 @@ func (rec Record) Render(ctx context.Context, src *image.RGBA, p Tune) (*image.R
 	if p.Strength == 0 {
 		return src, nil
 	}
-	tuned := rec.tunedGrid(p, previewLog)
+	tuned := rec.adjusted(p)
 	dst := image.NewRGBA(src.Bounds())
 	for y := range src.Rect.Dy() {
 		if err := ctx.Err(); err != nil {

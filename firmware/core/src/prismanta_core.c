@@ -886,6 +886,26 @@ static int32_t pm_mix_node(int32_t input, int32_t graded, int32_t strength, int3
     return pm_clamp_i32((mixed * (50 + contrast) + 128 * 5000 + 2500) / 5000, 0, 255);
 }
 
+static int32_t pm_vlog_code(unsigned value) {
+    static const uint8_t curve[] = {32,35,39,45,52,59,65,71,77,83,88,93,97,101,105,109,113,116,119,122,125,128,131,133,136,138,141,143,145,147,149,151,153};
+    const unsigned k = value >> 3, t = value & 7u;
+    return (int32_t)((curve[k] * (8u - t) + curve[k + 1u] * t + 4u) >> 3);
+}
+
+/* Non-Log input only. Match studio/film.sdrToLog at table build time.
+ * The inverse Classic 709 ramp corrects luma without changing chroma. */
+static void pm_sdr_to_log(uint8_t rgb[3]) {
+    static const uint8_t anchors[] = {4,28,80,140,204,242,255};
+    const unsigned y = (19595u * rgb[0] + 38470u * rgb[1] + 7471u * rgb[2] + 32768u) >> 16;
+    unsigned i = 1u;
+    while (y > anchors[i]) ++i;
+    const unsigned low = anchors[i - 1u], span = anchors[i] - low;
+    const unsigned target = 32u * i + ((y > low ? y - low : 0u) * 32u + span / 2u) / span;
+    const int32_t offset = (int32_t)target - pm_vlog_code(y);
+    for (unsigned ch = 0; ch < 3u; ++ch)
+        rgb[ch] = pm_clamp_u8(pm_vlog_code(rgb[ch]) + offset);
+}
+
 /* Integer counterpart of NlutRecord::with_tuning. Rebuild from the original
  * 729 nodes each time. Grain is spatial and cannot be encoded by a 3D LUT. */
 const uint8_t *prismanta_output_table(const prismanta_app_t *app, uint8_t *dst, size_t capacity) {
@@ -908,14 +928,7 @@ const uint8_t *prismanta_output_table(const prismanta_app_t *app, uint8_t *dst, 
         int32_t ro, go, bo;
         uint8_t rgb[3] = {pm_clamp_u8((r * 2 + 3 * warm) / 2), pm_clamp_u8((g * 100 + 77 * tint) / 100),
                           pm_clamp_u8((b * 40 - 51 * warm) / 40)};
-        if (log) {
-            /* Same standard-style approximation as prismanta_lut::vlog_code. */
-            static const uint8_t curve[] = {32,35,39,45,52,59,65,71,77,83,88,93,97,101,105,109,113,116,119,122,125,128,131,133,136,138,141,143,145,147,149,151,153};
-            for (unsigned ch = 0; ch < 3u; ++ch) {
-                const unsigned k = rgb[ch] >> 3, t = rgb[ch] & 7u;
-                rgb[ch] = (uint8_t)((curve[k]*(8u-t) + curve[k+1]*t + 4u)>>3);
-            }
-        }
+        if (log) pm_sdr_to_log(rgb);
         pm_lut9_apply_rgb(src, rgb[0], rgb[1], rgb[2], &ro, &go, &bo);
         ro = pm_mix_node(r, ro, strength, con);
         go = pm_mix_node(g, go, strength, con);

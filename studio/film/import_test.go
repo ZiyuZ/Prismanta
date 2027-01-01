@@ -32,7 +32,7 @@ func TestCube(t *testing.T) {
 	if rec.table[neutral] != 32 || rec.table[neutral+1] != 32 || rec.table[neutral+2] != 32 {
 		t.Fatal("bad neutral")
 	}
-	if rec.adjusted(v.Tune()).table[neutral] != encode(vlog(128)) {
+	if rec.adjusted(v.Tune()).table[neutral] != encode(122) {
 		t.Fatal("wrong V-Log input")
 	}
 	limited, err := readCube("d.cube", strings.NewReader("DOMAIN_MAX 0.5 0.5 0.5\n"+identityCube))
