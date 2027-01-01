@@ -36,8 +36,8 @@ const (
 
 type wizardPage struct {
 	step
-	intent                           wizardIntent
-	route                            wizardRoute
+	intent                                            wizardIntent
+	route                                             wizardRoute
 	same, newer, disabled, canManage, restoreStageKey bool
 }
 
@@ -57,13 +57,13 @@ func (w *installation) page(st step) wizardPage {
 	switch {
 	case w.intent == intentOfficial:
 		p.route = officialRoute
-	case w.intent == intentRestoreStock || w.restoring:
+	case w.intent == intentRestoreStock:
 		p.route = restoreStockRoute
-	case w.intent == intentReactivate || w.reactivating:
+	case w.intent == intentReactivate:
 		p.route = reactivateRoute
 	case w.archive != "":
 		p.route = removeRoute
-	case w.intent == intentInstallPersistent || w.persistent:
+	case w.intent == intentInstallPersistent:
 		p.route = installPersistentRoute
 	case w.intent == intentInstallRAM:
 		p.route = installRAMRoute

@@ -51,6 +51,9 @@ func (a *studio) installReport(err error) string {
 		}
 
 		page := w.page(a.flow.Peek())
+		if w.finishing != idle {
+			fmt.Fprintf(&b, "operation=%s\n", operationNames[w.finishing])
+		}
 		fmt.Fprintf(&b, "route=%s step=%s reader=%t\n", routes[page.route], stepNames[page.step], w.reader)
 		if d := w.plan; d != nil {
 			fmt.Fprintf(&b, "firmware=%s installed=%s\n", d.Version, d.Installed)
@@ -82,7 +85,28 @@ func (a *studio) installReport(err error) string {
 
 func (a *studio) paused(msg, report string, actions ...action) {
 	t := lang(a.english.Peek()).t
-	a.dialog.Set(&dialog{title: t("安装暂停", "Installation paused"), detail: msg, actions: actions, body: func() {
+	title := t("安装暂停", "Installation paused")
+	if w := a.setup; w != nil {
+		switch w.finishing {
+		case activating:
+			title = t("临时激活失败", "Temporary activation failed")
+		case binding:
+			title = t("WinUSB 驱动安装失败", "WinUSB installation failed")
+		case preparingBody:
+			title = t("机身准备失败", "Camera preparation failed")
+		case deploying, stagingLoader, stagingOfficial, stagingRestore:
+			title = t("写入存储卡失败", "SD card write failed")
+		case cleaning:
+			title = t("清理存储卡失败", "Card cleanup failed")
+		case rollingBack:
+			title = t("回退失败", "Rollback failed")
+		case toggling:
+			title = t("切换固件状态失败", "Could not change firmware status")
+		case removing:
+			title = t("移除固件失败", "Firmware removal failed")
+		}
+	}
+	a.dialog.Set(&dialog{title: title, detail: msg, actions: actions, body: func() {
 		ui.Button(t("复制诊断信息", "Copy diagnostics")).OnClick(func() {
 			if err := mygo.Clipboard.Write(transfer.TextData(report)); err != nil {
 				ui.Current().Toast(t("无法写入剪贴板，请重试", "Clipboard unavailable. Try again."))

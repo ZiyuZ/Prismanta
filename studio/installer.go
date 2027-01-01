@@ -59,33 +59,33 @@ const (
 )
 
 type installation struct {
-	trace                                           []string
-	lastService                                     camera.ServiceState
-	intent                                          wizardIntent
-	task                                            *ui.Signal[installOperation]
-	transferred                                     *ui.Signal[camera.Progress]
-	image                                           *ui.Signal[[]byte]
-	plan                                            *camera.Deployment
-	backup                                          *ui.Signal[bool]
-	selection, configuration                        *ui.Signal[int]
-	status                                          *ui.Signal[string]
-	reader, waitRemoval, activated                  bool
-	reactivating                                    bool
-	persistent, restoring, restoreStageKey, cleaned bool
-	bodyAlreadyPersistent                           bool
-	body                                            camera.BodyState
-	localPkgs                                       *camera.LocalPackages
-	official                                        *camera.OfficialFirmware
-	resourcePhase, resourceErr                      *ui.Signal[string]
-	resourceCancel                                  context.CancelFunc
-	resourceAfter                                   func(*camera.LocalPackages)
-	resourceBack                                    step
-	archive                                         string
-	cardAction                                      installOperation
-	ejectErr                                        error
-	initialPreset                                   int
-	updatedLUTs                                     int
-	generation                                      int
+	finishing                      installOperation
+	trace                          []string
+	lastService                    camera.ServiceState
+	intent                         wizardIntent
+	task                           *ui.Signal[installOperation]
+	transferred                    *ui.Signal[camera.Progress]
+	image                          *ui.Signal[[]byte]
+	plan                           *camera.Deployment
+	backup                         *ui.Signal[bool]
+	selection, configuration       *ui.Signal[int]
+	status                         *ui.Signal[string]
+	reader, waitRemoval, activated bool
+	restoreStageKey, cleaned       bool
+	bodyAlreadyPersistent          bool
+	body                           camera.BodyState
+	localPkgs                      *camera.LocalPackages
+	official                       *camera.OfficialFirmware
+	resourcePhase, resourceErr     *ui.Signal[string]
+	resourceCancel                 context.CancelFunc
+	resourceAfter                  func(*camera.LocalPackages)
+	resourceBack                   step
+	archive                        string
+	cardAction                     installOperation
+	ejectErr                       error
+	initialPreset                  int
+	updatedLUTs                    int
+	generation                     int
 }
 
 func newInstallation() *installation {
@@ -128,21 +128,7 @@ func (a *studio) beginIntent(intent wizardIntent) {
 	w := newInstallation()
 	w.intent = intent
 	a.setup = w
-	switch intent {
-	case intentOfficial:
-		a.flow.Set(officialVersion)
-	case intentInstallPersistent:
-		w.persistent = true
-		a.flow.Set(connect)
-	case intentInstallRAM, intentManageCard:
-		a.flow.Set(connect)
-	case intentReactivate:
-		w.reactivating = true
-		a.startService()
-	case intentRestoreStock:
-		w.restoring = true
-		a.flow.Set(restoreReview)
-	}
+	a.advance(beginWizard)
 }
 
 func (a *studio) persistenceBaseDir() string {
@@ -280,13 +266,7 @@ func (a *studio) handleService(state camera.ServiceState) bool {
 	case camera.NeedsDriver:
 		a.flow.Set(driver)
 	case camera.WinUSB:
-		if w.restoring {
-			a.prepareRestoreBody()
-		} else if w.persistent {
-			a.preparePersistentBody()
-		} else {
-			a.activate()
-		}
+		a.serviceReady()
 	default:
 		return false
 	}
@@ -303,6 +283,10 @@ func (a *studio) installError(err error) {
 	switch {
 	case errors.Is(err, camera.ErrCleanup):
 		msg = t("驱动证书清理失败，请按照 WinUSB 文档检查 Windows 证书存储。", "Driver certificate cleanup failed. Check Windows certificate stores as described in the WinUSB guide.")
+	case a.flow.Peek() == driver:
+		msg = t("请保持相机处于工程模式，重新检测或按指南手动安装。", "Keep the camera in service mode and detect again or use the manual guide.")
+		a.paused(msg, report, action{t("关闭", "Close"), nil}, action{t("手动安装指南", "Manual guide"), a.driverGuide}, action{t("重新检测", "Detect again"), a.startService})
+		return
 	case errors.Is(err, camera.ErrActivation):
 		msg = t("机身版本或状态不匹配。请确认原厂固件为 V1.5，断开 USB 并重新装入电池后重试。", "Unexpected firmware or camera state. Check for stock V1.5, disconnect USB, remove and reinsert the battery, then retry.")
 		a.paused(msg, report, a.cancel(), action{t("查看原厂版本", "Check firmware version"), func() { a.beginIntent(intentOfficial) }})
@@ -604,11 +588,7 @@ func (a *studio) stageOfficial() {
 				return
 			}
 			w.official = nil
-			if w.reader {
-				a.flow.Set(cameraUpdate)
-			} else {
-				a.ejectCamera()
-			}
+			a.advance(cardSaved)
 		}
 	})
 }
@@ -624,8 +604,7 @@ func (a *studio) cleanOfficial() {
 				a.notice(t("未清理升级文件", "Update file left untouched"), t("请按原方式连接同一张卡。只会删除已校验的松下原厂升级文件。", "Reconnect the same card using the original connection. Only the verified Panasonic update file can be removed."))
 				return
 			}
-			w.cleaned = true
-			a.flow.Set(complete)
+			a.advance(cardCleaned)
 		}
 	})
 }
@@ -678,7 +657,9 @@ func (a *studio) installTask(task installOperation, work func(func(camera.Progre
 				w.record(fmt.Sprintf("progress=%d/%d", p.Done, p.Total))
 			}
 			w.task.Set(idle)
+			w.finishing = task
 			done()
+			w.finishing = idle
 		})
 	}()
 }
@@ -698,7 +679,7 @@ func (a *studio) showReview(plan *camera.Deployment, reader bool) {
 	w.plan, w.reader = plan, reader
 	w.updatedLUTs = 0
 	if w.intent == intentOfficial {
-		a.flow.Set(officialReview)
+		a.advance(cardDetected)
 		return
 	}
 	w.cleaned = false
@@ -719,14 +700,7 @@ func (a *studio) showReview(plan *camera.Deployment, reader bool) {
 		w.initialPreset = customPreset
 	}
 	w.selection.Set(w.initialPreset)
-	switch w.intent {
-	case intentRestoreStock:
-		a.startFactoryRestore()
-	case intentManageCard:
-		a.flow.Set(manageCard)
-	default:
-		a.flow.Set(review)
-	}
+	a.advance(cardDetected)
 }
 
 func (a *studio) installShelf() film.Shelf {
@@ -742,15 +716,13 @@ func (a *studio) installShelf() film.Shelf {
 }
 
 func (a *studio) deploy() {
-	a.setup.persistent = false
+
 	a.deployCard(nil)
 }
 
 func (a *studio) startPersistentInstall() {
 	w := a.setup
-	w.intent = intentInstallPersistent
-	w.persistent = true
-	w.restoring = false
+
 	a.ensureLocalPackages(review, func(pkgs *camera.LocalPackages) {
 		if w.plan != nil && w.plan.Existing && !w.plan.Corrupted && w.plan.Installed != "" && !w.plan.Update && w.plan.LUTUpdates() == 0 && w.configuration.Peek() == 0 {
 			a.stageLoaderPackage(pkgs)
@@ -842,7 +814,7 @@ func (a *studio) stageLoaderPackage(pkgs *camera.LocalPackages) {
 
 func (a *studio) startFactoryRestore() {
 	w := a.setup
-	w.restoring = true
+
 	w.restoreStageKey = !a.dryRun && !camera.HasLocalKey(a.persistenceBaseDir())
 	a.ensureLocalPackages(restoreReview, func(pkgs *camera.LocalPackages) {
 		detect := a.detect
@@ -866,13 +838,7 @@ func (a *studio) startFactoryRestore() {
 	})
 }
 
-func (a *studio) finishCameraUpdate() {
-	if a.setup.restoring || a.setup.intent == intentOfficial {
-		a.flow.Set(cleanupCard)
-	} else {
-		a.flow.Set(complete)
-	}
-}
+func (a *studio) finishCameraUpdate() { a.advance(cameraRestarted) }
 
 func (a *studio) cleanupRestoreCard() {
 	w := a.setup
@@ -893,11 +859,7 @@ func (a *studio) cleanupRestoreCard() {
 				a.installError(err)
 				return
 			}
-			w.cleaned = true
-			if w.plan != nil {
-				w.plan.StagedPackage = false
-			}
-			a.flow.Set(complete)
+			a.advance(cardCleaned)
 		}
 	})
 }
@@ -919,8 +881,7 @@ func (a *studio) removeStagedOnCard() {
 				a.installError(err)
 				return
 			}
-			w.plan.StagedPackage = false
-			a.flow.Set(manageCard)
+			a.advance(cardCleaned)
 		}
 	})
 }
@@ -979,18 +940,12 @@ func (a *studio) confirmCardAction(op installOperation) {
 }
 
 func (a *studio) finishCardTask(err error) {
-	w := a.setup
-	switch {
-	case err != nil:
+	if err != nil {
 		a.installError(err)
 		a.openInstaller()
-	case w.reader:
-		a.flow.Set(complete)
-	case w.intent == intentManageCard && w.archive == "" && w.cardAction == idle:
-		a.flow.Set(cardWritten)
-	default:
-		a.ejectCamera()
+		return
 	}
+	a.advance(cardSaved)
 }
 
 func (a *studio) ejectCamera() {
@@ -1009,34 +964,12 @@ func (a *studio) ejectCamera() {
 	})
 }
 
-func (a *studio) afterEject() {
-	w := a.setup
-	switch {
-	case w.restoring && w.restoreStageKey:
-		a.startService()
-	case w.restoring || w.intent == intentOfficial:
-		a.flow.Set(cameraUpdate)
-	case w.reactivating:
-		a.startService()
-	case w.persistent:
-		if w.plan != nil && w.plan.Existing {
-			a.startService()
-		} else {
-			a.flow.Set(shortcut)
-		}
-	case w.intent == intentManageCard || w.archive != "" || w.cardAction != idle || w.plan.Disabled:
-		a.flow.Set(complete)
-	case w.plan.Existing:
-		a.startService()
-	default:
-		a.flow.Set(shortcut)
-	}
-}
+func (a *studio) afterEject() { a.advance(cardEjected) }
 
 func (a *studio) reactivate() {
 	w := a.setup
 	w.intent = intentReactivate
-	w.reactivating, w.persistent, w.restoring, w.activated = true, false, false, false
+	w.activated = false
 	if a.flow.Peek() == review || a.flow.Peek() == manageCard {
 		a.ejectCamera()
 		return
@@ -1099,8 +1032,7 @@ func (a *studio) activate() {
 				a.monitor(service)
 				return
 			}
-			w.activated = true
-			a.flow.Set(complete)
+			a.advance(ramActivated)
 		}
 	})
 }
@@ -1137,7 +1069,7 @@ func (a *studio) prepareRestoreBody() {
 		}
 		return func() {
 			w.body = body
-			a.flow.Set(cameraUpdate)
+			a.advance(bodyPrepared)
 		}
 	})
 }
@@ -1157,7 +1089,7 @@ func (a *studio) preparePersistentBody() {
 			return func() {
 				w.body = body
 				w.bodyAlreadyPersistent = true
-				a.flow.Set(complete)
+				a.advance(bodyPrepared)
 			}
 		}
 		if body.StockVersion != 0x0150 || body.Kind == camera.BodyForeign {
@@ -1183,7 +1115,7 @@ func (a *studio) preparePersistentBody() {
 		}
 		return func() {
 			w.body = body
-			a.flow.Set(cameraUpdate)
+			a.advance(bodyPrepared)
 		}
 	})
 }

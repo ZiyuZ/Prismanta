@@ -38,7 +38,7 @@ Both RAM and persistent installation require a **USB data cable**.
 
 ### Finish on the camera
 
-- **RAM** — After **Activation complete**, unplug USB and restart normally. If Prismanta no longer loads, leave the Prismanta card inserted, choose **Reactivate (RAM)**, connect USB and enter service mode using the same buttons. This preserves the card contents.
+- **RAM** — After **Trial activated**, unplug USB and restart normally. If Prismanta no longer loads, leave the Prismanta card inserted, choose **Reactivate (RAM)**, connect USB and enter service mode using the same buttons. This preserves the card contents.
 - **Persistent** — When the wizard asks you to complete installation on the camera, **keep the camera on**, disconnect USB and press Playback ▶. At the firmware update prompt, press Left to select **Yes**, then **MENU/SET**. Wait for the camera to restart automatically. Prismanta removes the installer from the card on its first successful startup. If Studio detects an existing loader, follow its restart prompt instead.
 
 <a id="picture"></a>

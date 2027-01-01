@@ -297,14 +297,12 @@ func captureStudio(t *testing.T) {
 	snap("removed")
 	a.setup.archive = ""
 	a.setup.intent = intentInstallPersistent
-	a.setup.persistent = true
 	a.setup.resourcePhase.Set("downloading")
 	a.setup.transferred.Set(camera.Progress{Done: 43520, Total: 100655})
 	a.flow.Set(prepareResources)
 	tt.Frame()
 	snap("prepare-resources")
 	a.setup.intent = intentInstallRAM
-	a.setup.persistent = false
 	a.setup.resourcePhase.Set("")
 	a.flow.Set(shortcut)
 	tt.Frame()

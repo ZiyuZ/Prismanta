@@ -92,42 +92,31 @@ func (a *studio) previewTask(task installOperation) {
 		w.task.Set(idle)
 		switch task {
 		case activating:
-			w.activated = true
-			a.flow.Set(complete)
+			a.advance(ramActivated)
+		case binding:
+			a.startService()
 		case preparingBody:
 			w.body = camera.BodyState{Kind: camera.BodyStock, StockVersion: 0x0150, KeyState: "stock", HookState: "stock"}
-			a.flow.Set(cameraUpdate)
+			a.advance(bodyPrepared)
 		case ejecting:
 			a.afterEject()
 		case cleaning:
-			w.cleaned = true
-			if w.plan != nil {
-				w.plan.StagedPackage = false
-			}
-			if a.flow.Peek() == cleanupCard {
-				a.flow.Set(complete)
-			} else {
-				a.flow.Set(manageCard)
-			}
+			a.advance(cardCleaned)
 		case stagingLoader:
 			if w.plan != nil {
 				w.plan.StagedPackage = true
 			}
-			a.previewTask(ejecting)
+			a.advance(cardSaved)
 		case stagingOfficial:
-			if w.reader {
-				a.flow.Set(cameraUpdate)
-			} else {
-				a.previewTask(ejecting)
-			}
+			a.advance(cardSaved)
 		case stagingRestore:
 			w.archive = "PRISM-backup-" + time.Now().Format("20060102-150405")
 			if w.plan != nil {
 				w.plan.StagedPackage = true
 			}
-			a.previewTask(ejecting)
+			a.advance(cardSaved)
 		case deploying:
-			if w.persistent {
+			if w.intent == intentInstallPersistent {
 				a.previewTask(stagingLoader)
 				return false
 			}

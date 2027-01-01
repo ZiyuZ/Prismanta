@@ -174,6 +174,12 @@ func (a *studio) actionChoice(icon *ui.SVG, label, sub string, intent wizardInte
 func (a *studio) installContent(l lang, page wizardPage) {
 	t, w, st := l.t, a.setup, page.step
 	heading := func(label string) { ui.Text(label).Style(s.FontSize(22), s.FontWeight(s.Bold)) }
+	success := func(label string) {
+		ui.Row().Style(row).Children(func() {
+			ui.Icon(checkIcon).Style(s.TextColor(s.Palette.Accent), s.Width(24), s.Height(24))
+			heading(label)
+		})
+	}
 	hint := func(label string) { ui.Text(label).Style(muted, s.FontSize(15)) }
 	switch st {
 	case chooseAction:
@@ -290,23 +296,21 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		})
 
 	case cameraUpdate:
-		if page.route == officialRoute {
+		switch page.route {
+		case officialRoute:
 			heading(t("在相机上升级至 V1.5", "Update to V1.5 on the camera"))
-			if w.reader {
-				ui.Text(t("1. 在电脑上安全弹出存储卡。相机关机时装卡，开机后按回放键（▶）。", "1. Safely eject the card. Insert it with the camera off, turn on the camera and press Playback (▶)."))
-			} else {
-				ui.Text(t("1. 拔下 USB 线，关机再开机，按回放键（▶）。", "1. Disconnect USB, restart the camera and press Playback (▶)."))
-			}
-		} else if w.restoring {
-			heading(t("在相机上完成恢复", "Complete recovery on the camera"))
-			if w.restoreStageKey {
-				ui.Text(t("1. 保持相机开机（请勿关机），拔下 USB 线，按下背面回放键（▶）。", "1. Keep the camera powered on (do not switch off), disconnect USB, and press Playback (▶).")).Style(s.FontWeight(s.Bold))
-			} else {
-				ui.Text(t("1. 拔下 USB 线，关机后再开机，按下背面回放键（▶）。", "1. Disconnect USB, power the camera off and back on, then press Playback (▶).")).Style(s.FontWeight(s.Bold))
-			}
-		} else {
-			heading(t("在相机上完成机身安装", "Complete installation on the camera"))
-			ui.Text(t("1. 保持相机开机（请勿关机），拔下 USB 线，按下背面回放键（▶）。", "1. Keep the camera powered on (do not switch off), disconnect USB, and press Playback (▶).")).Style(s.FontWeight(s.Bold))
+		case restoreStockRoute:
+			heading(t("在相机上完成恢复", "Finish restoring on the camera"))
+		default:
+			heading(t("在相机上完成机身安装", "Finish installing on the camera"))
+		}
+		switch {
+		case w.reader:
+			ui.Text(t("1. 安全弹出存储卡，装入已关机的相机。开机后按回放键（▶）。", "1. Safely eject the card and insert it with the camera off. Turn on the camera and press Playback (▶)."))
+		case page.keepPowerOn():
+			ui.Text(t("1. 保持相机开机，拔下 USB 线，按回放键（▶）。", "1. Leave the camera on. Disconnect USB and press Playback (▶).")).Style(s.FontWeight(s.Bold))
+		default:
+			ui.Text(t("1. 拔下 USB 线，关机再开机，按回放键（▶）。", "1. Disconnect USB, turn the camera off and back on, then press Playback (▶)."))
 		}
 		ui.Text(t("2. 屏幕出现「版本升级」后，按左键选择「是」，按 MENU/SET 确认。", "2. When “Firmware Update” appears, press Left to select Yes, then press MENU/SET."))
 		if page.route == officialRoute {
@@ -324,17 +328,12 @@ func (a *studio) installContent(l lang, page wizardPage) {
 
 	case cleanupCard:
 		heading(t("清理存储卡", "Clean up the SD card"))
-		if page.route == officialRoute {
-			if w.reader {
-				ui.Text(t("关机后取出原卡，用同一读卡器连接至原盘符。", "Turn off the camera and reconnect the same card using the same reader and drive letter."))
-			} else {
-				ui.Text(t("保留原卡，重新连接 USB 并选择 PC (Storage)。", "Leave the same card in the camera, reconnect USB and select PC (Storage)."))
-			}
-			hint(t("只删除已校验的 G100DV15.bin，保留照片和设置。", "Only the verified G100DV15.bin will be removed. Photos and settings stay on the card."))
-			return
+		if w.reader {
+			ui.Text(t("关机后取出原卡，用同一读卡器连接至原盘符。", "Turn off the camera and reconnect the same card using the same reader and drive letter."))
+		} else {
+			ui.Text(t("保留原卡，重新连接 USB，选择 PC (Storage) 并按 MENU/SET 确认。", "Keep the same card inserted. Reconnect USB, select PC (Storage) and press MENU/SET."))
 		}
-		ui.Text(t("保留刚才使用的存储卡，重新连接相机并选择 PC (Storage)。清理 G100DV15.bin 可避免再次弹出升级提示。", "Leave the original card in the camera and reconnect in PC (Storage) mode. Remove G100DV15.bin to avoid another update prompt."))
-		hint(t("仅删除本次恢复文件，保留照片和已归档的资源与设置。", "Only the verified restore file is removed. Photos and archived settings are kept."))
+		hint(t("仅删除已校验的 G100DV15.bin，保留照片、资源和设置。", "Only the verified G100DV15.bin will be removed. Photos, library and settings are kept."))
 
 	case review:
 		d := w.plan
@@ -399,24 +398,20 @@ func (a *studio) installContent(l lang, page wizardPage) {
 
 	case service:
 		heading(t("进入工程模式", "Enter service mode"))
-		if w.reactivating {
-			ui.Text(t("确认相机已插入装有 Prismanta 的存储卡。关闭相机并连接 USB 数据线。", "Make sure the SD card with Prismanta is inserted. Turn off the camera and connect USB."))
-			hint(t("重新激活不会更改卡上的固件和设置。", "Reactivation leaves the firmware and settings on the card unchanged."))
-		} else {
-			ui.Text(t("保持 USB 连接，关闭相机，保留满电电池。", "Keep USB connected. Turn the camera off and leave the battery in place."))
-		}
+		ui.Text(t("关闭相机，保留满电电池和原存储卡，确保 USB 数据线已连接。", "Turn off the camera. Leave the charged battery and the same SD card in place, and make sure USB is connected."))
 		ui.Text(t("按住 Fn4 + WB + DISP 开机，随后松开按键。", "Hold Fn4 + WB + DISP while switching on, then release the buttons.")).Style(s.FontWeight(s.Bold))
-		if w.persistent {
-			hint(t("检测到工程模式后将自动准备机身。完成后请勿关机或取出电池。", "Studio prepares the camera automatically once service mode is detected. Do not turn off the camera afterward."))
-		} else {
-			hint(t("相机可能显示正常拍摄画面。检测到工程模式后将自动激活。", "The normal shooting screen may appear. Activation starts automatically when Studio detects service mode."))
-		}
+		hint(t("进入工程模式后，相机仍可能显示正常取景画面。请等待 Studio 自动检测。", "The normal live view may still appear in service mode. Wait for Studio to detect the camera."))
 		a.connectionStatus(l, st)
 
 	case driver:
 		heading(t("安装 WinUSB 驱动", "Install WinUSB"))
 		ui.Text(t("工程模式需要 Windows 自带的 WinUSB。仅驱动安装程序需要管理员权限。未使用正式签名时，安装程序会临时信任本机生成的证书，完成后将其移除。", "Service mode requires Windows WinUSB. Only driver setup requires administrator access. For locally signed packages, setup temporarily trusts a generated certificate and removes it after installation."))
-		hint(t("若安装失败，可用 Zadig 为 04DA:2370 绑定 WinUSB。请勿选择存储模式 2372。", "If setup fails, use Zadig for 04DA:2370 only. Do not select storage mode 2372."))
+		ui.DynamicOn(w.status.Get, func(status string) {
+			if status == "cancelled" {
+				hint(t("已取消安装。可重试或手动安装。", "Installation canceled. Retry or install manually."))
+			}
+		})
+		ui.Button(t("手动安装指南", "Manual installation guide")).OnClick(a.driverGuide)
 
 	case cardWritten:
 		heading(t("现在安全弹出相机吗？", "Eject the camera now?"))
@@ -430,6 +425,9 @@ func (a *studio) installContent(l lang, page wizardPage) {
 		}
 		hint(t("选择「继续调整」可保持连接，调整完再从 Studio 标题栏弹出相机。", "Choose Continue editing to stay connected. Eject the camera from the Studio title bar when done."))
 	case complete:
+		readerRestart := func() {
+			ui.Text(t("安全弹出存储卡，装回已关机的相机后再开机。", "Safely eject the card, insert it with the camera off, then turn the camera on."))
+		}
 		if page.route == officialRoute {
 			heading(t("返回向导安装 Prismanta", "Ready to install Prismanta"))
 			if w.cleaned {
@@ -451,12 +449,14 @@ func (a *studio) installContent(l lang, page wizardPage) {
 				hint(t("资源和设置已保存在卡上的 ", "Library and settings saved on the card in ") + w.archive)
 			}
 		} else if page.route == installPersistentRoute {
-			heading(t("Prismanta 安装完成", "Prismanta installed"))
+			success(t("Prismanta 安装成功", "Prismanta installed"))
+			ui.Text(t("固件已写入存储卡。", "Firmware written to the SD card."))
 			if w.bodyAlreadyPersistent {
 				ui.Text(t("机身已安装持久化加载器，无需重复更新。关机后再开机即可自动加载。", "The persistent loader is already installed on this camera. Restart the camera to load Prismanta."))
 			} else {
 				ui.Text(t("机身固件版本仍为 1.5。装入这张存储卡，开机后即可使用 Prismanta。", "The camera firmware version remains 1.5. Restart with this card inserted to use Prismanta."))
 			}
+			a.menuShortcut(l)
 			hint(t("首次启动后固件会自动清理存储卡根目录的安装文件，不插存储卡时正常使用原厂系统。", "The firmware automatically removes the staged installer file on first startup. Without an SD card, the camera boots stock firmware."))
 		} else if page.route == removeRoute {
 			heading(t("已从存储卡移除固件", "Firmware removed from the SD card"))
@@ -469,24 +469,18 @@ func (a *studio) installContent(l lang, page wizardPage) {
 			hint(t("资源和设置已保存在卡上的 ", "Library and settings saved on the card in ") + w.archive)
 			hint(t("此操作未更改机身固件。如需彻底卸载持久化，请选择「恢复原厂系统」。", "Camera firmware is unchanged. To remove a persistent loader, use Restore stock firmware."))
 		} else if w.activated {
-			heading(t("激活完成", "Activation complete"))
-			ui.Text(t("关机后再开机，无需按住任何按键。", "Turn the camera off and on without holding any buttons.")).Style(s.FontWeight(s.Bold))
+			if page.route == reactivateRoute {
+				success(t("重新激活成功", "Reactivation successful"))
+			} else {
+				success(t("试用激活成功", "Trial activated"))
+				ui.Text(t("固件已写入存储卡，临时激活已完成。", "Firmware written to the SD card. Temporary activation is complete."))
+			}
+			ui.Text(t("拔下 USB 线，关机后正常开机，无需按住任何按键。", "Disconnect USB and restart the camera without holding any buttons.")).Style(s.FontWeight(s.Bold))
 			if w.plan == nil {
 				ui.Text(t("加载完成后，使用原来的快捷键打开菜单。", "Once Prismanta loads, use your usual shortcut to open the menu."))
 				return
 			}
-			p := ui.Untrack(a.prefs.value)
-			if w.plan.Existing && w.configuration.Peek() == 0 {
-				p = w.plan.Preferences
-			}
-			if p.BootNotice != 2 {
-				ui.Row().Style(row, s.AlignSelf(s.Start), s.Gap(7), s.Background(s.Hex("#101010")), s.BorderWidth(1), s.BorderColor(s.Hex("#868686")), s.Padding(6, 10)).Children(func() {
-					ui.Icon(glyph("M2 8L6 12L14 4")).Style(s.TextColor(s.Hex("#ffde00")))
-					ui.Text(lang(p.English).t("Prismanta 已加载", "Prismanta loaded")).Style(s.TextColor(s.Hex("#ffffff")))
-				})
-			}
-			ui.Text(l.shortcut(p) + t(" 打开菜单。", " to open the menu."))
-			hint(t("如需开机自动加载，请在向导中选择「安装（持久化）」。", "For automatic loading at startup, choose Install (Persistent)."))
+			a.menuShortcut(l)
 		} else if w.restartRequired(page) {
 			switch {
 			case w.cardAction == rollingBack:
@@ -503,7 +497,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 				heading(t("固件已写入", "Firmware written"))
 			}
 			if w.reader {
-				ui.Text(t("请安全弹出存储卡，装回相机后重新开机。", "Safely eject the SD card, put it back in the camera and restart the camera."))
+				readerRestart()
 			} else {
 				ui.Text(t("请拔下 USB 线，关机后再开机。", "Disconnect USB and restart the camera."))
 			}
@@ -517,7 +511,7 @@ func (a *studio) installContent(l lang, page wizardPage) {
 				heading(t("相机已安全弹出", "Camera safely ejected"))
 			}
 			if w.reader {
-				ui.Text(t("安全弹出存储卡，装回已关机的相机后再开机。", "Safely eject the card, insert it while the camera is off, then switch it on."))
+				readerRestart()
 			} else if w.plan != nil && w.plan.Preferences.UpdateMode == film.Auto {
 				ui.Text(t("请拔下 USB 线，回到取景画面后稍等片刻。若未自动加载，请打开 Prismanta 菜单。", "Disconnect USB and wait a moment in live view. If the firmware doesn't load automatically, open the Prismanta menu."))
 			} else if w.plan != nil && w.plan.Preferences.UpdateMode == film.OnMenu {
@@ -588,10 +582,7 @@ func (a *studio) connectionStatus(l lang, st step) {
 		case "interrupted":
 			line = t("请重新进入工程模式。", "Restart the camera in service mode.")
 		case "storage":
-			line = t("请切换到工程模式。", "Switch to service mode.")
-			if w.reactivating {
-				line = t("请先在 Windows 中安全弹出相机，再进入工程模式。", "Safely eject the camera in Windows before entering service mode.")
-			}
+			line = t("请先在 Windows 中安全弹出相机，再进入工程模式。", "Safely eject the camera in Windows, then enter service mode.")
 		case "remove":
 			line = t("正在等待相机关机…", "Waiting for the camera to switch off…")
 		}
@@ -658,4 +649,25 @@ func (a *studio) installLibrary(l lang, hint func(string)) {
 	if a.prefs.language.Peek() != option(bool(l)) {
 		hint(t("机身菜单将使用英文，可返回「偏好」修改。", "The menu will use Chinese. Change it in Preferences."))
 	}
+}
+
+func (a *studio) installedPreferences() film.Preferences {
+	w := a.setup
+	p := ui.Untrack(a.prefs.value)
+	if w.plan != nil && w.plan.Existing && w.configuration.Peek() == 0 {
+		p = w.plan.Preferences
+	}
+	return p
+}
+
+func (a *studio) menuShortcut(l lang) {
+	ui.Text(l.shortcut(a.installedPreferences()) + l.t(" 打开菜单。", " to open the menu."))
+}
+
+func (a *studio) driverGuide() {
+	t := lang(a.english.Peek()).t
+	a.ask(t("手动安装 WinUSB", "Install WinUSB manually"),
+		t("保持相机处于工程模式。\n\n1. 打开 Zadig，选择 Options → List All Devices。\n2. 仅选择 USB ID 为 04DA:2370 的设备。找不到就停止，请勿选择 04DA:2372（存储模式）。\n3. 选择 WinUSB 并安装。完成后回到 Studio，点击「重新检测」。",
+			"Keep the camera in service mode.\n\n1. In Zadig, choose Options → List All Devices.\n2. Select only USB ID 04DA:2370. Stop if missing. Never select 04DA:2372 (storage).\n3. Install WinUSB, return to Studio and click Detect again."),
+		action{t("关闭", "Close"), nil}, action{t("打开 Zadig 官网", "Open Zadig website"), func() { openExternalURL("https://zadig.akeo.ie/") }})
 }

@@ -854,13 +854,18 @@ func (a *studio) wizardDiagram(l lang, page wizardPage) {
 	d := w.plan
 	switch {
 	case page.step == cameraUpdate:
-		cameraUpdateDiagram(l, page.route == officialRoute || (w.restoring && !w.restoreStageKey), w.reader)
+		cameraUpdateDiagram(l, !page.keepPowerOn(), w.reader)
 	case page.step == officialVersion:
 		versionDisplayDiagram(l)
 	case page.route == officialRoute && page.step != connect && (page.step != cleanupCard || w.reader):
 		ui.Image(a.camera).Style(s.Width(404), s.Height(292))
 	case page.step == complete && (page.route == installPersistentRoute || w.activated):
-		prismantaOpenDiagram(l)
+		p := a.installedPreferences()
+		if d != nil && p.Key == "Fn4" && !p.Hold {
+			prismantaOpenDiagram(l)
+		} else {
+			ui.Image(a.camera).Style(s.Width(404), s.Height(292))
+		}
 	case page.step == connect || page.step == cleanupCard:
 		connectCameraDiagram(l)
 	case page.step == shortcut:

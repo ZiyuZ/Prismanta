@@ -157,7 +157,7 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 				break
 			}
 			textButton(backIcon, t("返回", "Back"), func() {
-				if w.restoring {
+				if page.route == restoreStockRoute {
 					a.flow.Set(restoreReview)
 				} else {
 					a.startService()
@@ -224,7 +224,7 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 		case cameraUpdate:
 			if page.route == officialRoute {
 				primary(t("已重启并确认机身为 V1.5", "Restarted and verified V1.5"), a.finishCameraUpdate)
-			} else if w.restoring {
+			} else if page.route == restoreStockRoute {
 				if !w.restoreStageKey {
 					textButton(nil, t("无法更新？", "Update rejected?"), a.restoreViaService)
 				}
@@ -268,20 +268,11 @@ func (a *studio) installFooter(l lang, page wizardPage) {
 			textButton(nil, t("已手动弹出", "Ejected manually"), a.afterEject)
 			primary(t("重试弹出", "Retry eject"), a.ejectCamera)
 		case shortcut:
-			if w.persistent {
-				primary(t("已确认，进入工程模式", "Confirm and continue"), a.startService)
-			} else {
-				primary(t("已确认，开始激活", "Confirm and activate"), a.startService)
-			}
+			primary(t("已确认，进入工程模式", "Confirm and continue"), a.startService)
 		case service:
 			if a.dryRun {
-				primary(t("已进入工程模式", "Service mode ready"), func() {
-					if w.persistent || w.restoring {
-						a.previewTask(preparingBody)
-					} else {
-						a.previewTask(activating)
-					}
-				})
+				textButton(nil, t("需要驱动", "Driver required"), func() { a.handleService(camera.NeedsDriver) })
+				primary(t("已进入工程模式", "Service mode ready"), func() { a.handleService(camera.WinUSB) })
 			}
 		case driver:
 			textButton(nil, t("重新检测", "Detect again"), a.startService)
