@@ -87,7 +87,7 @@ type fitColor [3]float64
 // Fit the interpolated image, not just the values at the 729 grid points.
 // Keep neutral nodes fixed and regularize weakly sampled boundary nodes
 // toward the direct conversion. The last passes solve in 6-bit codes.
-func fitGrid(grade func(int, int, int) (int, int, int)) []byte {
+func fitGrid(grade gradeRGB) (base, selected []byte) {
 	table := grid(grade)
 	m := cameraFit()
 	// Accumulate Aᵀb in fractional output codes, including the shorter final cell.
@@ -151,9 +151,9 @@ func fitGrid(grade func(int, int, int) (int, int, int)) []byte {
 	}
 	candidate := m.refine(table, x, targets)
 	if improvesGrid(grade, Record{table: table}, Record{table: candidate}) {
-		return candidate
+		return table, candidate
 	}
-	return table
+	return table, table
 }
 
 // Correct the remaining RGB error after clipping. Keep the nine gray nodes

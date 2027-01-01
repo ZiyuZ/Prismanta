@@ -21,14 +21,22 @@ import (
 
 func main() {
 	if len(os.Args) != 3 {
-		log.Fatal("usage: lumix <catalog-directory> <zh-CN-directory>")
+		log.Fatal("usage: lumix <catalog-directory> <zh-CN-directory> | lumix cinema <cube-directory>")
 	}
-	if err := build(os.Args[1], os.Args[2]); err != nil {
+	photos, err := photoSamples()
+	if err == nil {
+		if os.Args[1] == "cinema" {
+			err = buildCinema(os.Args[2], photos)
+		} else {
+			err = build(os.Args[1], os.Args[2], photos)
+		}
+	}
+	if err != nil {
 		log.Fatal(err)
 	}
 }
 
-func build(root, chineseNotes string) error {
+func build(root, chineseNotes string, photos [][3]int) error {
 	data, err := os.ReadFile(filepath.Join(root, "catalog.json"))
 	if err != nil {
 		return err
@@ -74,11 +82,11 @@ func build(root, chineseNotes string) error {
 		if path == "" {
 			return fmt.Errorf("missing .cube for %s", c.Code)
 		}
-		list, err := film.Import([]string{path})
+		v, err := bake(path, "", photos)
 		if err != nil {
 			return err
 		}
-		v := list[0]
+
 		if c.Style != v.Base {
 			return fmt.Errorf("%s: expected %s, got %s", path, c.Style, v.Base)
 		}

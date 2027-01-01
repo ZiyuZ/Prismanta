@@ -87,15 +87,15 @@ var (
 	}}
 )
 
-func (in logInput) compose(c *cube) []byte {
-	return fitGrid(func(r, g, b int) (int, int, int) {
+func (in logInput) compose(c *cube) gradeRGB {
+	return func(r, g, b int) (int, int, int) {
 		x, y, z := decodeVLog(r), decodeVLog(g), decodeVLog(b)
 		var input triple
 		for i, m := range in.matrix {
 			input[i] = in.encode(m[0]*x + m[1]*y + m[2]*z)
 		}
 		return c.sample(input)
-	})
+	}
 }
 
 func decodeVLog(code int) float64 {
