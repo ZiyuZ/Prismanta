@@ -25,6 +25,12 @@ const (
 )
 
 var ErrActivation = errors.New("unexpected G100D firmware or activation state")
+
+// A mismatched marker alone cannot identify the installed firmware version.
+var ErrVersionMarker = fmt.Errorf("V1.5 marker mismatch: %w", ErrActivation)
+var ErrRAMState = fmt.Errorf("unexpected RAM state: %w", ErrActivation)
+var ErrRAMVerify = fmt.Errorf("RAM activation verification failed: %w", ErrActivation)
+var ErrRAMTransfer = fmt.Errorf("RAM activation transfer failed: %w", ErrActivation)
 var ErrTimeout = errors.New("USB transfer timeout")
 
 // Existing 88-byte Stage 1. Preserve stock volume registration, cache
@@ -262,8 +268,11 @@ func (s *session) checkAnchor(anchor uint32) error {
 	if err != nil {
 		return err
 	}
-	if le.Uint16(b[4:]) != 0x0150 {
-		return ErrActivation
+	if len(b) < 6 {
+		return io.ErrUnexpectedEOF
+	}
+	if marker := le.Uint16(b[4:]); marker != 0x0150 {
+		return fmt.Errorf("%w (read 0x%04X)", ErrVersionMarker, marker)
 	}
 	return nil
 }
@@ -350,7 +359,7 @@ func runSession(device transport, expected Progress, inspect bool, pause func(ti
 	}
 	todo, installed, err := remaining(stage, mount)
 	if err != nil {
-		return Activation{}, err
+		return Activation{}, ErrRAMState
 	}
 	done := stageWords - len(todo)
 	if expected.Total != 0 && expected != (Progress{done, stageWords}) {
@@ -384,25 +393,25 @@ func runSession(device transport, expected Progress, inspect bool, pause func(ti
 		}
 		left, _, err := remaining(stage, mount)
 		if err != nil {
-			return Activation{}, err
+			return Activation{}, fmt.Errorf("stage: %w", ErrRAMVerify)
 		}
 		if len(left) != 0 {
-			return Activation{State: Interrupted}, fmt.Errorf("verified %d/%d stage words: %w", stageWords-len(left), stageWords, io.ErrUnexpectedEOF)
+			return Activation{State: Interrupted}, fmt.Errorf("%w: verified %d/%d stage words: %w", ErrRAMVerify, stageWords-len(left), stageWords, io.ErrUnexpectedEOF)
 		}
 		pause(writeDelay)
 	}
 	for i := stageWords; i < stageWords+2; i++ {
 		if err = s.writeSlot(i); err != nil {
-			return Activation{}, fmt.Errorf("%w: %w", ErrActivation, err)
+			return Activation{}, fmt.Errorf("%w: final write %d: %w", ErrRAMTransfer, i-stageWords+1, err)
 		}
 		pause(writeDelay)
 	}
 	mount, err = s.block(mountBase)
 	if err != nil {
-		return Activation{}, fmt.Errorf("%w: %w", ErrActivation, err)
+		return Activation{}, fmt.Errorf("%w: final read: %w", ErrRAMTransfer, err)
 	}
 	if _, ok, err := remaining(stage, mount); err != nil || !ok {
-		return Activation{}, ErrActivation
+		return Activation{}, fmt.Errorf("final: %w", ErrRAMVerify)
 	}
 	return Activation{State: Installed}, nil
 }

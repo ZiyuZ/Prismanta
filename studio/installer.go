@@ -296,10 +296,18 @@ func (a *studio) installError(err error) {
 		msg = t("请保持相机处于工程模式，重新检测或使用 Zadig 安装。", "Keep the camera in service mode. Detect again or install with Zadig.") + driverDetail(err)
 		a.paused(msg, report, action{t("关闭", "Close"), nil}, action{lang(a.english.Peek()).zadigLabel(), a.driverGuide}, action{t("重新检测", "Detect again"), a.startService})
 		return
-	case errors.Is(err, camera.ErrActivation):
-		msg = t("机身版本或状态不匹配。请确认原厂固件为 V1.5，断开 USB 并重新装入电池后重试。", "Unexpected firmware or camera state. Check for stock V1.5, disconnect USB, remove and reinsert the battery, then retry.")
-		a.paused(msg, report, a.cancel(), action{t("查看原厂版本", "Check firmware version"), func() { a.beginIntent(intentOfficial) }})
+	case errors.Is(err, camera.ErrVersionMarker):
+		msg = t("未能确认机身为 V1.5。请在相机「设置 → 版本显示」中查看。已是 V1.5 无需升级，请重新装入电池后重试。", "Could not confirm V1.5. Check Setup → Version Disp. on the camera. If already on V1.5, skip the update, reinsert the battery and retry.")
+		a.paused(msg, report, action{t("如何查看版本", "How to check"), func() { a.beginIntent(intentOfficial) }}, action{t("知道了", "OK"), nil})
 		return
+	case errors.Is(err, camera.ErrRAMTransfer):
+		msg = t("激活时 USB 通信中断，无法确认结果。请检查连接，重新进入工程模式。", "USB communication failed during activation. Check the connection and re-enter service mode.")
+	case errors.Is(err, camera.ErrRAMVerify):
+		msg = t("临时激活未通过校验。请断开 USB，关机后重新装入电池，再选择「重新激活（RAM）」。", "Temporary activation could not be verified. Disconnect USB, turn off the camera, reinsert the battery and choose Reactivate (RAM).")
+	case errors.Is(err, camera.ErrRAMState):
+		msg = t("机身当前状态不适合临时激活。请断开 USB，关机后重新装入电池，再选择「重新激活（RAM）」。", "The camera is not ready for temporary activation. Disconnect USB, turn it off, reinsert the battery and choose Reactivate (RAM).")
+	case errors.Is(err, camera.ErrActivation):
+		msg = t("无法确认机身状态。请断开 USB，关机后重新装入电池再重试。", "Could not confirm the camera state. Disconnect USB, turn off the camera, reinsert the battery and retry.")
 	case errors.Is(err, camera.ErrUpdatePresent):
 		msg = t("卡根目录已有固件文件。请先移走其他升级包，或换一张已用相机格式化的卡。", "A firmware file is already on the card. Move it off the card or use another camera-formatted card.")
 	case a.flow.Peek() == service && (errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || errors.Is(err, camera.ErrTimeout)):
