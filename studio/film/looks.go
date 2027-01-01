@@ -43,7 +43,7 @@ type CreatorLook struct {
 }
 
 const (
-	featuredCount = 37
+	featuredCount = 37 + len(studioCodes)
 	QuickCount    = 6
 )
 
@@ -58,8 +58,8 @@ var featuredLooks = sync.OnceValues(func() ([]string, error) {
 	for _, code := range offlineRankings()["global"][0] {
 		if look := catalog[code]; look != nil && look.LUT().Adapted() {
 			codes = append(codes, code)
-			if len(codes) == featuredCount {
-				return codes, nil
+			if len(codes) == featuredCount-len(studioCodes) {
+				return append(codes, studioCodes[:]...), nil
 			}
 		}
 	}
@@ -126,10 +126,24 @@ var catalogByCode = sync.OnceValues(func() (map[string]*CreatorLook, error) {
 	for i := range items {
 		byCode[items[i].Code] = &items[i]
 	}
+	records, err := decodePack("arri.nlut", arriPack)
+	if err != nil || len(records) != len(studioCodes) {
+		return nil, fmt.Errorf("invalid built-in ARRI LUT pack")
+	}
+	for i, code := range studioCodes {
+		byCode[code] = &CreatorLook{Code: code, Title: records[i].Name, Creator: "ARRI", Style: "VLOG", Group: Cinematic, Table: records[i].table}
+	}
 	return byCode, nil
 })
 
-func (l LUT) CreatorLook() *CreatorLook { return l.builtin }
+func (l LUT) StudioBuiltin() bool { return slices.Contains(studioCodes[:], l.Code) }
+
+func (l LUT) CreatorLook() *CreatorLook {
+	if l.StudioBuiltin() {
+		return nil // No LUMIX Lab creator page or sample downloads.
+	}
+	return l.builtin
+}
 
 func (l LUT) Creator() string {
 	if l.builtin == nil {
@@ -175,7 +189,7 @@ func (p LUTPreset) Matches(list []LUT, catalogSize int) bool {
 		}
 	}
 	if p == AllLUTs {
-		return count == catalogSize
+		return count == catalogSize+len(studioCodes)
 	}
 	return count == len(codes)
 }

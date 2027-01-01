@@ -1,6 +1,16 @@
 package film
 
-import "math"
+import (
+	_ "embed"
+	"math"
+)
+
+// Camera grids composed from the ARRI LogC3 v1.2.1 Rec.709 cubes below.
+//
+//go:embed arri.nlut
+var arriPack []byte
+
+var studioCodes = [...]string{"arri_classic_709", "arri_709_v1"}
 
 // Only these ARRI LogC3 package transforms target a Gamma 2.4 Rec.709 display.
 func arri709(name string) string {

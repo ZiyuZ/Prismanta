@@ -67,7 +67,7 @@ Click Refresh in **Discover** to update the charts for the selected region and d
 
 Open a LUT to see its base Photo Style and creator notes offline in English or Chinese. Select **Creator sample** in the photo picker to download and cache the original and graded photos. **Auto photo** uses the creator’s cached original when available and otherwise picks a built-in photo for the LUT. **Discover** compares the creator’s original and graded photos. **My LUTs** previews your edits on the original.
 
-**ARRI LogC3** · In **My LUTs**, import the [official LogC3 LUT Package](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator) (v1.2.1 ZIP). Studio selects the two Gamma 2.4 Rec.709 LUTs, Classic and v1, and adapts them for V-Log L. You can also import their original .cube files without renaming them. Keep Photo Style on **Default**. The conversion assumes V-Gamut and LogC3 EI 800. Studio previews approximate the camera output.
+**ARRI LogC3** · Search for **ARRI** in **My LUTs** to find ARRI Classic 709 and ARRI 709 v1. Both are included offline. Existing libraries can select them for sync. Leave Photo Style on **Default** for V-Log L. Studio adapts the [ARRI LogC3 LUT Package](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator) v1.2.1 Rec.709 transforms assuming V-Gamut and LogC3 EI 800. The preview is approximate.
 
 Enable **Auto-switch only** to limit results to LUTs with automatic Photo Style switching. In **My LUTs**, choose a **Photo Style** for each LUT and sync to apply. **Approx.** indicates a similar style. **Unassigned** leaves the current camera style in place until you choose one.
 

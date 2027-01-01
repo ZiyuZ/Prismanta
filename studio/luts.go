@@ -266,8 +266,10 @@ func (a *studio) lutControls(l lang, i int) {
 				})
 			}
 			ui.Switch(v.quick, t("收藏", "Favorite")).OnChange(func() { v.pin(v.quick.Peek()) })
-			remove := t("从库中移除", "Remove from library")
-			ui.ButtonBase().Label(remove).Tooltip(remove).Style(flatButton, s.Width(30), s.Height(30), s.Radius(6)).OnClick(func() { a.removeLUT(i, l) }).Children(func() { ui.Icon(trashIcon) })
+			if !v.source.StudioBuiltin() {
+				remove := t("从库中移除", "Remove from library")
+				ui.ButtonBase().Label(remove).Tooltip(remove).Style(flatButton, s.Width(30), s.Height(30), s.Radius(6)).OnClick(func() { a.removeLUT(i, l) }).Children(func() { ui.Icon(trashIcon) })
+			}
 			command(resetIcon, t("重置", "Reset"), func() {
 				v.diffusion.Set(0)
 				v.halation.Set(0)

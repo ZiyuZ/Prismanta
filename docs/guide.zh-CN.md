@@ -67,7 +67,7 @@
 
 打开 LUT 可离线查看基础照片格调和中英文作者介绍。在选图菜单中选择「作者样片」可下载并缓存原图和成片。「自动选图」优先使用已缓存的作者原图，没有时按 LUT 匹配内置照片。「发现」详情页可对比作者的原图和成片，「我的 LUT」在原图上实时预览调整效果。
 
-**ARRI LogC3**　进入「我的 LUT」，直接导入 [ARRI 官方 LogC3 LUT Package](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator)（v1.2.1 ZIP）。Studio 会选取 Classic 和 v1 两款 Gamma 2.4 Rec.709 LUT，自动适配 V-Log L。也可以单独导入这两款原名的 .cube 文件。机身格调保持「默认」即可。转换按 V-Gamut 和 LogC3 EI 800 计算，Studio 预览仅供参考。
+**ARRI LogC3**　在「我的 LUT」搜索 **ARRI**，即可找到内置的 ARRI Classic 709 和 ARRI 709 v1。已有配置可手动勾选同步。机身格调保持「默认」即可自动切换到 V-Log L。两款均基于 [ARRI 官方 LogC3 LUT Package](https://www.arri.com/en/software/postproduction-software/legacy/lut-generator) v1.2.1 的 Rec.709 转换，按 V-Gamut 和 LogC3 EI 800 适配，预览仅供参考。
 
 勾选「仅显示可自动切换格调的 LUT」可筛出支持自动切换的项目。在「我的 LUT」中，可为每款 LUT 单独选择「机身格调」，同步后生效。标有「近似」的 LUT 会使用相近的格调，标有「待指定」的 LUT 默认保持机身当前格调。
 
