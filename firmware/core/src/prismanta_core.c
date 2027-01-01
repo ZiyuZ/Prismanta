@@ -82,7 +82,7 @@ static int pm_card_w(const prismanta_app_t *a) { return a->large_text ? 169 : 14
 enum { PREF_KEY, PREF_PRESS, PREF_SHUTTER, PREF_TUNE,
        PREF_TRANSPARENCY, PREF_HIDE, PREF_INFO, PREF_SIZE,
        PREF_OPEN, PREF_RESTORE, PREF_BOOT, PREF_SEPARATE, PREF_LIMIT, PREF_GATE, PREF_SCAN,
-       PREF_HZ, PREF_UPDATE, PREF_RELOAD,
+       PREF_HZ, PREF_UPDATE, PREF_RELOAD, PREF_EFC,
        PREF_RATIO,
        PREF_STAMP, PREF_FONT, PREF_ORDER, PREF_STAMP_SIZE, PREF_CORNER, PREFS_ROWS };
 _Static_assert(PREFS_ROWS <= 31, "Settings position must fit pref_row");
@@ -2039,6 +2039,7 @@ static int pm_pref_index(const prismanta_app_t *a, int row) {
         case PREF_OPEN: return a->open_page;
         case PREF_RESTORE: return a->auto_apply;
         case PREF_BOOT: return a->boot_notice;
+        case PREF_EFC: return a->efc_unlock;
         case PREF_UPDATE: case PREF_TRANSPARENCY:
             for (int i = 0; i < pm_pref_count(row); ++i)
                 if (row == PREF_UPDATE ? pm_update_order[i] == a->update_mode :
@@ -2087,6 +2088,7 @@ static void pm_set_pref(prismanta_app_t *a, int row, unsigned i) {
         case PREF_RESTORE: a->auto_apply = i != 0; break;
         case PREF_BOOT: a->boot_notice = i & 3u; break;
         case PREF_UPDATE: a->update_mode = pm_update_order[i]; break;
+        case PREF_EFC: a->efc_unlock = i != 0; break;
         default: break;
     }
 }
@@ -2164,7 +2166,8 @@ static const char *const pm_pref_help[PREFS_ROWS][2] = {
     [PREF_SCAN] = {"微调快门频率可减少视频闪烁","Fine-tune shutter to reduce flicker"},
     [PREF_HZ] = {"仅在视频 M / S 模式生效","Video M / S mode only"},
     [PREF_UPDATE] = {"仅提示模式下打开菜单时显示更新提示","Notify only shows a message on menu open"},
-    [PREF_RELOAD] = {"重载卡上的 Prismanta 固件","Reload Prismanta from the card"}
+    [PREF_RELOAD] = {"重载卡上的 Prismanta 固件","Reload Prismanta from the card"},
+    [PREF_EFC] = {"切换后自动更新原厂快门菜单","Refreshes stock Shutter Type menu when toggled"}
 };
 static const char *const pm_pref_hint[PREFS_ROWS][2] = {
     [PREF_STAMP] = {"日期只印在 JPEG 上","The date appears on the JPEG only"},
@@ -2176,7 +2179,8 @@ static const char *const pm_pref_hint[PREFS_ROWS][2] = {
     [PREF_GATE] = {"切换 4K 画幅后进入回放再返回取景","Enter and exit playback to apply 4K framing"},
     [PREF_SCAN] = {"仅在视频 M / S 模式生效","Video M / S mode only"},
     [PREF_HZ] = {"SET + 拨轮 0.1 Hz / 左右键 10 Hz","SET + dial 0.1 Hz / L/R 10 Hz"},
-    [PREF_UPDATE] = {"设置新固件的自动加载方式","Choose when to load new firmware from the card"}
+    [PREF_UPDATE] = {"设置新固件的自动加载方式","Choose when to load new firmware from the card"},
+    [PREF_EFC] = {"启用 EFC 快门模式","Unlock EFC shutter for 3rd-party lenses"}
 };
 
 static void pm_draw_pref_help(const prismanta_app_t *a, pm_layer_t *fb, int row, uint8_t lang) {
@@ -2215,7 +2219,7 @@ static void pm_draw_tab_prefs(const prismanta_app_t *a, pm_layer_t *fb) {
         {"透明度","Transparency"},{"自动收起","Auto-hide"},{"效果显示","Show effect"},{"文字大小","Text size"},
         {"菜单入口","Open to"},{"开机恢复","Restore"},{"启动提示","Notice"},
         {"色彩","Color"},{"录像时长","Rec. time"},{"Open Gate","Open Gate"},{"同步扫描","Sync scan"},{"快门频率","Shutter Hz"},
-        {"加载新固件","Load new firmware"},{"重新加载固件","Reload firmware"},
+        {"加载新固件","Load new firmware"},{"重新加载固件","Reload firmware"},{"EFC 快门","3rd-party EFC"},
         {NULL,NULL},
         {"颜色","Color"},{"字体","Font"},{"日期格式","Date format"},{"字号","Size"},{"位置","Position"}
     };
@@ -2780,6 +2784,7 @@ static void pm_enter(prismanta_app_t *a) {
         a->original[1] = lib_controls(a);
         a->original[2] = lib_display(a);
         a->original[3] = a->update_mode;
+        a->original[4] = a->efc_unlock ? 1u : 0u;
         return;
     }
     if (l) {
@@ -2875,6 +2880,8 @@ void prismanta_app_close_menu(prismanta_app_t *a) {
         l->video = l->editing;
         if (!(l->video.flags & PM_VIDEO_SEPARATE)) l->movie = false;
     }
+    if (!a->home && a->tab_index == PRISMANTA_TAB_PREFS && a->hal && a->hal->efc_apply)
+        a->hal->efc_apply(a->efc_unlock);
     a->collapsed = false;
     if (l && !a->home && a->tab_index == PRISMANTA_TAB_PICTURE) {
         l->stamp = l->editing_stamp;
@@ -2923,6 +2930,7 @@ static void pm_back(prismanta_app_t *a) {
             a->trigger_mode = a->original[0];
             lib_preferences(a, a->original[1], a->original[2]);
             a->update_mode = a->original[3];
+            a->efc_unlock = (a->original[4] & 1u) != 0u;
         } else if (a->tab_index == PRISMANTA_TAB_PICTURE) {
             if (pm_lib(a)) {
                 pm_lib(a)->editing_stamp = pm_lib(a)->stamp;

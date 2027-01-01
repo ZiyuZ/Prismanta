@@ -140,6 +140,26 @@ orig_touch_dispatch:
 prismanta_jpeg_tramp:
     b.w prismanta_jpeg_select
 
+    /* RAM hook trampoline: decide_efc_or_eshtr @ 0x04C58776 / 0x04C59702 / 0x04C59A8C
+     * (orig bl 0x04C579E4). The callee reads 5 caller stack arguments ([sp+0..0x10]),
+     * so preserve SP/LR and use only caller-saved r12 (ip). */
+    .thumb_func
+    .global prismanta_efc_decide_tramp
+prismanta_efc_decide_tramp:
+    ldr r12, =g_efc_unlock
+    ldr r12, [r12]
+    cmp r12, #0
+    beq 1f
+    ldr r12, =0x06A47798
+    ldrb r12, [r12]
+    cmp r12, #1
+    it eq
+    moveq r3, #1
+1:
+    ldr r12, =0x04C579E5
+    bx r12
+    .pool
+
     /* Noreturn stack switch used for both self-reload and resuming the new
      * build's UI task on the same TCB. r0 = stack top, r1 = Thumb target. */
     .thumb_func

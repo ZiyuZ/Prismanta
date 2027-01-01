@@ -203,6 +203,7 @@ typedef struct {
     bool film_top : 1;
     bool lut_top : 1;
     bool comparing : 1;         /* Fn3 held, never persisted. */
+    bool efc_unlock : 1;        /* Unlock EFC shutter for 3rd-party electronic lenses. */
 } prismanta_app_t;
 
 /* Small read-only overlay shared by the LCD task and the simulator. */

@@ -115,6 +115,7 @@ FW_THUMB_FN(int, fw_avio_set_visibility, 0x18280Au,
 #define PRISM_HOOK_JPEG_B        0x80u
 #define PRISM_HOOK_STILL         0x100u
 #define PRISM_HOOK_CROP          0x200u
+#define PRISM_HOOK_EFC           0x400u
 
 /* Linker-provided NOLOAD region bounds */
 extern uint32_t __bss_start[];
@@ -874,6 +875,50 @@ static const g100d_hook_desc_t g_crop_hooks[8] = {
       (uint32_t)(uintptr_t)&crop_still_resize, PRISM_HOOK_CROP },
 };
 
+/* Verified V1.5 3rd-party electronic lens EFC shutter unlock hooks. */
+FW_THUMB_FN(uint32_t, fw_lens_efc_cap,         0x2E0F7Eu, void);
+FW_THUMB_FN(void,     fw_decide_efc_or_eshtr,  0x1D79E4u, void);
+FW_THUMB_FN(void,     fw_menu_refresh_shutter, 0x293E06u, void);
+
+extern void prismanta_efc_decide_tramp(void);
+
+volatile uint32_t g_efc_unlock;
+static bool g_efc_hooks_ready;
+static int g_efc_prev = -1;
+
+static uint32_t efc_cap_hook(void) {
+    if (g_efc_unlock) return 1u;
+    return fw_lens_efc_cap();
+}
+
+static bool efc_table_valid(uint32_t addr) {
+    const volatile uint16_t *p = (const volatile uint16_t *)(uintptr_t)addr;
+    if (p[0] == 0xFFFFu) return false;
+    for (unsigned i = 1u; i < 64u; ++i) {
+        if (p[i * 4u] == 0xFFFFu) return true;
+    }
+    return false;
+}
+
+static void efc_refresh_menu(void) {
+    if (*(const volatile uint16_t *)(uintptr_t)(G100D_PROG_BASE + 0x293E06u) != 0xB510u) return;
+    if (!efc_table_valid(0x06A30980u) ||
+        !efc_table_valid(0x06A357C8u) ||
+        !efc_table_valid(0x06A31DD8u)) return;
+    fw_menu_refresh_shutter();
+}
+
+static const g100d_hook_desc_t g_efc_hooks[4] = {
+    { G100D_PROG_BASE + 0x190B76u, 0xF150u, 0xFA02u,
+      (uint32_t)(uintptr_t)&efc_cap_hook, PRISM_HOOK_EFC },
+    { G100D_PROG_BASE + 0x1D8776u, 0xF7FFu, 0xF935u,
+      (uint32_t)(uintptr_t)&prismanta_efc_decide_tramp, PRISM_HOOK_EFC },
+    { G100D_PROG_BASE + 0x1D9702u, 0xF7FEu, 0xF96Fu,
+      (uint32_t)(uintptr_t)&prismanta_efc_decide_tramp, PRISM_HOOK_EFC },
+    { G100D_PROG_BASE + 0x1D9A8Cu, 0xF7FDu, 0xFFAAu,
+      (uint32_t)(uintptr_t)&prismanta_efc_decide_tramp, PRISM_HOOK_EFC },
+};
+
 static void restore_jpeg_hooks(void) {
     atomic_store(&g_jpeg_level, 0u);
     atomic_store(&photo_pending, 0u);
@@ -916,6 +961,12 @@ static void restore_runtime_hooks(void) {
     g_crop.encoded = 0u;
     for (size_t i = 0u; i < sizeof(g_crop_hooks) / sizeof(g_crop_hooks[0]); ++i) {
         restore_hook_if_ours(&g_crop_hooks[i]);
+    }
+    g_efc_unlock = 0u;
+    g_efc_hooks_ready = false;
+    g_efc_prev = -1;
+    for (size_t i = 0u; i < sizeof(g_efc_hooks) / sizeof(g_efc_hooks[0]); ++i) {
+        restore_hook_if_ours(&g_efc_hooks[i]);
     }
     for (size_t i = 0u; i < 4u; ++i) {
         restore_hook_if_ours(&g_runtime_hooks[i]);
@@ -1251,6 +1302,33 @@ static bool install_still_hook(void) {
     return true;
 }
 
+static bool install_efc_hooks(void) {
+    const uint32_t targets[4] = {
+        (uint32_t)(uintptr_t)fw_lens_efc_cap,
+        (uint32_t)(uintptr_t)fw_decide_efc_or_eshtr,
+        (uint32_t)(uintptr_t)fw_decide_efc_or_eshtr,
+        (uint32_t)(uintptr_t)fw_decide_efc_or_eshtr,
+    };
+    for (unsigned i = 0u; i < 4u; ++i) {
+        if (!install_bl_hook(&g_efc_hooks[i], targets[i])) {
+            for (unsigned j = 0u; j < i; ++j) restore_hook_if_ours(&g_efc_hooks[j]);
+            return false;
+        }
+    }
+    return true;
+}
+
+static void efc_apply(bool enabled) {
+    const int en = (g_efc_hooks_ready && enabled) ? 1 : 0;
+    g_efc_unlock = (uint32_t)en;
+    __asm__ volatile("dmb sy" ::: "memory");
+    if (g_efc_hooks_ready && en != g_efc_prev) {
+        const bool first = (g_efc_prev < 0);
+        g_efc_prev = en;
+        if (en || !first) efc_refresh_menu();
+    }
+}
+
 static bool install_jpeg_hooks(void) {
     if (movie_recording()) return false;
     for (unsigned i = 0; i < 2u; ++i) {
@@ -1391,6 +1469,8 @@ static bool start_reload(g100d_lcd_t *lcd, const g100d_update_marker_t *marker) 
                                   : "ok " PRISMANTA_BUILD_VERSION "\n");
         }
         (void)install_verified_hooks();
+        g_efc_hooks_ready = install_efc_hooks();
+        efc_apply(g_app.efc_unlock);
         if (g_app.library) prismanta_video_notice(&g_app,video_apply(g_library.video));
         if (!install_jpeg_hooks()) {
             restore_jpeg_hooks();
@@ -1486,6 +1566,7 @@ static bool boot_initialize(void) {
     camera = *g100d_target_hal();
     camera.photo_style_set = style_set;
     camera.video_apply = video_apply;
+    camera.efc_apply = efc_apply;
     prismanta_app_init(&g_app, &camera);
     /* The desktop simulator starts open. On camera the stock view owns input until triggered. */
     g_app.menu_open = 0u;
@@ -1506,6 +1587,8 @@ static bool boot_initialize(void) {
         restore_jpeg_hooks();
         g_app.grain_unavailable = 1u;
     }
+    g_efc_hooks_ready = install_efc_hooks();
+    efc_apply(g_app.efc_unlock);
     return true;
 }
 

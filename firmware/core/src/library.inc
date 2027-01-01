@@ -417,6 +417,7 @@ int prismanta_library_mount(prismanta_app_t *a, prismanta_library_t *l, pm_works
     a->lut_count = total;
     if (p[18] < PRISMANTA_TRIGGER_COUNT) a->trigger_mode = p[18];
     a->lang_id = p[21] & 1u;
+    a->efc_unlock = (p[21] & 2u) != 0u;
     a->accent_mode = p[20] % PRISMANTA_ACCENT_COUNT;
     lib_preferences(a, p[19], p[23]);
     a->update_mode = p[22] < PRISMANTA_UPDATE_COUNT ? p[22] : (uint8_t)PRISMANTA_UPDATE_PROMPT;
@@ -491,7 +492,7 @@ int prismanta_library_save(prismanta_app_t *a) {
     out[18] = a->trigger_mode;
     out[19] = (uint8_t)(lib_controls(a) | (extended ? 128u : 0u));
     out[20] = (uint8_t)(a->accent_mode | ((unsigned)l->frame.ratio << 2) | ((stamp >> 8) << 6));
-    out[21] = a->lang_id;
+    out[21] = (uint8_t)(a->lang_id | (a->efc_unlock ? 2u : 0u));
     out[22] = a->update_mode;
     out[23] = lib_display(a);
     const size_t len = header + stride * (size_t)count;

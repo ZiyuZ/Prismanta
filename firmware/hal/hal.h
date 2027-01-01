@@ -102,6 +102,7 @@ typedef struct {
     /* Recognize native log input, including a custom slot based on Log. */
     bool (*photo_style_is_log)(uint8_t s, uint8_t c);
     unsigned (*video_apply)(pm_video_t options);
+    void (*efc_apply)(bool enabled);
 } prismanta_hal_t;
 
 #ifdef __cplusplus
