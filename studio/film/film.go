@@ -14,7 +14,7 @@ import (
 
 type Film struct {
 	Name, Brand, ISO          string
-	Family, Grain             byte
+	Family                    byte
 	Featured, DefaultFavorite bool
 	Category                  int
 	Default                   Tune
@@ -79,8 +79,8 @@ func Library() ([]Film, error) {
 		scan = end
 		stocks[i] = Film{
 			Name: s.Name, Brand: s.Brand, ISO: s.ISO,
-			Family: byte(i + 1), Grain: s.Grain, Category: s.Category,
-			Default: Tune{Strength: 100, Warm: s.Warm, Tint: s.Tint}, Versions: versions,
+			Family: byte(i + 1), Category: s.Category,
+			Default: Tune{Strength: 100}, Versions: versions,
 		}
 	}
 

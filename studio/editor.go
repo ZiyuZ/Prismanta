@@ -569,7 +569,7 @@ func (f *slot) controls(l lang) {
 			if len(f.scans) > 1 {
 				ui.Select(f.version, f.scans).Label(t("扫描版本", "Scan")).Style(s.Width(175))
 			}
-			command(resetIcon, t("重置", "Reset"), f.reset).Disabled(func() bool { e := f.entry(); return e.Grain == 0 && e.Version == 0 && e.Tune == f.Default })
+			command(resetIcon, t("重置", "Reset"), f.reset).Disabled(func() bool { e := f.entry(); return e.Grain <= 1 && e.Version == 0 && e.Tune == f.Default })
 		})
 		ui.Row().Style(s.Gap(26)).Children(func() {
 			ui.Column().Style(grow, s.Gap(4)).Children(func() {

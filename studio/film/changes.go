@@ -14,26 +14,17 @@ type ResourceChange struct {
 	LUT, Reordered bool
 }
 
-// The camera decoder uses zero for the stock grain and disabled effects.
+// The camera decoder uses zero for disabled grain and effects.
 // Resolve these defaults when comparing an explicit Studio override.
-func (c *SyncItem) resolveDefaults(local SyncItem, lut bool) {
+func (c *SyncItem) resolveDefaults(local SyncItem) {
 	if local.Tune.Diffusion != 0 && c.Tune.Diffusion == 0 {
 		c.Tune.Diffusion = 1
 	}
 	if local.Tune.Halation != 0 && c.Tune.Halation == 0 {
 		c.Tune.Halation = 1
 	}
-	if local.Grain == 0 || c.Grain != 0 {
-		return
-	}
-	c.Grain = 1
-	if !lut {
-		for _, f := range catalog {
-			if f.Name == c.Name {
-				c.Grain += int(f.Grain)
-				break
-			}
-		}
+	if local.Grain != 0 && c.Grain == 0 {
+		c.Grain = 1
 	}
 }
 
@@ -60,7 +51,7 @@ func ResourceChanges(camera, local Shelf) []ResourceChange {
 			}
 			moved := shared[0] != id && a.Position != b.Position
 			shared = shared[1:]
-			a.resolveDefaults(b, lut)
+			a.resolveDefaults(b)
 			if moved || a.Name != b.Name || a.Version != b.Version || a.Grain != b.Grain || a.Tune != b.Tune || a.Quick != b.Quick || a.BodyStyle != b.BodyStyle {
 				changes = append(changes, ResourceChange{Camera: a, Local: b, LUT: lut, Reordered: moved})
 			}

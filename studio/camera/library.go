@@ -126,13 +126,12 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 		if !ok || !f.Valid(e) || e.Version > 31 {
 			return c, l, ErrInvalid
 		}
-		defaults := f.Grain | (byte(f.Default.Warm)&7)<<2 | (byte(f.Default.Tint)&7)<<5
-		id, err := c.add(f.Versions[0], byte(f.Category), f.Family, defaults)
+		id, err := c.add(f.Versions[0], byte(f.Category), f.Family, 0)
 		if err != nil {
 			return c, l, err
 		}
 		for _, scan := range f.Versions[1:] {
-			if _, err = c.add(scan, 0, f.Family, defaults&0xfc); err != nil {
+			if _, err = c.add(scan, 0, f.Family, 0); err != nil {
 				return c, l, err
 			}
 		}
@@ -144,14 +143,11 @@ func build(s film.Shelf, old layout) (catalog, layout, error) {
 				l.remapSelection(before, id)
 			}
 		}
-		if !exists {
-			r[8] = f.Grain
-		}
 		le.PutUint32(r[:], id)
 		p := e.Tune
 		r.applyPhoto(p, e.Grain)
 		r[5], r[6], r[7] = byte(p.Warm), byte(p.Tint), byte(p.Contrast)
-		r[9] = byte(e.Version<<3) | flag(e.Favorite) | flag(e.Version != 0 || p != f.Default || r[8] != f.Grain || r[10]&0xc0 != 0 || r[11] != 0)<<1
+		r[9] = byte(e.Version<<3) | flag(e.Favorite) | flag(e.Version != 0 || p != f.Default || r[8] != 0 || r[10]&0xc0 != 0 || r[11] != 0)<<1
 		if l.prefs.SeparateVideo && (!exists || !old.prefs.SeparateVideo || int(r[16]>>3) >= len(f.Versions)) {
 			r.copyGrade()
 		}
@@ -294,7 +290,7 @@ func readShelf(local film.Shelf, idx []indexRow, l layout, read func(uint32) ([]
 		}
 		e := f.Initial()
 		e.Excluded = false
-		if r[8] != f.Grain {
+		if r[8] != 0 {
 			e.Grain = int(r[8]) + 1
 		}
 		e.Favorite = r[9]&1 != 0

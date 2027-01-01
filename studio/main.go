@@ -64,7 +64,11 @@ func (f *slot) entry() film.Entry {
 	}
 }
 
-func (f *slot) reset() { f.apply(f.Initial()) }
+func (f *slot) reset() {
+	e := f.Initial()
+	e.Grain = 1 // Explicitly turn off grain even on cards with older defaults.
+	f.apply(e)
+}
 
 // Selection in the library is independent of the film's tuning.
 func (f *slot) apply(e film.Entry) {
